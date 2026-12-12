@@ -1,0 +1,510 @@
+"""FastAPI web server powering the HOSE Wyckoff Accumulation & Phase Chart Dashboard."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+import json
+import math
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+import pandas as pd
+import uvicorn
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from accumulation_detector import detect_accumulation_base
+from backtesting import BacktestSummary, run_out_of_sample_backtest
+from chart_engine import build_wyckoff_chart_payload
+from config import DEFAULT_CONFIG, ScannerConfig
+from data_cleaning import CleanedMarketData, clean_market_data
+from data_provider import HOSEDataProvider, MarketDataBundle
+from indicator_engine import MarketContext, StockFeatureSeries, build_feature_universe, compute_market_context
+from phase_classifier import LABEL_E, LABEL_F, classify_wyckoff_phase
+from report_generator import CandidateRecord, generate_markdown_report, save_daily_snapshots_and_diff
+from risk_engine import evaluate_stock_risk
+from scoring_engine import score_stock_candidate
+
+BASE_DIR = Path(__file__).resolve().parent
+WEB_DIR = BASE_DIR / "web"
+STATIC_DIR = WEB_DIR / "static"
+
+
+def _sanitize_for_json(obj: Any) -> Any:
+    """Recursively replace NaN/Inf with None and convert NumPy scalars to native Python."""
+    if isinstance(obj, dict):
+        return {str(k): _sanitize_for_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_for_json(v) for v in obj]
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating, float)):
+        v = float(obj)
+        return None if (math.isnan(v) or math.isinf(v)) else v
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    return obj
+
+
+class ScanRequest(BaseModel):
+    refresh: bool = False
+
+
+class BacktestRequest(BaseModel):
+    target_pct: float = 0.07
+    stop_pct: float = 0.05
+    max_horizon: int = 20
+
+
+class ScannerService:
+    """Thread-safe state container holding cleaned HOSE data, features, and scan results."""
+
+    def __init__(self, config: ScannerConfig = DEFAULT_CONFIG):
+        self.config = config
+        self._lock = threading.RLock()
+        self._ready_event = threading.Event()
+        self.init_error: Optional[str] = None
+        self.bundle: Optional[MarketDataBundle] = None
+        self.cleaned: Optional[CleanedMarketData] = None
+        self.features: Dict[str, StockFeatureSeries] = {}
+        self.market_ctx: Optional[MarketContext] = None
+        self.records_by_code: Dict[str, CandidateRecord] = {}
+        self.all_records: List[CandidateRecord] = []
+        self.top15_records: List[CandidateRecord] = []
+        self.backtest_payload: Optional[Dict[str, Any]] = None
+
+    def start_background_init(self) -> None:
+        """Warm up cached HOSE data in background so HTTP server binds port immediately."""
+        if self._ready_event.is_set():
+            return
+
+        def _bg() -> None:
+            try:
+                self.initialize(force_refresh=False)
+            except Exception as exc:  # noqa: BLE001
+                self.init_error = str(exc)
+            finally:
+                self._ready_event.set()
+
+        t = threading.Thread(target=_bg, daemon=True)
+        t.start()
+
+    def wait_until_ready(self) -> None:
+        if not self._ready_event.is_set():
+            self._ready_event.wait(timeout=120.0)
+        if self.init_error:
+            raise RuntimeError(f"Scanner initialization failed: {self.init_error}")
+
+    def initialize(self, force_refresh: bool = False, tail_refresh: bool = False) -> None:
+        """Load cached or fresh HOSE data and compute latest scan state."""
+        with self._lock:
+            provider = HOSEDataProvider(self.config)
+            bundle = provider.load_all_data(force_refresh=force_refresh, tail_refresh=tail_refresh)
+            cleaned = clean_market_data(bundle, self.config)
+            features = build_feature_universe(cleaned)
+            scan_date = cleaned.latest_date
+            market_ctx = compute_market_context(scan_date, cleaned, features, listed_only=True)
+
+            all_records: List[CandidateRecord] = []
+            by_code: Dict[str, CandidateRecord] = {}
+            for code, feat in features.items():
+                meta = cleaned.stock_meta.get(code)
+                if meta is None or not meta.is_listed:
+                    continue
+                idx = feat.date_to_idx.get(scan_date)
+                if idx is None or idx < 220:
+                    continue
+                base = detect_accumulation_base(feat, idx, self.config)
+                wy = classify_wyckoff_phase(feat, base, idx)
+                risk = evaluate_stock_risk(feat, meta, base, wy, market_ctx, idx, self.config, check_events_and_admin=True)
+                score = score_stock_candidate(feat, meta, base, wy, risk, market_ctx, idx, self.config)
+                rec = CandidateRecord(feat, meta, base, wy, risk, score, idx)
+                all_records.append(rec)
+                by_code[code] = rec
+
+            qualifying = [
+                rec
+                for rec in all_records
+                if not rec.risk.disqualified
+                and rec.wyckoff.stage_label not in (LABEL_E, LABEL_F)
+                and rec.score.score_total >= self.config.min_qualifying_score
+                and rec.wyckoff.phase_e.status != "E_CONFIRMED_EXTENDED"
+                and rec.score.proximity_to_resistance_pct >= -4.5
+            ]
+            qualifying.sort(
+                key=lambda r: (
+                    r.wyckoff.is_pre_breakout,
+                    r.risk.expected_rr >= 1.25,
+                    r.score.score_total,
+                ),
+                reverse=True,
+            )
+            top15 = qualifying[: self.config.top_n_output]
+            all_records.sort(
+                key=lambda r: (not r.risk.disqualified, r.wyckoff.is_pre_breakout, r.score.score_total),
+                reverse=True,
+            )
+
+            self.bundle = bundle
+            self.cleaned = cleaned
+            self.features = features
+            self.market_ctx = market_ctx
+            self.records_by_code = by_code
+            self.all_records = all_records
+            self.top15_records = top15
+
+            # Save latest scan snapshots cleanly if not yet archived for today
+            full_df = pd.DataFrame([r.to_flat_row() for r in all_records])
+            top15_df = pd.DataFrame([r.to_top15_row() for r in top15])
+            snap_paths = save_daily_snapshots_and_diff(full_df, top15_df, scan_date, self.config)
+
+            # Load existing backtest summary & trades if present on disk
+            self._load_cached_backtest(scan_date)
+            if not (self.config.output_dir / f"hose_wyckoff_report_{scan_date}.md").exists():
+                generate_markdown_report(
+                    records=all_records,
+                    top15_records=top15,
+                    cleaned=cleaned,
+                    market_ctx=market_ctx,
+                    backtest_summary=None,
+                    audit_info=bundle.audit_info,
+                    snapshot_paths=snap_paths,
+                    config=self.config,
+                )
+            self._ready_event.set()
+
+    def _compute_equity_curves(self, trades_df: pd.DataFrame) -> Dict[str, List[Dict[str, Any]]]:
+        """Build simulated equal-slot equity curves from backtest trades."""
+        curves: Dict[str, List[Dict[str, Any]]] = {}
+        if trades_df.empty:
+            return curves
+        for grp in ["ALL_QUALIFIED_65+", "HIGH_80+", "CONTROL_<50"]:
+            sub = trades_df[trades_df["group"] == grp]
+            if sub.empty:
+                continue
+            by_date = sub.groupby("signal_date", sort=True)["net_ret_pct"].mean()
+            eq = 100.0
+            pts: List[Dict[str, Any]] = []
+            for dt_str, avg_ret in by_date.items():
+                eq *= 1.0 + (float(avg_ret) / 100.0) * 0.25
+                pts.append({"time": str(dt_str), "value": round(eq, 2)})
+            curves[grp] = pts
+        return curves
+
+    def _load_cached_backtest(self, scan_date: str) -> None:
+        json_path = self.config.output_dir / f"backtest_summary_{scan_date}.json"
+        csv_path = self.config.output_dir / f"backtest_trades_{scan_date}.csv"
+        if json_path.exists():
+            data = json.loads(json_path.read_text(encoding="utf-8"))
+            curves = {}
+            if csv_path.exists():
+                tdf = pd.read_csv(csv_path)
+                curves = self._compute_equity_curves(tdf)
+            data["equity_curves"] = curves
+            data["params"] = {"target_pct": 0.07, "stop_pct": 0.05, "max_horizon": 20}
+            self.backtest_payload = data
+
+    def run_backtest(self, req: BacktestRequest) -> Dict[str, Any]:
+        with self._lock:
+            if self.cleaned is None or not self.features:
+                self.initialize(False)
+            summary: BacktestSummary = run_out_of_sample_backtest(
+                self.cleaned,
+                self.features,
+                self.config,
+                primary_target=req.target_pct,
+                primary_stop=req.stop_pct,
+                max_horizon=req.max_horizon,
+            )
+            scan_date = self.cleaned.latest_date
+            payload = {
+                "unfilled_stats": summary.unfilled_stats,
+                "overall": summary.overall_table.to_dict("records"),
+                "horizons": summary.horizon_table.to_dict("records"),
+                "regimes": summary.regime_table.to_dict("records"),
+                "periods": summary.period_table.to_dict("records"),
+                "sensitivity": summary.sensitivity_table.to_dict("records"),
+                "equity_curves": self._compute_equity_curves(summary.trades_df),
+                "params": {
+                    "target_pct": req.target_pct,
+                    "stop_pct": req.stop_pct,
+                    "max_horizon": req.max_horizon,
+                },
+            }
+            (self.config.output_dir / f"backtest_summary_{scan_date}.json").write_text(
+                json.dumps(
+                    {k: v for k, v in payload.items() if k not in ("equity_curves", "params")},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            summary.trades_df.to_csv(
+                self.config.output_dir / f"backtest_trades_{scan_date}.csv",
+                index=False,
+                encoding="utf-8-sig",
+            )
+            self.backtest_payload = payload
+            return payload
+
+    def _serialize_summary_row(self, rec: CandidateRecord, is_top15: bool = False) -> Dict[str, Any]:
+        row = rec.to_flat_row()
+        row["company_name"] = rec.meta.company_name
+        row["admin_status"] = rec.meta.admin_status
+        row["upcoming_events"] = rec.meta.upcoming_events
+        row["is_top15"] = is_top15
+        row["support_zone"] = f"{rec.base.support_zone_low:.2f} - {rec.base.support_zone_high:.2f}"
+        row["resistance_zone"] = f"{rec.base.resistance_zone_low:.2f} - {rec.base.resistance_zone_high:.2f}"
+        row["trigger_zone"] = f"{rec.risk.breakout_trigger_low:.2f} - {rec.risk.breakout_trigger_high:.2f}"
+        row["stop_zone"] = f"{rec.risk.stop_loss_low:.2f} - {rec.risk.stop_loss_high:.2f}"
+        row["target_zone"] = f"{rec.risk.target_low:.2f} - {rec.risk.target_high:.2f}"
+        row["confirm_rule"] = rec.risk.breakout_confirm_rule
+        row["top_highlight"] = "; ".join(rec.wyckoff.highlights[:2]) if rec.wyckoff.highlights else "Đang tích lũy"
+        row["missing_confirmation"] = (
+            rec.wyckoff.missing_confirmations[0] if rec.wyckoff.missing_confirmations else "Đã đủ xác nhận sơ bộ"
+        )
+        row["pct_change_1d"] = round(float(rec.feat.ret[rec.idx] * 100.0), 2)
+        row["rs_20d_pct"] = (
+            round(float(rec.feat.rs_ret_20[rec.idx] * 100.0), 2)
+            if not np.isnan(rec.feat.rs_ret_20[rec.idx])
+            else 0.0
+        )
+        row["spring_detected"] = rec.wyckoff.phase_c.spring_detected
+        row["sos_detected"] = rec.wyckoff.phase_d.sos_detected
+        row["lps_detected"] = rec.wyckoff.phase_d.lps_detected
+        return row
+
+    def get_overview(self) -> Dict[str, Any]:
+        self.wait_until_ready()
+        with self._lock:
+            if self.cleaned is None:
+                self.initialize(False)
+            ctx = self.market_ctx
+            top15_codes = {r.score.code for r in self.top15_records}
+
+            label_counts: Dict[str, int] = {}
+            bucket_counts: Dict[str, int] = {}
+            pre_bo_cnt = 0
+            qual_65_cnt = 0
+            disq_cnt = 0
+            for r in self.all_records:
+                lbl = r.wyckoff.stage_label
+                label_counts[lbl] = label_counts.get(lbl, 0) + 1
+                if r.risk.disqualified:
+                    disq_cnt += 1
+                else:
+                    bucket_counts[r.score.action_bucket] = bucket_counts.get(r.score.action_bucket, 0) + 1
+                    if r.score.score_total >= self.config.min_qualifying_score:
+                        qual_65_cnt += 1
+                if r.wyckoff.is_pre_breakout:
+                    pre_bo_cnt += 1
+
+            # VN-Index chart tail (last 220 bars)
+            vni_df = self.cleaned.vnindex_df.tail(220).copy()
+            vni_df["ma20"] = vni_df["close"].rolling(20, min_periods=1).mean()
+            vni_df["ma50"] = vni_df["close"].rolling(50, min_periods=1).mean()
+            vni_df["ma200"] = vni_df["close"].rolling(200, min_periods=1).mean()
+            vni_series = [
+                {
+                    "time": str(row["date"]),
+                    "open": round(float(row["open"]), 2),
+                    "high": round(float(row["high"]), 2),
+                    "low": round(float(row["low"]), 2),
+                    "close": round(float(row["close"]), 2),
+                    "ma20": round(float(row["ma20"]), 2),
+                    "ma50": round(float(row["ma50"]), 2),
+                    "ma200": round(float(row["ma200"]), 2),
+                }
+                for _, row in vni_df.iterrows()
+            ]
+
+            sectors = [
+                {
+                    "rank": st.rank,
+                    "sector": st.sector,
+                    "stock_count": st.stock_count,
+                    "avg_ret_20d": round(st.avg_ret_20d, 2),
+                    "avg_ret_60d": round(st.avg_ret_60d, 2),
+                    "pct_above_ma50": round(st.pct_above_ma50, 1),
+                }
+                for st in sorted(ctx.sector_stats.values(), key=lambda x: x.rank)
+            ]
+
+            return {
+                "audit": self.bundle.audit_info,
+                "cleaning": self.cleaned.cleaning_stats,
+                "excluded_under_250": sorted(self.cleaned.excluded_insufficient_history.keys()),
+                "market_context": {
+                    "date": ctx.date,
+                    "vnindex_close": round(ctx.vnindex_close, 2),
+                    "vnindex_ma20": round(ctx.vnindex_ma20, 2),
+                    "vnindex_ma50": round(ctx.vnindex_ma50, 2),
+                    "vnindex_ma200": round(ctx.vnindex_ma200, 2),
+                    "vnindex_ret_5d": round(ctx.vnindex_ret_5d, 2),
+                    "vnindex_ret_20d": round(ctx.vnindex_ret_20d, 2),
+                    "vnindex_ret_60d": round(ctx.vnindex_ret_60d, 2),
+                    "vnindex_regime": ctx.vnindex_regime,
+                    "vn30_close": round(ctx.vn30_close, 2),
+                    "vn30_ret_20d": round(ctx.vn30_ret_20d, 2),
+                    "advances": ctx.advances,
+                    "declines": ctx.declines,
+                    "no_change": ctx.no_change,
+                    "ceiling_stocks": ctx.ceiling_stocks,
+                    "floor_stocks": ctx.floor_stocks,
+                    "pct_above_ma20": round(ctx.pct_above_ma20, 1),
+                    "pct_above_ma50": round(ctx.pct_above_ma50, 1),
+                    "pct_above_ma200": round(ctx.pct_above_ma200, 1),
+                    "regime_note": ctx.regime_note,
+                },
+                "stats": {
+                    "evaluated_count": len(self.all_records),
+                    "disqualified_count": disq_cnt,
+                    "pre_breakout_count": pre_bo_cnt,
+                    "qualifying_65_count": qual_65_cnt,
+                    "top15_count": len(self.top15_records),
+                    "label_counts": label_counts,
+                    "bucket_counts": bucket_counts,
+                },
+                "sectors": sectors,
+                "vnindex_series": vni_series,
+                "top15": [self._serialize_summary_row(r, is_top15=True) for r in self.top15_records],
+                "all_stocks": [
+                    self._serialize_summary_row(r, is_top15=(r.score.code in top15_codes))
+                    for r in self.all_records
+                ],
+                "has_backtest": self.backtest_payload is not None,
+            }
+
+    def get_stock_detail(self, code: str, lookback_bars: int = 260) -> Dict[str, Any]:
+        self.wait_until_ready()
+        with self._lock:
+            if self.cleaned is None:
+                self.initialize(False)
+            sym = code.upper().strip()
+            rec = self.records_by_code.get(sym)
+            if rec is None:
+                raise HTTPException(status_code=404, detail=f"Không tìm thấy mã {sym} trong tập HOSE đủ >= 250 phiên.")
+            return build_wyckoff_chart_payload(
+                feat=rec.feat,
+                meta=rec.meta,
+                base=rec.base,
+                wyckoff=rec.wyckoff,
+                risk=rec.risk,
+                score=rec.score,
+                market_ctx=self.market_ctx,
+                idx=rec.idx,
+                lookback_bars=lookback_bars,
+            )
+
+
+service = ScannerService()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    service.start_background_init()
+    yield
+
+
+app = FastAPI(title="HOSE Wyckoff Accumulation & Phase Analyzer", version="1.0.0", lifespan=lifespan)
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/api/status")
+def api_status() -> JSONResponse:
+    return JSONResponse({
+        "ready": service._ready_event.is_set() and service.cleaned is not None,
+        "error": service.init_error,
+    })
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> HTMLResponse:
+    html_file = WEB_DIR / "index.html"
+    if not html_file.exists():
+        raise HTTPException(status_code=500, detail="Frontend web/index.html missing")
+    return HTMLResponse(html_file.read_text(encoding="utf-8"))
+
+
+@app.get("/api/overview")
+def api_overview() -> JSONResponse:
+    return JSONResponse(_sanitize_for_json(service.get_overview()))
+
+
+@app.get("/api/stocks")
+def api_stocks(
+    search: str = Query(default=""),
+    sector: str = Query(default=""),
+    phase: str = Query(default=""),
+    bucket: str = Query(default=""),
+    min_score: float = Query(default=0.0),
+    include_disqualified: bool = Query(default=False),
+) -> JSONResponse:
+    ov = service.get_overview()
+    rows = ov["all_stocks"]
+    q = search.strip().upper()
+    filtered = []
+    for r in rows:
+        if not include_disqualified and r["disqualified"]:
+            continue
+        if q and q not in r["code"] and q not in str(r["company_name"]).upper():
+            continue
+        if sector and r["sector"] != sector:
+            continue
+        if phase and phase not in r["current_phase"]:
+            continue
+        if bucket and r["action_bucket"] != bucket:
+            continue
+        if float(r["score_total"]) < min_score:
+            continue
+        filtered.append(r)
+    return JSONResponse(_sanitize_for_json({"count": len(filtered), "stocks": filtered}))
+
+
+@app.get("/api/stock/{code}")
+def api_stock_detail(code: str, lookback: int = Query(default=260, ge=80, le=750)) -> JSONResponse:
+    return JSONResponse(_sanitize_for_json(service.get_stock_detail(code, lookback_bars=lookback)))
+
+
+@app.post("/api/scan")
+def api_rescan(req: ScanRequest) -> JSONResponse:
+    service.initialize(force_refresh=False, tail_refresh=req.refresh)
+    return JSONResponse(_sanitize_for_json(service.get_overview()))
+
+
+@app.get("/api/backtest")
+def api_get_backtest() -> JSONResponse:
+    if service.backtest_payload is None:
+        return JSONResponse({"available": False})
+    return JSONResponse(_sanitize_for_json({"available": True, **service.backtest_payload}))
+
+
+@app.post("/api/backtest/run")
+def api_run_backtest(req: BacktestRequest) -> JSONResponse:
+    data = service.run_backtest(req)
+    return JSONResponse(_sanitize_for_json({"available": True, **data}))
+
+
+@app.get("/api/export/{kind}")
+def api_export_csv(kind: str) -> FileResponse:
+    if service.cleaned is None:
+        service.initialize(False)
+    d = service.cleaned.latest_date
+    if kind == "top15":
+        path = service.config.output_dir / f"hose_top15_{d}.csv"
+    elif kind == "full":
+        path = service.config.output_dir / f"hose_full_scan_{d}.csv"
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported export kind")
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Export file not generated yet")
+    return FileResponse(str(path), filename=path.name, media_type="text/csv")
+
+
+if __name__ == "__main__":
+    uvicorn.run("web_app:app", host="127.0.0.1", port=8000, reload=False)

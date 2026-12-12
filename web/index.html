@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HOSE Wyckoff Quant Terminal — Phân tích Tích lũy Phase A–E</title>
+  <link rel="stylesheet" href="./static/styles.css" />
+  <script src="./static/lightweight-charts.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <div class="brand-mark">WQ</div>
+        <div>
+          <div class="brand-title">HOSE Wyckoff Quant Terminal</div>
+          <div class="brand-sub" id="data-source-sub">Đang tải dữ liệu thực tế từ VNDirect FinInfo v4 &amp; SSI iBoard...</div>
+        </div>
+      </div>
+
+      <div class="market-strip" id="market-strip">
+        <div class="metric-pill"><span class="lbl">VN-Index</span> <strong class="mono" id="hdr-vni">--</strong> <span class="mono" id="hdr-vni-20d">--</span></div>
+        <div class="metric-pill"><span class="lbl">Trạng thái</span> <span class="regime-badge" id="hdr-regime">--</span></div>
+        <div class="metric-pill"><span class="lbl">Độ rộng</span> <span class="mono" id="hdr-breadth">--</span></div>
+        <div class="metric-pill"><span class="lbl">&gt;MA50</span> <strong class="mono" id="hdr-above50">--</strong></div>
+        <div class="metric-pill"><span class="lbl">Ngày GD</span> <strong class="mono" id="hdr-date">--</strong></div>
+      </div>
+
+      <div class="controls-bar">
+        <div class="search-box">
+          <input type="text" id="global-ticker-search" placeholder="Tìm mã HOSE (VD: BFC, VCB)..." list="hose-tickers-datalist" />
+          <datalist id="hose-tickers-datalist"></datalist>
+        </div>
+        <button class="btn btn-primary" id="btn-rescan" title="Quét lại trên cache hiện tại">Quét lại</button>
+        <button class="btn btn-cyan" id="btn-refresh-api" title="Tải cập nhật phiên mới từ API">Cập nhật API</button>
+        <span id="static-mode-badge" class="badge" style="display:none;background:var(--cyan-soft);color:var(--cyan);">Tự động cập nhật mỗi ngày (GitHub Pages)</span>
+        <a class="btn" id="export-top15-link" href="/api/export/top15" download>CSV Top 15</a>
+        <a class="btn" id="export-full-link" href="/api/export/full" download>CSV Toàn sàn</a>
+      </div>
+    </div>
+
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="screener">1. Cổ phiếu &amp; Biểu đồ Phase</button>
+      <button class="tab-btn" data-tab="chart-full">2. Biểu đồ Toàn màn hình</button>
+      <button class="tab-btn" data-tab="market">3. Thị trường &amp; Ngành</button>
+      <button class="tab-btn" data-tab="backtest">4. Backtest Out-of-Sample</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1 & 2 SHARE WORKBENCH -->
+    <section class="tab-pane active" id="tab-screener">
+      <div class="kpi-grid" id="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Cổ phiếu HOSE đủ dữ liệu</div>
+          <div class="kpi-value mono" id="kpi-total">--</div>
+          <div class="kpi-sub" id="kpi-total-sub">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Nhóm PRE-BREAKOUT</div>
+          <div class="kpi-value mono pos" id="kpi-prebo">--</div>
+          <div class="kpi-sub">Phase C cuối &amp; Phase D sớm</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Đạt chuẩn ≥ 65 điểm</div>
+          <div class="kpi-value mono" style="color: var(--cyan);" id="kpi-qual65">--</div>
+          <div class="kpi-sub">Đã lọc thanh khoản &amp; rủi ro</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Đáng theo dõi ngay</div>
+          <div class="kpi-value mono" style="color: var(--amber);" id="kpi-watchnow">--</div>
+          <div class="kpi-sub">Sát kháng cự, R/R đạt chuẩn</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Bị loại / Phá vỡ / Phân phối</div>
+          <div class="kpi-value mono neg" id="kpi-disq">--</div>
+          <div class="kpi-sub">Thanh khoản thấp hoặc gãy nền</div>
+        </div>
+      </div>
+
+      <div class="workspace-split" id="workspace-split">
+        <!-- LEFT: SCREENER LIST -->
+        <div class="panel" id="screener-panel">
+          <div class="panel-header">
+            <div class="panel-title">Danh sách Cổ phiếu Tiềm năng HOSE (<span id="table-count" class="mono">0</span>)</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);">Nhấn dòng bất kỳ để mở biểu đồ Phase</div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="chip-row" id="bucket-chips">
+              <button class="chip active" data-mode="TOP15">TOP 15 Ưu tiên</button>
+              <button class="chip" data-mode="PRE_BREAKOUT">Nhóm PRE-BREAKOUT</button>
+              <button class="chip" data-mode="WATCH_NOW">Theo dõi ngay</button>
+              <button class="chip" data-mode="WAIT_BO">Chờ vượt KC xác nhận</button>
+              <button class="chip" data-mode="WAIT_LPS">Chờ test hỗ trợ (LPS)</button>
+              <button class="chip" data-mode="EXTENDED">Đã tăng xa</button>
+              <button class="chip" data-mode="ALL_VALID">Đạt thanh khoản</button>
+              <button class="chip" data-mode="ALL_RAW">Toàn sàn (kể cả loại)</button>
+            </div>
+            <div class="select-row">
+              <select id="filter-sector">
+                <option value="">Tất cả ngành (ICB L2)</option>
+              </select>
+              <select id="filter-phase">
+                <option value="">Tất cả Phase</option>
+                <option value="Phase D">Phase D</option>
+                <option value="Phase C">Phase C</option>
+                <option value="Phase B">Phase B</option>
+                <option value="Phase A">Phase A</option>
+                <option value="Phase E">Phase E</option>
+              </select>
+              <label style="font-size:11.5px;color:var(--text-secondary);">Điểm ≥
+                <input type="number" id="filter-min-score" value="0" min="0" max="100" step="5" style="width:62px;" />
+              </label>
+              <input type="text" id="filter-search" placeholder="Lọc mã..." style="width:105px;" />
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã</th>
+                  <th>Giá</th>
+                  <th>1D%</th>
+                  <th>Điểm</th>
+                  <th>Phase</th>
+                  <th>Nền</th>
+                  <th>Cách KC</th>
+                  <th>KL/TB20</th>
+                  <th>R/R</th>
+                  <th>Trạng thái hành động</th>
+                </tr>
+              </thead>
+              <tbody id="screener-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- RIGHT: INTERACTIVE WYCKOFF PHASE CHART & DETAIL WORKBENCH -->
+        <div class="panel" id="detail-panel">
+          <div class="stock-hero">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span class="hero-code mono" id="det-code">--</span>
+                <span id="det-phase-badge" class="badge">--</span>
+                <span id="det-prebo-badge" class="badge" style="display:none;background:var(--emerald-soft);color:var(--emerald);">PRE-BREAKOUT</span>
+                <span id="det-admin-badge" class="badge" style="display:none;"></span>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;" id="det-name-sector">--</div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:14px;">
+              <div style="text-align:right;">
+                <div class="mono" style="font-size:19px;font-weight:800;" id="det-price">--</div>
+                <div class="mono" style="font-size:11.5px;" id="det-chg-rs">--</div>
+              </div>
+              <div style="text-align:center;background:var(--bg-canvas);border:1px solid var(--border-strong);border-radius:8px;padding:4px 10px;">
+                <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;">Điểm Wyckoff</div>
+                <div class="mono" style="font-size:18px;font-weight:800;color:var(--cyan);" id="det-score">--</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-toolbar">
+            <div class="toggle-group">
+              <label><input type="checkbox" id="chk-phases" checked /> Phân vùng Phase A–E</label>
+              <label><input type="checkbox" id="chk-markers" checked /> Sự kiện (SC/AR/Spring/SOS/LPS)</label>
+              <label><input type="checkbox" id="chk-zones" checked /> Vùng Hỗ trợ / Kháng cự / Target / SL</label>
+              <label><input type="checkbox" id="chk-mas" checked /> MA20 / MA50 / MA200</label>
+            </div>
+            <div class="select-row">
+              <label style="color:var(--text-secondary);font-size:11.5px;">Khung:
+                <select id="chart-lookback">
+                  <option value="160">160 phiên</option>
+                  <option value="260" selected>260 phiên</option>
+                  <option value="400">400 phiên</option>
+                  <option value="600">600 phiên</option>
+                </select>
+              </label>
+              <button class="btn" id="btn-reset-chart" style="padding:4px 9px;font-size:11.5px;">Căn lại khung</button>
+              <button class="btn" id="btn-toggle-expand" style="padding:4px 9px;font-size:11.5px;">Mở rộng biểu đồ</button>
+            </div>
+          </div>
+
+          <div class="ohlc-readout mono" id="ohlc-readout">
+            <span>Di chuột lên biểu đồ để xem chi tiết từng phiên và Phase Wyckoff...</span>
+          </div>
+
+          <div class="chart-stack">
+            <div class="main-chart-wrap" id="main-chart-wrap">
+              <div id="main-chart"></div>
+              <canvas id="phase-overlay-canvas" class="overlay-canvas"></canvas>
+            </div>
+            <div class="subchart-wrap">
+              <div class="subchart-label">Khối lượng khớp lệnh &amp; TB20</div>
+              <div id="vol-chart" style="width:100%;height:100%;"></div>
+            </div>
+            <div class="subchart-wrap">
+              <div class="subchart-label">Sức mạnh tương đối (RS vs VN-Index) &amp; Dòng tiền Ngoại/Tự doanh (Tỷ VND)</div>
+              <div id="rs-flow-chart" style="width:100%;height:100%;"></div>
+            </div>
+          </div>
+
+          <div class="phase-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#f43f5e;"></span>Phase A: Chặn đà giảm</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#3b82f6;"></span>Phase B: Xây nền</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#f59e0b;"></span>Phase C: Test cung / Spring</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#10b981;"></span>Phase D: Cầu thắng thế / SOS-LPS</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#06b6d4;"></span>Phase E: Thoát nền</span>
+            <span class="legend-item" style="margin-left:auto;color:var(--text-muted);" id="det-base-meta">--</span>
+          </div>
+
+          <!-- SCORE BREAKDOWN & TRADE PLAN -->
+          <div class="detail-grid">
+            <div class="subcard">
+              <h4><span>Phân rã 100 điểm định lượng</span><span class="mono" id="det-band-short">--</span></h4>
+              <div id="score-bars-container"></div>
+              <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:11.5px;">
+                <span>Rủi ro gãy nền: <strong class="mono" id="det-bd-risk">--</strong></span>
+                <span>Rủi ro phân phối: <strong class="mono" id="det-dist-risk">--</strong></span>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <h4><span>Kế hoạch kỹ thuật có điều kiện</span><span class="mono" id="det-action-bucket">--</span></h4>
+              <div class="kv-list" id="trade-plan-kv"></div>
+              <div style="margin-top:8px;padding:7px 9px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);border-radius:6px;font-size:11.5px;" id="det-confirm-rule"></div>
+              <div style="margin-top:6px;font-size:11.5px;color:var(--rose);" id="det-warnings-box"></div>
+            </div>
+
+            <div class="subcard">
+              <h4><span>Chỉ báo &amp; Dòng tiền 20 phiên</span><span class="mono" id="det-ssi-bu">--</span></h4>
+              <div class="kv-list" id="metrics-flow-kv"></div>
+            </div>
+          </div>
+
+          <!-- PHASE A - E EVIDENCE CHECKLIST -->
+          <div style="padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">
+            Đánh giá bằng chứng chi tiết từng Phase Wyckoff (Phase A → Phase E)
+          </div>
+          <div class="phase-cards-grid" id="phase-cards-grid"></div>
+
+          <!-- 3 SCENARIOS -->
+          <div style="padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">
+            3 Kịch bản hành động &amp; điều kiện quan sát phiên tiếp theo
+          </div>
+          <div class="scenario-grid" id="scenario-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MARKET CONTEXT & SECTORS -->
+    <section class="tab-pane" id="tab-market">
+      <div class="kpi-grid" id="mkt-kpis"></div>
+      <div class="workspace-split" style="grid-template-columns: 1.1fr 1fr;">
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Diễn biến VN-Index &amp; Đường trung bình MA20 / MA50 / MA200</div>
+          </div>
+          <div style="height:360px;width:100%;" id="vni-chart"></div>
+          <div class="panel-body" style="border-top:1px solid var(--border);font-size:12px;color:var(--text-secondary);" id="mkt-audit-box"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Xếp hạng sức mạnh các nhóm ngành HOSE (ICB Level 2)</div>
+          </div>
+          <div class="table-wrap" style="max-height:480px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hạng</th>
+                  <th>Nhóm ngành (ICB L2)</th>
+                  <th>Số mã</th>
+                  <th>TB 20 phiên</th>
+                  <th>TB 60 phiên</th>
+                  <th>% &gt; MA50</th>
+                </tr>
+              </thead>
+              <tbody id="sectors-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: BACKTEST OOS -->
+    <section class="tab-pane" id="tab-backtest">
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-header">
+          <div class="panel-title">Kiểm định lịch sử Out-of-Sample (Tôn trọng ±7% HOSE, T+2.5, khóa trần/sàn &amp; 0.80% chi phí)</div>
+          <div class="select-row" id="bt-controls-row">
+            <label style="font-size:12px;color:var(--text-secondary);">Mục tiêu %
+              <input type="number" id="bt-target" value="7" min="3" max="25" step="1" style="width:60px;" />
+            </label>
+            <label style="font-size:12px;color:var(--text-secondary);">Cắt lỗ %
+              <input type="number" id="bt-stop" value="5" min="2" max="15" step="1" style="width:60px;" />
+            </label>
+            <label style="font-size:12px;color:var(--text-secondary);">Tối đa (phiên)
+              <input type="number" id="bt-horizon" value="20" min="5" max="40" step="5" style="width:60px;" />
+            </label>
+            <button class="btn btn-cyan" id="btn-run-backtest">Chạy lại Backtest OOS</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div id="bt-summary-note" style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;"></div>
+          <div style="height:260px;width:100%;border:1px solid var(--border);border-radius:8px;background:#0a0f18;" id="bt-equity-chart"></div>
+          <div class="phase-legend" style="border:none;background:transparent;padding:6px 0 0;">
+            <span class="legend-item"><span class="legend-dot" style="background:#10b981;"></span>Nhóm Đạt chuẩn (≥65đ Pre-Breakout)</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#06b6d4;"></span>Nhóm Điểm cao (≥80đ)</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#f43f5e;"></span>Nhóm Đối chứng (&lt;50đ)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-grid" style="padding:0;grid-template-columns:repeat(auto-fit, minmax(460px, 1fr));">
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">So sánh Tổng thể: Nhóm điểm cao vs Đối chứng (&lt;50đ)</div></div>
+          <div class="table-wrap"><table id="bt-overall-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Tỷ lệ Breakout thành công theo 5, 10, 20 phiên</div></div>
+          <div class="table-wrap"><table id="bt-horizon-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Kiểm định In-Sample vs Out-of-Sample</div></div>
+          <div class="table-wrap"><table id="bt-period-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Hiệu quả theo Bối cảnh Thị trường (Tăng / Đi ngang / Giảm)</div></div>
+          <div class="table-wrap"><table id="bt-regime-table"></table></div>
+        </div>
+        <div class="panel" style="grid-column: 1 / -1;">
+          <div class="panel-header"><div class="panel-title">Phân tích Độ nhạy Tham số (+5%/-4%, +7%/-5%, +10%/-6%, +12%/-7%)</div></div>
+          <div class="table-wrap"><table id="bt-sens-table"></table></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script>window.WQ_STATIC_MODE = false;</script>
+  <script src="./static/app.js"></script>
+</body>
+</html>

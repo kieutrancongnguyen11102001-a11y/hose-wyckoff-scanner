@@ -1,0 +1,68 @@
+"""In-process API and chart payload tests for the HOSE Wyckoff web application."""
+
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from web_app import app
+
+
+def test_web_api_overview_and_stock_chart():
+    with TestClient(app) as client:
+        r_home = client.get("/")
+        assert r_home.status_code == 200
+        assert "HOSE Wyckoff Quant Terminal" in r_home.text
+
+        r_ov = client.get("/api/overview")
+        assert r_ov.status_code == 200
+        ov = r_ov.json()
+        assert ov["stats"]["evaluated_count"] >= 350
+        assert len(ov["top15"]) > 0
+        first_code = ov["top15"][0]["code"]
+
+        r_det = client.get(f"/api/stock/{first_code}")
+        assert r_det.status_code == 200
+        det = r_det.json()
+        assert det["code"] == first_code
+        assert len(det["series"]["candles"]) > 100
+        # Verify phase segments are chronologically ordered and non-overlapping
+        segs = det["phase_segments"]
+        assert len(segs) >= 1
+        for i, seg in enumerate(segs):
+            assert seg["startDate"] <= seg["endDate"]
+            if i > 0:
+                assert segs[i - 1]["endDate"] < seg["startDate"]
+        # Verify markers are strictly ascending by time
+        markers = det["markers"]
+        times = [m["time"] for m in markers]
+        assert times == sorted(times)
+
+        r_filter = client.get("/api/stocks?min_score=65")
+        assert r_filter.status_code == 200
+        assert r_filter.json()["count"] >= 1
+
+        r_bt = client.get("/api/backtest")
+        assert r_bt.status_code == 200
+        assert r_bt.json()["available"] is True
+
+        r_csv = client.get("/api/export/top15")
+        assert r_csv.status_code == 200
+        assert "Mã cổ phiếu" in r_csv.text
+
+
+def test_static_export_bundle_exists_and_valid(tmp_path):
+    import json
+    from export_static import export_static_site
+
+    res = export_static_site(out_dir=tmp_path / "site", lookback_bars=260, run_backtest_if_missing=False)
+    assert res["exported_stocks"] >= 350
+    out_dir = tmp_path / "site"
+    html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert "window.WQ_STATIC_MODE = true;" in html
+    assert "./static/app.js" in html
+    assert (out_dir / ".nojekyll").exists()
+    ov = json.loads((out_dir / "data" / "overview.json").read_text(encoding="utf-8"))
+    assert len(ov["top15"]) > 0
+    first_code = ov["top15"][0]["code"]
+    assert (out_dir / "data" / "stocks" / f"{first_code}.json").exists()
+
