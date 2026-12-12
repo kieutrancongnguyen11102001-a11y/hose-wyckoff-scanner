@@ -40,10 +40,26 @@
     </div>
 
     <nav class="nav-tabs">
-      <button class="tab-btn active" data-tab="screener">1. Cổ phiếu &amp; Biểu đồ Phase</button>
-      <button class="tab-btn" data-tab="chart-full">2. Biểu đồ Toàn màn hình</button>
-      <button class="tab-btn" data-tab="market">3. Thị trường &amp; Ngành</button>
-      <button class="tab-btn" data-tab="backtest">4. Backtest Out-of-Sample</button>
+      <button class="tab-btn active" data-tab="screener">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span class="tab-label-desktop">1. Cổ phiếu &amp; Biểu đồ Phase</span>
+        <span class="tab-label-mobile">Cổ phiếu</span>
+      </button>
+      <button class="tab-btn" data-tab="chart-full">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+        <span class="tab-label-desktop">2. Biểu đồ Toàn màn hình</span>
+        <span class="tab-label-mobile">Biểu đồ</span>
+      </button>
+      <button class="tab-btn" data-tab="market">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="10" width="4" height="10"/><rect x="10" y="6" width="4" height="14"/><rect x="17" y="3" width="4" height="17"/></svg>
+        <span class="tab-label-desktop">3. Thị trường &amp; Ngành</span>
+        <span class="tab-label-mobile">Thị trường</span>
+      </button>
+      <button class="tab-btn" data-tab="backtest">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6v4l4 9a2 2 0 0 1-1.8 2.9H6.8A2 2 0 0 1 5 16l4-9V3z"/></svg>
+        <span class="tab-label-desktop">4. Backtest Out-of-Sample</span>
+        <span class="tab-label-mobile">Backtest</span>
+      </button>
     </nav>
   </header>
 
@@ -135,13 +151,15 @@
               <tbody id="screener-tbody"></tbody>
             </table>
           </div>
+          <div id="mobile-stock-cards" class="mobile-cards-list"></div>
         </div>
 
         <!-- RIGHT: INTERACTIVE WYCKOFF PHASE CHART & DETAIL WORKBENCH -->
         <div class="panel" id="detail-panel">
           <div class="stock-hero">
             <div>
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button class="btn mobile-back-btn" id="btn-mobile-back" type="button">← Danh sách</button>
                 <span class="hero-code mono" id="det-code">--</span>
                 <span id="det-phase-badge" class="badge">--</span>
                 <span id="det-prebo-badge" class="badge" style="display:none;background:var(--emerald-soft);color:var(--emerald);">PRE-BREAKOUT</span>
@@ -253,7 +271,7 @@
     <!-- TAB 3: MARKET CONTEXT & SECTORS -->
     <section class="tab-pane" id="tab-market">
       <div class="kpi-grid" id="mkt-kpis"></div>
-      <div class="workspace-split" style="grid-template-columns: 1.1fr 1fr;">
+      <div class="workspace-split market-split">
         <div class="panel">
           <div class="panel-header">
             <div class="panel-title">Diễn biến VN-Index &amp; Đường trung bình MA20 / MA50 / MA200</div>
@@ -314,7 +332,7 @@
         </div>
       </div>
 
-      <div class="detail-grid" style="padding:0;grid-template-columns:repeat(auto-fit, minmax(460px, 1fr));">
+      <div class="detail-grid bt-grid">
         <div class="panel">
           <div class="panel-header"><div class="panel-title">So sánh Tổng thể: Nhóm điểm cao vs Đối chứng (&lt;50đ)</div></div>
           <div class="table-wrap"><table id="bt-overall-table"></table></div>

@@ -69,57 +69,81 @@ function scoreClass(score) {
   return "score-low";
 }
 
-function initTabs() {
+function isMobileViewport() {
+  return window.innerWidth <= 768;
+}
+
+function applyTabLayout(target) {
   const buttons = document.querySelectorAll(".tab-btn");
-  buttons.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.tab;
-      buttons.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
+  buttons.forEach((b) => b.classList.toggle("active", b.dataset.tab === target));
 
-      const screenerPane = document.getElementById("tab-screener");
-      const mktPane = document.getElementById("tab-market");
-      const btPane = document.getElementById("tab-backtest");
-      const splitEl = document.getElementById("workspace-split");
-      const screenerPanel = document.getElementById("screener-panel");
-      const kpiGrid = document.getElementById("kpi-grid");
+  const screenerPane = document.getElementById("tab-screener");
+  const mktPane = document.getElementById("tab-market");
+  const btPane = document.getElementById("tab-backtest");
+  const splitEl = document.getElementById("workspace-split");
+  const screenerPanel = document.getElementById("screener-panel");
+  const detailPanel = document.getElementById("detail-panel");
+  const kpiGrid = document.getElementById("kpi-grid");
 
-      screenerPane.classList.remove("active");
-      mktPane.classList.remove("active");
-      btPane.classList.remove("active");
+  screenerPane.classList.remove("active");
+  mktPane.classList.remove("active");
+  btPane.classList.remove("active");
 
-      if (target === "screener") {
-        screenerPane.classList.add("active");
-        state.expandedChart = false;
-        screenerPanel.style.display = "";
-        kpiGrid.style.display = "";
-        splitEl.style.gridTemplateColumns = "";
-        document.getElementById("main-chart-wrap").classList.remove("tall");
-        document.getElementById("btn-toggle-expand").textContent = "Mở rộng biểu đồ";
-        setTimeout(resizeCharts, 40);
-      } else if (target === "chart-full") {
-        screenerPane.classList.add("active");
-        state.expandedChart = true;
-        screenerPanel.style.display = "none";
-        kpiGrid.style.display = "none";
-        splitEl.style.gridTemplateColumns = "1fr";
-        document.getElementById("main-chart-wrap").classList.add("tall");
-        document.getElementById("btn-toggle-expand").textContent = "Thu gọn 2 cột";
-        setTimeout(resizeCharts, 40);
-      } else if (target === "market") {
-        mktPane.classList.add("active");
-        renderMarketTab();
-      } else if (target === "backtest") {
-        btPane.classList.add("active");
-        loadBacktestData();
-      }
-    });
+  if (target === "screener") {
+    screenerPane.classList.add("active");
+    state.expandedChart = false;
+    screenerPanel.style.display = "";
+    kpiGrid.style.display = "";
+    detailPanel.style.display = isMobileViewport() ? "none" : "";
+    splitEl.style.gridTemplateColumns = "";
+    document.getElementById("main-chart-wrap").classList.remove("tall");
+    document.getElementById("btn-toggle-expand").textContent = "Mở rộng biểu đồ";
+    setTimeout(resizeCharts, 40);
+  } else if (target === "chart-full") {
+    screenerPane.classList.add("active");
+    state.expandedChart = true;
+    screenerPanel.style.display = "none";
+    kpiGrid.style.display = "none";
+    detailPanel.style.display = "";
+    splitEl.style.gridTemplateColumns = "1fr";
+    document.getElementById("main-chart-wrap").classList.add("tall");
+    document.getElementById("btn-toggle-expand").textContent = "Thu gọn 2 cột";
+    setTimeout(resizeCharts, 40);
+  } else if (target === "market") {
+    mktPane.classList.add("active");
+    renderMarketTab();
+  } else if (target === "backtest") {
+    btPane.classList.add("active");
+    loadBacktestData();
+  }
+  state.activeTab = target;
+}
+
+function initTabs() {
+  state.activeTab = "screener";
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyTabLayout(btn.dataset.tab));
   });
 
   document.getElementById("btn-toggle-expand").addEventListener("click", () => {
     const nextTab = state.expandedChart ? "screener" : "chart-full";
-    document.querySelector(`.tab-btn[data-tab="${nextTab}"]`).click();
+    applyTabLayout(nextTab);
   });
+
+  const mobileBackBtn = document.getElementById("btn-mobile-back");
+  if (mobileBackBtn) {
+    mobileBackBtn.addEventListener("click", () => {
+      applyTabLayout("screener");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  window.addEventListener("resize", () => {
+    if (state.activeTab === "screener") {
+      document.getElementById("detail-panel").style.display = isMobileViewport() ? "none" : "";
+    }
+  });
+  applyTabLayout("screener");
 }
 
 function createStockCharts() {
@@ -138,6 +162,7 @@ function createStockCharts() {
   const mainChart = LightweightCharts.createChart(mainEl, {
     layout: commonLayout,
     grid: commonGrid,
+    handleScroll: { vertTouchDrag: false },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     rightPriceScale: { borderColor: "#233044", autoScale: true, scaleMargins: { top: 0.14, bottom: 0.08 } },
     timeScale: { borderColor: "#233044", timeVisible: true, rightOffset: 10 },
@@ -160,6 +185,7 @@ function createStockCharts() {
   const volChart = LightweightCharts.createChart(volEl, {
     layout: commonLayout,
     grid: commonGrid,
+    handleScroll: { vertTouchDrag: false },
     rightPriceScale: { borderColor: "#233044", scaleMargins: { top: 0.15, bottom: 0.02 } },
     timeScale: { borderColor: "#233044", visible: false, rightOffset: 10 },
   });
@@ -171,6 +197,7 @@ function createStockCharts() {
   const rsChart = LightweightCharts.createChart(rsEl, {
     layout: commonLayout,
     grid: commonGrid,
+    handleScroll: { vertTouchDrag: false },
     rightPriceScale: { borderColor: "#233044", scaleMargins: { top: 0.18, bottom: 0.18 } },
     leftPriceScale: { visible: true, borderColor: "#233044", scaleMargins: { top: 0.18, bottom: 0.18 } },
     timeScale: { borderColor: "#233044", rightOffset: 10 },
@@ -643,13 +670,16 @@ function renderStockChartAndDetails(detail) {
     </div>
   `;
 
-  // Highlight active row in table
+  // Highlight active row in table & mobile cards
   document.querySelectorAll("#screener-tbody tr").forEach((tr) => {
     tr.classList.toggle("selected-row", tr.dataset.code === detail.code);
   });
+  document.querySelectorAll("#mobile-stock-cards .m-stock-card").forEach((card) => {
+    card.classList.toggle("selected-card", card.dataset.code === detail.code);
+  });
 }
 
-async function selectStock(code) {
+async function selectStock(code, opts = {}) {
   if (!code) return;
   const sym = code.toUpperCase().trim();
   const lookback = document.getElementById("chart-lookback").value || 260;
@@ -665,6 +695,10 @@ async function selectStock(code) {
       return;
     }
     const detail = await resp.json();
+    if (opts.openChartOnMobile && isMobileViewport()) {
+      applyTabLayout("chart-full");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
     renderStockChartAndDetails(detail);
   } catch (e) {
     showToast(`Lỗi tải dữ liệu mã ${sym}: ${e.message}`);
@@ -699,8 +733,13 @@ function renderScreenerTable() {
   const rows = getFilteredStocks();
   document.getElementById("table-count").textContent = rows.length;
   const tbody = document.getElementById("screener-tbody");
+  const mobileWrap = document.getElementById("mobile-stock-cards");
+
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:24px;">Không có cổ phiếu nào khớp bộ lọc hiện tại.</td></tr>`;
+    if (mobileWrap) {
+      mobileWrap.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:24px;">Không có cổ phiếu nào khớp bộ lọc hiện tại.</div>`;
+    }
     return;
   }
 
@@ -729,6 +768,48 @@ function renderScreenerTable() {
   tbody.querySelectorAll("tr[data-code]").forEach((tr) => {
     tr.addEventListener("click", () => selectStock(tr.dataset.code));
   });
+
+  if (mobileWrap) {
+    mobileWrap.innerHTML = rows
+      .map((r) => {
+        const sel = r.code === state.currentCode ? "selected-card" : "";
+        const chgCls = r.pct_change_1d >= 0 ? "pos" : "neg";
+        const preBadge = r.is_pre_breakout
+          ? `<span class="badge" style="background:var(--emerald-soft);color:var(--emerald);font-size:10px;">PRE-BO</span>`
+          : "";
+        return `
+          <div class="m-stock-card ${sel}" data-code="${r.code}">
+            <div class="m-card-top">
+              <div class="m-card-left">
+                <span class="m-card-code mono">${r.code}</span>
+                <span class="badge ${phaseBadgeClass(r.current_phase)}">${r.current_phase}</span>
+                ${preBadge}
+              </div>
+              <div class="m-card-right">
+                <div class="m-card-price mono">${fmtNum(r.raw_close)} <span class="${chgCls}" style="font-size:11px;">(${fmtSign(r.pct_change_1d, 1)})</span></div>
+                <span class="score-pill mono ${scoreClass(r.score_total)}">${fmtNum(r.score_total, 1)}</span>
+              </div>
+            </div>
+            <div class="m-card-meta">
+              <span>${r.sector}</span>
+              <span class="mono">Nền ${r.base_window}p</span>
+              <span class="mono">Cách KC ${fmtSign(r.dist_to_resistance_pct, 1)}</span>
+              <span class="mono">KL ${fmtNum(r.vol_ratio20, 2)}x</span>
+              <span class="mono">R/R ${fmtNum(r.expected_rr, 2)}</span>
+            </div>
+            <div class="m-card-foot">
+              <span style="color:var(--text-secondary);">${r.action_bucket}</span>
+              <span style="color:var(--cyan);font-weight:600;white-space:nowrap;">Xem biểu đồ →</span>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    mobileWrap.querySelectorAll(".m-stock-card[data-code]").forEach((card) => {
+      card.addEventListener("click", () => selectStock(card.dataset.code, { openChartOnMobile: true }));
+    });
+  }
 }
 
 function renderOverview(ov) {
@@ -979,13 +1060,13 @@ function wireEvents() {
   const gSearch = document.getElementById("global-ticker-search");
   gSearch.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && gSearch.value.trim()) {
-      selectStock(gSearch.value.trim());
+      selectStock(gSearch.value.trim(), { openChartOnMobile: true });
     }
   });
   gSearch.addEventListener("change", () => {
     const val = gSearch.value.trim().toUpperCase();
     if (val.length >= 2 && state.overview && state.overview.all_stocks.some((s) => s.code === val)) {
-      selectStock(val);
+      selectStock(val, { openChartOnMobile: true });
     }
   });
 
