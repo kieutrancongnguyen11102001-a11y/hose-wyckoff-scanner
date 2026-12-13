@@ -375,10 +375,6 @@
             </div>
           </div>
           <div class="paper-controls">
-            <div class="paper-mode-group">
-              <button class="chip active" id="btn-paper-live" data-paper-mode="live">Thực chiến Live</button>
-              <button class="chip" id="btn-paper-shadow" data-paper-mode="shadow_90d">Kiểm chứng 90 phiên</button>
-            </div>
             <div class="paper-export-group">
               <a class="btn" id="btn-dl-paper-actions" href="/api/export/paper-actions" target="_blank">CSV Nhật ký lệnh</a>
               <a class="btn" id="btn-dl-paper-trades" href="/api/export/paper-trades" target="_blank">CSV Lệnh đã chốt</a>
@@ -395,6 +391,10 @@
             <div>
               <div class="panel-title">Đường cong Tăng trưởng NAV Bot vs VN-Index (Mốc 100)</div>
               <div class="panel-subtitle" id="paper-chart-meta">--</div>
+            </div>
+            <div class="chart-legend-inline">
+              <span class="legend-item"><span class="legend-line" style="background:#06b6d4;"></span>NAV Bot</span>
+              <span class="legend-item"><span class="legend-line dashed" style="border-color:#f59e0b;"></span>VN-Index</span>
             </div>
           </div>
           <div id="paper-equity-chart" style="height:260px;"></div>

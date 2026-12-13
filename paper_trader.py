@@ -521,14 +521,15 @@ def update_live_paper_trading(
     config: ScannerConfig = DEFAULT_CONFIG,
     rules: PaperTradingRules = DEFAULT_PAPER_RULES,
     ledger_dir: Optional[Path] = None,
+    seed_lookback_sessions: int = 90,
 ) -> Dict[str, Any]:
-    """Load persistent live paper ledger, process any newly arrived HOSE sessions up to latest_date, and save."""
+    """Load persistent unified paper ledger, seed trailing 90 sessions on first init, and advance to latest_date."""
     base_dir = ledger_dir or (config.base_dir / "paper_trading")
     base_dir.mkdir(parents=True, exist_ok=True)
     ledger_path = base_dir / "live_ledger.json"
     trades_csv_path = base_dir / "live_trades.csv"
 
-    vni_dates = cleaned.vnindex_df["date"].astype(str).tolist()
+    vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= cleaned.latest_date]
     latest_date = cleaned.latest_date
 
     if ledger_path.exists():
@@ -536,9 +537,12 @@ def update_live_paper_trading(
         last_done = str(ledger.get("last_processed_date") or "")
         pending_dates = [d for d in vni_dates if d > last_done and d <= latest_date]
     else:
-        # Initialize live forward ledger starting at latest trading session
-        ledger = _new_empty_ledger(start_date=latest_date, rules=rules)
-        pending_dates = [latest_date]
+        if len(vni_dates) >= 260:
+            sim_dates = vni_dates[-min(seed_lookback_sessions, len(vni_dates) - 250) :]
+        else:
+            sim_dates = [latest_date]
+        ledger = _new_empty_ledger(start_date=sim_dates[0], rules=rules)
+        pending_dates = sim_dates
 
     for d_str in pending_dates:
         ledger = _step_day_portfolio(ledger, d_str, cleaned, features, config, rules, listed_only=True)
@@ -590,33 +594,9 @@ def build_paper_trading_payload(
     ledger_dir: Optional[Path] = None,
     force_recompute_shadow: bool = False,
 ) -> Dict[str, Any]:
-    """Return full serialized paper trading payload (live ledger + 90-session shadow simulation + rules)."""
+    """Return unified persistent paper trading payload (90-session seeded + daily forward EOD)."""
+    del force_recompute_shadow
     live_ledger = update_live_paper_trading(cleaned, features, config, rules, ledger_dir=ledger_dir)
-
-    base_dir = ledger_dir or (config.base_dir / "paper_trading")
-    base_dir.mkdir(parents=True, exist_ok=True)
-    shadow_path = base_dir / "shadow_90d.json"
-    rules_dict = asdict(rules)
-
-    shadow_ledger: Optional[Dict[str, Any]] = None
-    if shadow_path.exists() and not force_recompute_shadow:
-        try:
-            cached_shadow = json.loads(shadow_path.read_text(encoding="utf-8"))
-            if (
-                cached_shadow.get("last_processed_date") == cleaned.latest_date
-                and cached_shadow.get("rules_config") == rules_dict
-            ):
-                shadow_ledger = cached_shadow
-        except Exception:  # noqa: BLE001
-            shadow_ledger = None
-
-    if shadow_ledger is None:
-        shadow_ledger = run_shadow_paper_simulation(cleaned, features, config, rules, lookback_sessions=90)
-        shadow_ledger["rules_config"] = rules_dict
-        shadow_path.write_text(
-            json.dumps(shadow_ledger, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
 
     return {
         "rules": {
@@ -640,11 +620,5 @@ def build_paper_trading_payload(
             "open_positions": live_ledger["open_positions"],
             "closed_trades": list(reversed(live_ledger["closed_trades"])),
             "action_log": list(reversed(live_ledger["action_log"])),
-        },
-        "shadow_90d": {
-            "summary": summarize_paper_ledger(shadow_ledger),
-            "open_positions": shadow_ledger["open_positions"],
-            "closed_trades": list(reversed(shadow_ledger["closed_trades"])),
-            "action_log": list(reversed(shadow_ledger["action_log"])),
         },
     }

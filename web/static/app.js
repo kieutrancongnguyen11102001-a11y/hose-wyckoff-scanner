@@ -969,9 +969,9 @@ function renderBacktest(bt) {
       timeScale: { borderColor: "#233044" },
     });
     state.charts.btSeries = [
-      state.charts.bt.addLineSeries({ color: "#10b981", lineWidth: 2, title: "Đạt chuẩn >=65đ" }),
-      state.charts.bt.addLineSeries({ color: "#06b6d4", lineWidth: 1.7, title: "Điểm cao >=80đ" }),
-      state.charts.bt.addLineSeries({ color: "#f43f5e", lineWidth: 1.7, lineStyle: 2, title: "Đối chứng <50đ" }),
+      state.charts.bt.addLineSeries({ color: "#10b981", lineWidth: 2, priceLineVisible: false }),
+      state.charts.bt.addLineSeries({ color: "#06b6d4", lineWidth: 1.7, priceLineVisible: false }),
+      state.charts.bt.addLineSeries({ color: "#f43f5e", lineWidth: 1.7, lineStyle: 2, priceLineVisible: false }),
     ];
   }
   const curves = bt.equity_curves || {};
@@ -1228,15 +1228,6 @@ function initPaperControls() {
     if (dlTrd) dlTrd.href = "./data/paper_trades.csv";
   }
 
-  document.querySelectorAll("[data-paper-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-paper-mode]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.paperMode = btn.dataset.paperMode || "live";
-      if (state.paper) renderPaperTrading(state.paper);
-    });
-  });
-
   // Delegate click on clickable stock tickers in Tab 5
   const paperPane = document.getElementById("tab-paper");
   if (paperPane) {
@@ -1271,25 +1262,7 @@ async function loadPaperTradingData() {
 
 function renderPaperTrading(payload) {
   if (!payload) return;
-  const liveData = payload.live || {};
-  const shadowData = payload.shadow_90d || {};
-  const liveSum = liveData.summary || {};
-  const shadowSum = shadowData.summary || {};
-
-  // Update mode toggle labels dynamically with factual metrics
-  const btnLive = document.getElementById("btn-paper-live");
-  const btnShadow = document.getElementById("btn-paper-shadow");
-  if (btnLive) {
-    btnLive.textContent = `Thực chiến Live (từ ${liveSum.start_date || "--"} • ${liveSum.open_count ?? 0} mã)`;
-  }
-  if (btnShadow) {
-    const shAcc = shadowSum.win_rate_pct !== null && shadowSum.win_rate_pct !== undefined
-      ? `${shadowSum.win_rate_pct}%`
-      : "--";
-    btnShadow.textContent = `Kiểm chứng 90 phiên (${shadowSum.closed_count ?? 0} lệnh • Thắng ${shAcc})`;
-  }
-
-  const activeData = state.paperMode === "shadow_90d" ? shadowData : liveData;
+  const activeData = payload.live || {};
   const sum = activeData.summary || {};
   const openList = activeData.open_positions || [];
   const closedList = activeData.closed_trades || [];
@@ -1299,13 +1272,8 @@ function renderPaperTrading(payload) {
   // Update subtitle context
   const subEl = document.getElementById("paper-mode-subtitle");
   if (subEl) {
-    if (state.paperMode === "live") {
-      subEl.textContent =
-        `Sổ cái Live chạy tiếp diễn từ ${sum.start_date || "--"} đến ${sum.last_processed_date || "--"} • Giá đóng cửa EOD, T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán.`;
-    } else {
-      subEl.textContent =
-        `Mô phỏng 90 phiên gần nhất (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) áp dụng đúng bộ quy tắc hiện hành (không nhìn trước tương lai).`;
-    }
+    subEl.textContent =
+      `Thực chiến liên tục (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Cập nhật EOD mỗi phiên lúc 15:30 ICT (T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán).`;
   }
 
   // 1. Render KPI cards
@@ -1317,9 +1285,7 @@ function renderPaperTrading(payload) {
     : Number(sum.win_rate_pct) >= 50 ? "pos" : "warn";
   const accSub = sum.closed_count > 0
     ? `${sum.win_count} thắng / ${sum.loss_count} thua (${sum.closed_count} lệnh đã bán)`
-    : (state.paperMode === "live"
-      ? `Chưa đóng lệnh nào — xem "Kiểm chứng 90 phiên" để audit lịch sử`
-      : "Chưa có lệnh đóng");
+    : "Chưa có lệnh đóng";
 
   const retPct = Number(sum.total_return_pct || 0);
   const vniPct = Number(sum.vnindex_return_pct || 0);
@@ -1367,7 +1333,7 @@ function renderPaperTrading(payload) {
   const vniPts = sum.vni_curve || [];
 
   if (metaEl) {
-    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Cyan: NAV Bot | Vàng đứt nét: VN-Index`;
+    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"})`;
   }
 
   if (!state.charts.paper && chartEl) {
@@ -1379,8 +1345,8 @@ function renderPaperTrading(payload) {
       timeScale: { borderColor: "#233044" },
     });
     state.charts.paperSeries = [
-      state.charts.paper.addLineSeries({ color: "#06b6d4", lineWidth: 2.2, title: "NAV Bot (100)" }),
-      state.charts.paper.addLineSeries({ color: "#f59e0b", lineWidth: 1.6, lineStyle: 2, title: "VN-Index (100)" }),
+      state.charts.paper.addLineSeries({ color: "#06b6d4", lineWidth: 2.2, priceLineVisible: false }),
+      state.charts.paper.addLineSeries({ color: "#f59e0b", lineWidth: 1.6, lineStyle: 2, priceLineVisible: false }),
     ];
     new ResizeObserver(() => {
       if (state.charts.paper && chartEl.clientWidth > 0) {

@@ -825,6 +825,27 @@ tbody tr.selected-row {
   gap: 8px;
   padding: 10px;
 }
+.chart-legend-inline {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.legend-line {
+  display: inline-block;
+  width: 22px;
+  height: 2.5px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.legend-line.dashed {
+  height: 0;
+  border-top: 2.5px dashed;
+  background: transparent;
+}
 
 /* Mobile Stock Cards & Responsive Phone Layout (<= 768px) */
 .m-stock-card {
