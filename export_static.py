@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import shutil
 from pathlib import Path
@@ -38,9 +39,19 @@ def export_static_site(
     # Copy static assets (CSS, app.js, lightweight-charts.js)
     shutil.copytree(WEB_DIR / "static", out_dir / "static")
 
-    # Build static index.html enabling WQ_STATIC_MODE = true
+    # Build static index.html enabling WQ_STATIC_MODE = true & cache-busting asset/data version
+    build_v = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d%H%M%S")
     html_src = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    html_static = html_src.replace("window.WQ_STATIC_MODE = false;", "window.WQ_STATIC_MODE = true;")
+    html_static = (
+        html_src
+        .replace(
+            "window.WQ_STATIC_MODE = false; window.WQ_BUILD_VERSION = \"\";",
+            f"window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = \"{build_v}\";",
+        )
+        .replace("./static/styles.css", f"./static/styles.css?v={build_v}")
+        .replace("./static/lightweight-charts.js", f"./static/lightweight-charts.js?v={build_v}")
+        .replace("./static/app.js", f"./static/app.js?v={build_v}")
+    )
     (out_dir / "index.html").write_text(html_static, encoding="utf-8")
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 

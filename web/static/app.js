@@ -38,6 +38,12 @@ const state = {
   syncLock: false,
 };
 
+function withCacheBust(url) {
+  if (!window.WQ_STATIC_MODE) return url;
+  const v = window.WQ_BUILD_VERSION || String(Date.now());
+  return `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(v)}`;
+}
+
 function showToast(msg, duration = 3400) {
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -695,9 +701,9 @@ async function selectStock(code, opts = {}) {
   const lookback = document.getElementById("chart-lookback").value || 260;
   try {
     const url = window.WQ_STATIC_MODE
-      ? `./data/stocks/${encodeURIComponent(sym)}.json`
+      ? withCacheBust(`./data/stocks/${encodeURIComponent(sym)}.json`)
       : `/api/stock/${encodeURIComponent(sym)}?lookback=${lookback}`;
-    const resp = await fetch(url);
+    const resp = await fetch(url, { cache: "no-store" });
     if (!resp.ok) {
       let msg = `Không tìm thấy mã ${sym}`;
       try { const err = await resp.json(); msg = err.detail || msg; } catch (_) {}
@@ -1028,8 +1034,8 @@ async function loadBacktestData() {
     renderBacktest(state.backtest);
     return;
   }
-  const url = window.WQ_STATIC_MODE ? "./data/backtest.json" : "/api/backtest";
-  const resp = await fetch(url);
+  const url = window.WQ_STATIC_MODE ? withCacheBust("./data/backtest.json") : "/api/backtest";
+  const resp = await fetch(url, { cache: "no-store" });
   if (!resp.ok) {
     renderBacktest({ available: false });
     return;
@@ -1173,8 +1179,8 @@ async function bootstrap() {
         await new Promise((res) => setTimeout(res, 1500));
       }
     }
-    const ovUrl = window.WQ_STATIC_MODE ? "./data/overview.json" : "/api/overview";
-    const resp = await fetch(ovUrl);
+    const ovUrl = window.WQ_STATIC_MODE ? withCacheBust("./data/overview.json") : "/api/overview";
+    const resp = await fetch(ovUrl, { cache: "no-store" });
     const ov = await resp.json();
     renderOverview(ov);
     showToast(`Sẵn sàng — Dữ liệu HOSE ngày ${ov.market_context.date}`);
@@ -1224,8 +1230,8 @@ function initPaperControls() {
   if (window.WQ_STATIC_MODE) {
     const dlAct = document.getElementById("btn-dl-paper-actions");
     const dlTrd = document.getElementById("btn-dl-paper-trades");
-    if (dlAct) dlAct.href = "./data/paper_actions.csv";
-    if (dlTrd) dlTrd.href = "./data/paper_trades.csv";
+    if (dlAct) dlAct.href = withCacheBust("./data/paper_actions.csv");
+    if (dlTrd) dlTrd.href = withCacheBust("./data/paper_trades.csv");
   }
 
   // Delegate click on clickable stock tickers in Tab 5
@@ -1246,9 +1252,9 @@ async function loadPaperTradingData() {
     renderPaperTrading(state.paper);
     return;
   }
-  const url = window.WQ_STATIC_MODE ? "./data/paper_trading.json" : "/api/paper-trading";
+  const url = window.WQ_STATIC_MODE ? withCacheBust("./data/paper_trading.json") : "/api/paper-trading";
   try {
-    const resp = await fetch(url);
+    const resp = await fetch(url, { cache: "no-store" });
     if (!resp.ok) {
       showToast("Chưa tải được dữ liệu Bot Giao dịch Mô phỏng.");
       return;
