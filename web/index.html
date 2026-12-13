@@ -60,6 +60,11 @@
         <span class="tab-label-desktop">4. Backtest Out-of-Sample</span>
         <span class="tab-label-mobile">Backtest</span>
       </button>
+      <button class="tab-btn" data-tab="paper">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>
+        <span class="tab-label-desktop">5. Bot Giao dịch (Mô phỏng)</span>
+        <span class="tab-label-mobile">Bot GD</span>
+      </button>
     </nav>
   </header>
 
@@ -352,6 +357,92 @@
         <div class="panel" style="grid-column: 1 / -1;">
           <div class="panel-header"><div class="panel-title">Phân tích Độ nhạy Tham số (+5%/-4%, +7%/-5%, +10%/-6%, +12%/-7%)</div></div>
           <div class="table-wrap"><table id="bt-sens-table"></table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: AUTOMATED EOD PAPER TRADING BOT -->
+    <section class="tab-pane" id="tab-paper">
+      <div class="panel paper-banner">
+        <div class="paper-banner-top">
+          <div>
+            <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>Bot Giao dịch Tự động Cuối phiên (EOD Mô phỏng)</span>
+              <span class="badge badge-info" style="font-size:10.5px;">KHÔNG NỐI TIỀN THẬT</span>
+            </div>
+            <div class="panel-subtitle" id="paper-mode-subtitle">
+              Khớp lệnh mô phỏng bằng giá đóng cửa cuối phiên HOSE (T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán+thuế)
+            </div>
+          </div>
+          <div class="paper-controls">
+            <div class="paper-mode-group">
+              <button class="chip active" id="btn-paper-live" data-paper-mode="live">Thực chiến Live</button>
+              <button class="chip" id="btn-paper-shadow" data-paper-mode="shadow_90d">Kiểm chứng 90 phiên</button>
+            </div>
+            <div class="paper-export-group">
+              <a class="btn" id="btn-dl-paper-actions" href="/api/export/paper-actions" target="_blank">CSV Nhật ký lệnh</a>
+              <a class="btn" id="btn-dl-paper-trades" href="/api/export/paper-trades" target="_blank">CSV Lệnh đã chốt</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section class="kpi-grid" id="paper-kpi-grid"></section>
+
+      <div class="paper-top-split">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Đường cong Tăng trưởng NAV Bot vs VN-Index (Mốc 100)</div>
+              <div class="panel-subtitle" id="paper-chart-meta">--</div>
+            </div>
+          </div>
+          <div id="paper-equity-chart" style="height:260px;"></div>
+          <div id="paper-equity-fallback" style="display:none;padding:12px 14px;font-size:12px;color:var(--text-secondary);"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Bộ Quy tắc Tự động Đặt lệnh trong Code</div>
+              <div class="panel-subtitle">Điều kiện định lượng 100% — tự động chạy mỗi ngày 15:30 ICT</div>
+            </div>
+          </div>
+          <div id="paper-rules-box" class="paper-rules-box"></div>
+        </div>
+      </div>
+
+      <div class="panel" id="paper-open-panel" style="margin-top:14px;">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Cổ phiếu Bot Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
+            <div class="panel-subtitle">Nhấn vào mã cổ phiếu để mở đồ thị Wyckoff &amp; phân vùng Phase A–E</div>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="paper-open-table"></table></div>
+        <div id="paper-open-cards" class="paper-mobile-cards"></div>
+      </div>
+
+      <div class="paper-bottom-split">
+        <div class="panel" id="paper-closed-panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Lịch sử Lệnh Đã Đóng &amp; Tỷ lệ Chính xác (<span id="paper-closed-count">0</span> lệnh)</div>
+              <div class="panel-subtitle">Tỷ lệ chính xác = Số lệnh chốt lãi ròng &gt; 0 / Tổng lệnh đã bán</div>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:460px;"><table id="paper-closed-table"></table></div>
+          <div id="paper-closed-cards" class="paper-mobile-cards"></div>
+        </div>
+
+        <div class="panel" id="paper-log-panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Nhật ký Mua / Bán Theo Ngày</div>
+              <div class="panel-subtitle">Ghi nhận chi tiết ngày mua, ngày bán, giá khớp cuối phiên và lý do</div>
+            </div>
+          </div>
+          <div id="paper-action-log" class="paper-log-list"></div>
         </div>
       </div>
     </section>

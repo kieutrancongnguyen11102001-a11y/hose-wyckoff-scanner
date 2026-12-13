@@ -25,6 +25,7 @@ from data_cleaning import CleanedMarketData, clean_market_data
 from data_provider import HOSEDataProvider, MarketDataBundle
 from indicator_engine import MarketContext, StockFeatureSeries, build_feature_universe, compute_market_context
 from phase_classifier import LABEL_E, LABEL_F, classify_wyckoff_phase
+from paper_trader import build_paper_trading_payload
 from report_generator import CandidateRecord, generate_markdown_report, save_daily_snapshots_and_diff
 from risk_engine import evaluate_stock_risk
 from scoring_engine import score_stock_candidate
@@ -76,6 +77,7 @@ class ScannerService:
         self.all_records: List[CandidateRecord] = []
         self.top15_records: List[CandidateRecord] = []
         self.backtest_payload: Optional[Dict[str, Any]] = None
+        self.paper_trading_payload: Optional[Dict[str, Any]] = None
 
     def start_background_init(self) -> None:
         """Warm up cached HOSE data in background so HTTP server binds port immediately."""
@@ -164,6 +166,7 @@ class ScannerService:
 
             # Load existing backtest summary & trades if present on disk
             self._load_cached_backtest(scan_date)
+            self.paper_trading_payload = build_paper_trading_payload(cleaned, features, self.config)
             if not (self.config.output_dir / f"hose_wyckoff_report_{scan_date}.md").exists():
                 generate_markdown_report(
                     records=all_records,
@@ -207,6 +210,15 @@ class ScannerService:
             data["equity_curves"] = curves
             data["params"] = {"target_pct": 0.07, "stop_pct": 0.05, "max_horizon": 20}
             self.backtest_payload = data
+
+    def get_paper_trading(self) -> Dict[str, Any]:
+        """Return automated simulated EOD paper trading payload."""
+        self.wait_until_ready()
+        with self._lock:
+            if self.paper_trading_payload is None:
+                assert self.cleaned is not None
+                self.paper_trading_payload = build_paper_trading_payload(self.cleaned, self.features, self.config)
+            return self.paper_trading_payload
 
     def run_backtest(self, req: BacktestRequest) -> Dict[str, Any]:
         with self._lock:
@@ -484,6 +496,11 @@ def api_get_backtest() -> JSONResponse:
     return JSONResponse(_sanitize_for_json({"available": True, **service.backtest_payload}))
 
 
+@app.get("/api/paper-trading")
+def api_get_paper_trading() -> JSONResponse:
+    return JSONResponse(_sanitize_for_json(service.get_paper_trading()))
+
+
 @app.post("/api/backtest/run")
 def api_run_backtest(req: BacktestRequest) -> JSONResponse:
     data = service.run_backtest(req)
@@ -499,6 +516,10 @@ def api_export_csv(kind: str) -> FileResponse:
         path = service.config.output_dir / f"hose_top15_{d}.csv"
     elif kind == "full":
         path = service.config.output_dir / f"hose_full_scan_{d}.csv"
+    elif kind == "paper-trades":
+        path = service.config.base_dir / "paper_trading" / "live_trades.csv"
+    elif kind == "paper-actions":
+        path = service.config.base_dir / "paper_trading" / "live_actions.csv"
     else:
         raise HTTPException(status_code=400, detail="Unsupported export kind")
     if not path.exists():

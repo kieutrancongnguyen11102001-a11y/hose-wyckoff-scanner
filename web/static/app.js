@@ -3,6 +3,9 @@
 const state = {
   overview: null,
   backtest: null,
+  paper: null,
+  paperMode: "live",
+  paperWired: false,
   currentCode: null,
   currentDetail: null,
   filterMode: "TOP15",
@@ -26,6 +29,8 @@ const state = {
     vniMa200: null,
     bt: null,
     btSeries: [],
+    paper: null,
+    paperSeries: [],
   },
   priceLines: [],
   dateToLogical: new Map(),
@@ -80,6 +85,8 @@ function applyTabLayout(target) {
   const screenerPane = document.getElementById("tab-screener");
   const mktPane = document.getElementById("tab-market");
   const btPane = document.getElementById("tab-backtest");
+  const paperPane = document.getElementById("tab-paper");
+  if (paperPane) paperPane.classList.remove("active");
   const splitEl = document.getElementById("workspace-split");
   const screenerPanel = document.getElementById("screener-panel");
   const detailPanel = document.getElementById("detail-panel");
@@ -115,6 +122,9 @@ function applyTabLayout(target) {
   } else if (target === "backtest") {
     btPane.classList.add("active");
     loadBacktestData();
+  } else if (target === "paper") {
+    if (paperPane) paperPane.classList.add("active");
+    loadPaperTradingData();
   }
   state.activeTab = target;
 }
@@ -1174,3 +1184,440 @@ async function bootstrap() {
 }
 
 document.addEventListener("DOMContentLoaded", bootstrap);
+
+/* ==================== TAB 5: AUTOMATED EOD PAPER TRADING BOT ==================== */
+
+function escHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fmtVndMillions(v) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return "--";
+  const m = Number(v) / 1_000_000;
+  if (Math.abs(m) >= 1000) return `${(m / 1000).toFixed(2)} tỷ`;
+  return `${m.toFixed(1)} tr`;
+}
+
+function fmtSignedVndMillions(v) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return "--";
+  const m = Number(v) / 1_000_000;
+  const sign = m >= 0 ? "+" : "";
+  if (Math.abs(m) >= 1000) return `${sign}${(m / 1000).toFixed(2)} tỷ`;
+  return `${sign}${m.toFixed(2)} tr`;
+}
+
+function openStockFromPaper(code) {
+  if (!code) return;
+  applyTabLayout(isMobileViewport() ? "chart-full" : "screener");
+  selectStock(code, { openChartOnMobile: true });
+}
+
+function initPaperControls() {
+  if (state.paperWired) return;
+  state.paperWired = true;
+
+  if (window.WQ_STATIC_MODE) {
+    const dlAct = document.getElementById("btn-dl-paper-actions");
+    const dlTrd = document.getElementById("btn-dl-paper-trades");
+    if (dlAct) dlAct.href = "./data/paper_actions.csv";
+    if (dlTrd) dlTrd.href = "./data/paper_trades.csv";
+  }
+
+  document.querySelectorAll("[data-paper-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-paper-mode]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.paperMode = btn.dataset.paperMode || "live";
+      if (state.paper) renderPaperTrading(state.paper);
+    });
+  });
+
+  // Delegate click on clickable stock tickers in Tab 5
+  const paperPane = document.getElementById("tab-paper");
+  if (paperPane) {
+    paperPane.addEventListener("click", (ev) => {
+      const link = ev.target.closest(".paper-code-link");
+      if (link && link.dataset.code) {
+        openStockFromPaper(link.dataset.code);
+      }
+    });
+  }
+}
+
+async function loadPaperTradingData() {
+  initPaperControls();
+  if (state.paper) {
+    renderPaperTrading(state.paper);
+    return;
+  }
+  const url = window.WQ_STATIC_MODE ? "./data/paper_trading.json" : "/api/paper-trading";
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) {
+      showToast("Chưa tải được dữ liệu Bot Giao dịch Mô phỏng.");
+      return;
+    }
+    state.paper = await resp.json();
+    renderPaperTrading(state.paper);
+  } catch (err) {
+    showToast(`Lỗi tải dữ liệu Paper Trading: ${err}`);
+  }
+}
+
+function renderPaperTrading(payload) {
+  if (!payload) return;
+  const liveData = payload.live || {};
+  const shadowData = payload.shadow_90d || {};
+  const liveSum = liveData.summary || {};
+  const shadowSum = shadowData.summary || {};
+
+  // Update mode toggle labels dynamically with factual metrics
+  const btnLive = document.getElementById("btn-paper-live");
+  const btnShadow = document.getElementById("btn-paper-shadow");
+  if (btnLive) {
+    btnLive.textContent = `Thực chiến Live (từ ${liveSum.start_date || "--"} • ${liveSum.open_count ?? 0} mã)`;
+  }
+  if (btnShadow) {
+    const shAcc = shadowSum.win_rate_pct !== null && shadowSum.win_rate_pct !== undefined
+      ? `${shadowSum.win_rate_pct}%`
+      : "--";
+    btnShadow.textContent = `Kiểm chứng 90 phiên (${shadowSum.closed_count ?? 0} lệnh • Thắng ${shAcc})`;
+  }
+
+  const activeData = state.paperMode === "shadow_90d" ? shadowData : liveData;
+  const sum = activeData.summary || {};
+  const openList = activeData.open_positions || [];
+  const closedList = activeData.closed_trades || [];
+  const logList = activeData.action_log || [];
+  const rules = payload.rules || {};
+
+  // Update subtitle context
+  const subEl = document.getElementById("paper-mode-subtitle");
+  if (subEl) {
+    if (state.paperMode === "live") {
+      subEl.textContent =
+        `Sổ cái Live chạy tiếp diễn từ ${sum.start_date || "--"} đến ${sum.last_processed_date || "--"} • Giá đóng cửa EOD, T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán.`;
+    } else {
+      subEl.textContent =
+        `Mô phỏng 90 phiên gần nhất (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) áp dụng đúng bộ quy tắc hiện hành (không nhìn trước tương lai).`;
+    }
+  }
+
+  // 1. Render KPI cards
+  const accDisplay = sum.win_rate_pct !== null && sum.win_rate_pct !== undefined
+    ? `${Number(sum.win_rate_pct).toFixed(1)}%`
+    : "Chờ chốt";
+  const accCls = sum.win_rate_pct === null || sum.win_rate_pct === undefined
+    ? ""
+    : Number(sum.win_rate_pct) >= 50 ? "pos" : "warn";
+  const accSub = sum.closed_count > 0
+    ? `${sum.win_count} thắng / ${sum.loss_count} thua (${sum.closed_count} lệnh đã bán)`
+    : (state.paperMode === "live"
+      ? `Chưa đóng lệnh nào — xem "Kiểm chứng 90 phiên" để audit lịch sử`
+      : "Chưa có lệnh đóng");
+
+  const retPct = Number(sum.total_return_pct || 0);
+  const vniPct = Number(sum.vnindex_return_pct || 0);
+  const alphaPct = retPct - vniPct;
+  const netPnlVnd = Number(sum.realized_pnl_vnd || 0) + Number(sum.unrealized_pnl_vnd || 0);
+
+  document.getElementById("paper-kpi-grid").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">Tỷ lệ Chính xác (Win Rate)</div>
+      <div class="kpi-value ${accCls}">${accDisplay}</div>
+      <div class="kpi-sub">${accSub}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Tài sản ròng (NAV Mô phỏng)</div>
+      <div class="kpi-value ${retPct >= 0 ? "pos" : "neg"}">${fmtVndMillions(sum.nav_vnd)}</div>
+      <div class="kpi-sub">Lũy kế ${fmtSign(retPct, 2)} (Vốn 1.00 tỷ)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">So sánh vs VN-Index (Alpha)</div>
+      <div class="kpi-value ${alphaPct >= 0 ? "pos" : "neg"}">${fmtSign(alphaPct, 2)}</div>
+      <div class="kpi-sub">Bot ${fmtSign(retPct, 2)} vs VNI ${fmtSign(vniPct, 2)}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Tổng Lãi/Lỗ &amp; Profit Factor</div>
+      <div class="kpi-value ${netPnlVnd >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(netPnlVnd)}</div>
+      <div class="kpi-sub">Chốt: ${fmtSignedVndMillions(sum.realized_pnl_vnd)} • PF: ${sum.profit_factor ?? "--"}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Trạng thái Nắm giữ</div>
+      <div class="kpi-value" style="color:var(--cyan);">${sum.open_count ?? 0} mã</div>
+      <div class="kpi-sub">Tiền mặt ${fmtNum(sum.cash_pct, 1)}% • CP ${fmtNum(100 - Number(sum.cash_pct || 100), 1)}%</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Max Drawdown &amp; TB Lệnh</div>
+      <div class="kpi-value neg">${fmtNum(sum.max_drawdown_pct, 2)}%</div>
+      <div class="kpi-sub">TB/lệnh đã đóng: ${fmtSign(sum.avg_closed_ret_pct, 2)}</div>
+    </div>
+  `;
+
+  // 2. Render Equity Curve Chart
+  const chartEl = document.getElementById("paper-equity-chart");
+  const fbEl = document.getElementById("paper-equity-fallback");
+  const metaEl = document.getElementById("paper-chart-meta");
+  const navPts = sum.nav_curve || [];
+  const vniPts = sum.vni_curve || [];
+
+  if (metaEl) {
+    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Cyan: NAV Bot | Vàng đứt nét: VN-Index`;
+  }
+
+  if (!state.charts.paper && chartEl) {
+    state.charts.paper = LightweightCharts.createChart(chartEl, {
+      layout: { background: { type: "solid", color: "#0a0f18" }, textColor: "#94a3b8", fontSize: 11 },
+      grid: { vertLines: { color: "rgba(35,48,68,0.45)" }, horzLines: { color: "rgba(35,48,68,0.45)" } },
+      handleScroll: { vertTouchDrag: false },
+      rightPriceScale: { borderColor: "#233044" },
+      timeScale: { borderColor: "#233044" },
+    });
+    state.charts.paperSeries = [
+      state.charts.paper.addLineSeries({ color: "#06b6d4", lineWidth: 2.2, title: "NAV Bot (100)" }),
+      state.charts.paper.addLineSeries({ color: "#f59e0b", lineWidth: 1.6, lineStyle: 2, title: "VN-Index (100)" }),
+    ];
+    new ResizeObserver(() => {
+      if (state.charts.paper && chartEl.clientWidth > 0) {
+        state.charts.paper.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+      }
+    }).observe(chartEl);
+  }
+
+  if (state.charts.paper && state.charts.paperSeries.length === 2) {
+    state.charts.paperSeries[0].setData(navPts);
+    state.charts.paperSeries[1].setData(vniPts);
+    if (chartEl.clientWidth > 0) {
+      state.charts.paper.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+    }
+    state.charts.paper.timeScale().fitContent();
+  }
+
+  if (fbEl) {
+    if (navPts.length <= 1) {
+      fbEl.style.display = "block";
+      fbEl.innerHTML =
+        `Sổ <strong>Thực chiến Live</strong> vừa khởi tạo ở phiên đóng cửa <strong>${escHtml(sum.start_date || "--")}</strong> (chỉ có 1 điểm dữ liệu: NAV <strong>${navPts[0]?.value ?? 100}</strong> vs VNI <strong>100.0</strong>). Từ các phiên giao dịch tiếp theo (15:30 ICT hàng ngày), đường cong sẽ tự vẽ nối tiếp. Bấm <strong>"Kiểm chứng 90 phiên"</strong> ở trên để xem ngay biểu đồ 90 phiên và tỷ lệ chính xác lịch sử.`;
+    } else {
+      fbEl.style.display = "none";
+      fbEl.innerHTML = "";
+    }
+  }
+
+  // 3. Render Automated Rules Card
+  const rulesEl = document.getElementById("paper-rules-box");
+  if (rulesEl) {
+    rulesEl.innerHTML = `
+      <div class="paper-rule-item">
+        <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA (Cuối phiên EOD)</div>
+        <div>
+          • Thuộc nhóm <strong>PRE-BREAKOUT</strong> (Phase C cuối / D) hoặc Breakout sớm.<br/>
+          • Tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}</strong> (khi VNI DOWNTREND: yêu cầu <strong>≥ ${rules.min_score_downtrend ?? 74}</strong> và RS chịu thị trường &gt; 0).<br/>
+          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, cách kháng cự <strong>-3.5% → +8%</strong>, R/R <strong>≥ ${rules.min_expected_rr ?? 1.45}x</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.
+        </div>
+      </div>
+      <div class="paper-rule-item">
+        <div class="paper-rule-title" style="color:var(--rose);">2. Điều kiện Tự động BÁN (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; không sàn)</div>
+        <div>
+          • <strong>Chốt lời mục tiêu:</strong> Đạt vùng target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>).<br/>
+          • <strong>Trailing Stop:</strong> Kích hoạt khi lãi <strong>≥ +${rules.trailing_trigger_pct ?? 6.5}%</strong>, bán nếu chỉnh <strong>&gt; ${rules.trailing_drawdown_pct ?? 4.5}%</strong> từ đỉnh.<br/>
+          • <strong>Cắt lỗ &amp; Vô hiệu hóa:</strong> Thủng Stop-loss (tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>) hoặc gãy nền / điểm tụt &lt; 48.<br/>
+          • <strong>Cơ cấu vốn:</strong> Giữ quá <strong>${rules.time_stop_bars ?? 25} phiên</strong> mà lãi &lt; +2.0%.
+        </div>
+      </div>
+      <div class="paper-rule-item">
+        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro &amp; Chuẩn sàn HOSE</div>
+        <div>
+          • Tối đa <strong>${rules.max_positions_normal ?? 5} mã</strong> × ${rules.max_weight_normal_pct ?? 20}%/lệnh (tự co về <strong>${rules.max_positions_downtrend ?? 3} mã</strong> × ${rules.max_weight_downtrend_pct ?? 15}% khi VNI DOWNTREND).<br/>
+          • Lô tròn 100 cp, giới hạn thanh khoản ≤ 5% ADTV20, trừ <strong>0.15%</strong> phí mua &amp; <strong>0.25%</strong> phí+thuế bán.
+        </div>
+      </div>
+    `;
+  }
+
+  // 4. Render Open Positions Table & Mobile Cards
+  document.getElementById("paper-open-count").textContent = String(openList.length);
+  const openTbl = document.getElementById("paper-open-table");
+  const openCards = document.getElementById("paper-open-cards");
+
+  if (openList.length === 0) {
+    openTbl.innerHTML = `<thead><tr><th>Trạng thái</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Hiện Bot đang giữ 100% tiền mặt (chưa có mã đạt đủ bộ lọc vào lệnh mới).</td></tr></tbody>`;
+    openCards.innerHTML = `<div class="m-stock-card" style="text-align:center;color:var(--text-muted);">Hiện Bot đang giữ 100% tiền mặt (chưa có mã đạt đủ điều kiện mua).</div>`;
+  } else {
+    openTbl.innerHTML = `
+      <thead>
+        <tr>
+          <th>Mã</th>
+          <th>Ngày mua</th>
+          <th>Giá mua</th>
+          <th>SL (cp)</th>
+          <th>Giá hiện tại</th>
+          <th>Lãi/Lỗ tạm tính</th>
+          <th>SL / Mục tiêu</th>
+          <th>T+2.5 / Giữ</th>
+          <th>Phase &amp; Điểm</th>
+          <th>Lý do Bot chọn MUA</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${openList.map((p) => {
+          const pnlCls = Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg";
+          const tPlusTag = Number(p.earliest_sell_bar_left) > 0
+            ? `<span class="badge badge-warn">Chờ T+${p.earliest_sell_bar_left}</span>`
+            : `<span class="badge badge-pass">Sẵn sàng bán</span>`;
+          return `
+            <tr>
+              <td><span class="paper-code-link mono" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span></td>
+              <td class="mono">${escHtml(p.entry_date)}</td>
+              <td class="mono">${fmtNum(p.entry_adj_price, 2)}</td>
+              <td class="mono">${Number(p.shares).toLocaleString()}</td>
+              <td class="mono">${fmtNum(p.current_adj_price, 2)}</td>
+              <td class="mono ${pnlCls}"><strong>${fmtSign(p.unrealized_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(p.unrealized_pnl_vnd)})</span></td>
+              <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${fmtNum(p.target_price, 2)}</span></td>
+              <td>${tPlusTag}<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${p.bars_held} phiên</div></td>
+              <td><span class="badge ${phaseBadgeClass(p.current_phase)}">${escHtml(p.current_phase)}</span> <span class="mono">${fmtNum(p.current_score, 1)}</span></td>
+              <td style="white-space:normal;max-width:260px;font-size:11px;color:var(--text-secondary);">${escHtml(p.entry_reason)}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    `;
+
+    openCards.innerHTML = openList.map((p) => {
+      const pnlCls = Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg";
+      const tPlusTxt = Number(p.earliest_sell_bar_left) > 0
+        ? `Chờ T+${p.earliest_sell_bar_left}`
+        : `Đủ T+2.5 (có thể bán)`;
+      return `
+        <div class="m-stock-card">
+          <div class="m-card-top">
+            <div class="m-card-left">
+              <span class="m-card-code paper-code-link" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span>
+              <span class="badge ${phaseBadgeClass(p.current_phase)}">${escHtml(p.current_phase)}</span>
+              <span class="badge badge-info">${Number(p.shares).toLocaleString()} cp</span>
+            </div>
+            <div class="m-card-right">
+              <div class="m-card-price mono ${pnlCls}">${fmtSign(p.unrealized_pnl_pct, 2)}<div style="font-size:10.5px;">${fmtSignedVndMillions(p.unrealized_pnl_vnd)}</div></div>
+            </div>
+          </div>
+          <div class="m-card-meta">
+            <span>Mua: <strong>${escHtml(p.entry_date)}</strong> @ ${fmtNum(p.entry_adj_price, 2)}</span>
+            <span>Hiện tại: <strong>${fmtNum(p.current_adj_price, 2)}</strong></span>
+            <span>SL/TP: <span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${fmtNum(p.target_price, 2)}</span></span>
+            <span>${tPlusTxt} (${p.bars_held}p)</span>
+          </div>
+          <div class="m-card-foot">${escHtml(p.entry_reason)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // 5. Render Closed Trades Table & Mobile Cards
+  document.getElementById("paper-closed-count").textContent = String(closedList.length);
+  const closedTbl = document.getElementById("paper-closed-table");
+  const closedCards = document.getElementById("paper-closed-cards");
+
+  if (closedList.length === 0) {
+    closedTbl.innerHTML = `<thead><tr><th>Lịch sử đóng lệnh</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Chưa có lệnh nào đóng trong sổ này. Bấm "Kiểm chứng 90 phiên" phía trên để xem toàn bộ lệnh đã chốt 90 phiên qua.</td></tr></tbody>`;
+    closedCards.innerHTML = `<div class="m-stock-card" style="text-align:center;color:var(--text-muted);">Chưa có lệnh đóng trong sổ này. Chọn "Kiểm chứng 90 phiên" để xem lịch sử lệnh.</div>`;
+  } else {
+    closedTbl.innerHTML = `
+      <thead>
+        <tr>
+          <th>Mã</th>
+          <th>Mua → Bán</th>
+          <th>Giá mua → bán</th>
+          <th>Giữ</th>
+          <th>Lãi/Lỗ ròng</th>
+          <th>KQ</th>
+          <th>Lý do BÁN</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${closedList.map((t) => {
+          const cls = t.is_win ? "pos" : "neg";
+          const resBadge = t.is_win
+            ? `<span class="badge badge-pass">THẮNG</span>`
+            : `<span class="badge badge-fail">THUA</span>`;
+          return `
+            <tr>
+              <td><span class="paper-code-link mono" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span></td>
+              <td class="mono" style="font-size:11px;">${escHtml(t.entry_date)}<br/>→ ${escHtml(t.exit_date)}</td>
+              <td class="mono">${fmtNum(t.entry_adj_price, 2)} → ${fmtNum(t.exit_adj_price, 2)}</td>
+              <td class="mono">${t.bars_held}p</td>
+              <td class="mono ${cls}"><strong>${fmtSign(t.net_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(t.net_pnl_vnd)})</span></td>
+              <td>${resBadge}</td>
+              <td style="white-space:normal;max-width:250px;font-size:11px;color:var(--text-secondary);">${escHtml(t.exit_reason)}</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    `;
+
+    closedCards.innerHTML = closedList.map((t) => {
+      const cls = t.is_win ? "pos" : "neg";
+      const resBadge = t.is_win
+        ? `<span class="badge badge-pass">THẮNG</span>`
+        : `<span class="badge badge-fail">THUA</span>`;
+      return `
+        <div class="m-stock-card">
+          <div class="m-card-top">
+            <div class="m-card-left">
+              <span class="m-card-code paper-code-link" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span>
+              ${resBadge}
+              <span class="mono" style="font-size:11px;color:var(--text-muted);">${t.bars_held} phiên</span>
+            </div>
+            <div class="m-card-right">
+              <div class="m-card-price mono ${cls}">${fmtSign(t.net_pnl_pct, 2)}</div>
+            </div>
+          </div>
+          <div class="m-card-meta">
+            <span>Mua: ${escHtml(t.entry_date)} (${fmtNum(t.entry_adj_price, 2)})</span>
+            <span>Bán: ${escHtml(t.exit_date)} (${fmtNum(t.exit_adj_price, 2)})</span>
+            <span class="${cls}">Ròng: ${fmtSignedVndMillions(t.net_pnl_vnd)}</span>
+          </div>
+          <div class="m-card-foot">${escHtml(t.exit_reason)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // 6. Render Chronological Action Log
+  const logEl = document.getElementById("paper-action-log");
+  if (logEl) {
+    if (logList.length === 0) {
+      logEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-muted);">Chưa ghi nhận giao dịch nào.</div>`;
+    } else {
+      logEl.innerHTML = logList.map((a) => {
+        const isBuy = a.action === "BUY";
+        const actBadge = isBuy
+          ? `<span class="badge badge-pass">MUA EOD</span>`
+          : `<span class="badge badge-fail">BÁN EOD</span>`;
+        const pnlPart = a.pnl_pct !== null && a.pnl_pct !== undefined
+          ? `<span class="mono ${Number(a.pnl_pct) >= 0 ? "pos" : "neg"}" style="font-weight:700;">${fmtSign(a.pnl_pct, 2)}</span>`
+          : `<span class="mono" style="color:var(--text-muted);">${fmtVndMillions(a.value_vnd)}</span>`;
+        return `
+          <div class="paper-log-item">
+            <div class="paper-log-head">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="mono" style="color:var(--text-secondary);font-weight:700;">${escHtml(a.date)}</span>
+                ${actBadge}
+                <span class="paper-code-link mono" data-code="${escHtml(a.code)}">${escHtml(a.code)}</span>
+                <span class="mono" style="font-size:11.5px;">${Number(a.shares).toLocaleString()} cp @ ${fmtNum(a.price, 2)}</span>
+              </div>
+              ${pnlPart}
+            </div>
+            <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">${escHtml(a.reason)}</div>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
+document.addEventListener("DOMContentLoaded", initPaperControls);

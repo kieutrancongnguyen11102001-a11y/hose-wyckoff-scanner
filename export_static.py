@@ -69,6 +69,10 @@ def export_static_site(
 
     _write_compact_json(out_dir / "data" / "backtest.json", bt_payload)
 
+    # Export paper_trading.json (live persistent ledger + 90-session shadow simulation)
+    paper_payload = svc.get_paper_trading()
+    _write_compact_json(out_dir / "data" / "paper_trading.json", paper_payload)
+
     # Export per-stock chart & Wyckoff detail JSONs (400 bars each)
     exported_stocks = 0
     for code in svc.records_by_code:
@@ -80,10 +84,16 @@ def export_static_site(
     scan_date = svc.cleaned.latest_date
     top15_csv = svc.config.output_dir / f"hose_top15_{scan_date}.csv"
     full_csv = svc.config.output_dir / f"hose_full_scan_{scan_date}.csv"
+    paper_trades_csv = svc.config.base_dir / "paper_trading" / "live_trades.csv"
+    paper_actions_csv = svc.config.base_dir / "paper_trading" / "live_actions.csv"
     if top15_csv.exists():
         shutil.copy2(top15_csv, out_dir / "data" / "top15.csv")
     if full_csv.exists():
         shutil.copy2(full_csv, out_dir / "data" / "full_scan.csv")
+    if paper_trades_csv.exists():
+        shutil.copy2(paper_trades_csv, out_dir / "data" / "paper_trades.csv")
+    if paper_actions_csv.exists():
+        shutil.copy2(paper_actions_csv, out_dir / "data" / "paper_actions.csv")
 
     total_mb = sum(f.stat().st_size for f in out_dir.rglob("*") if f.is_file()) / (1024 * 1024)
     return {

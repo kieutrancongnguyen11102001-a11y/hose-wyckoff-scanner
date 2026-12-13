@@ -23,6 +23,7 @@ from report_generator import (
 )
 from risk_engine import evaluate_stock_risk
 from scoring_engine import score_stock_candidate
+from paper_trader import build_paper_trading_payload
 
 
 def run_pipeline(
@@ -118,6 +119,13 @@ def run_pipeline(
         config=config,
     )
 
+    paper_payload = build_paper_trading_payload(
+        cleaned,
+        features,
+        config=config,
+        force_recompute_shadow=True,
+    )
+
     return {
         "scan_date": scan_date,
         "evaluated_count": len(all_records),
@@ -126,6 +134,7 @@ def run_pipeline(
         "report_path": str(report_path),
         "snapshot_paths": snapshot_paths,
         "market_regime": market_ctx.vnindex_regime,
+        "paper_live_summary": paper_payload["live"]["summary"],
     }
 
 

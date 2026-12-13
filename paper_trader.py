@@ -1,0 +1,650 @@
+"""Automated end-of-day (EOD) paper-trading simulator & persistent live portfolio ledger for HOSE."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
+from accumulation_detector import detect_accumulation_base
+from config import DEFAULT_CONFIG, ScannerConfig
+from data_cleaning import CleanedMarketData
+from indicator_engine import MarketContext, StockFeatureSeries, compute_market_context
+from phase_classifier import LABEL_E, classify_wyckoff_phase
+from risk_engine import RiskAssessment, evaluate_stock_risk
+from scoring_engine import StockScoreResult, score_stock_candidate
+
+
+@dataclass
+class PaperTradingRules:
+    """Deterministic entry, exit, sizing, and HOSE execution rules for automated EOD paper trading."""
+
+    initial_capital_vnd: float = 1_000_000_000.0  # 1 billion VND
+    max_positions: int = 5
+    max_weight_normal: float = 0.20               # 20% NAV per position in UPTREND/SIDEWAYS
+    max_weight_downtrend: float = 0.15            # 15% NAV per position in DOWNTREND
+    max_positions_downtrend: int = 3              # Max 45% equity exposure during VN-Index DOWNTREND
+    min_score_normal: float = 70.0
+    min_score_downtrend: float = 74.0
+    min_expected_rr: float = 1.45
+    min_close_pos: float = 0.40
+    min_dist_to_res_pct: float = -3.5
+    max_dist_to_res_pct: float = 8.0
+    min_target_pct: float = 0.07                  # At least +7% target
+    max_stop_loss_pct: float = 0.075              # Hard cap stop at -7.5% below entry
+    trailing_trigger_pct: float = 0.065           # Activate trailing stop after +6.5% peak gain
+    trailing_drawdown_pct: float = 0.045          # Exit if pulls back 4.5% from peak after activation
+    time_stop_bars: int = 25                      # Exit stagnant positions after 25 sessions if < +2%
+    time_stop_min_ret_pct: float = 2.0
+    min_hold_bars_t_plus: int = 3                 # Respect Vietnam T+2.5 (earliest EOD sell at T+3)
+    cooldown_bars: int = 5                        # Avoid re-buying same stock for 5 sessions after exit
+    lot_size: int = 100                           # HOSE board lot = 100 shares
+
+
+DEFAULT_PAPER_RULES = PaperTradingRules()
+
+
+@dataclass
+class OpenPosition:
+    """Active paper-traded position currently held in portfolio."""
+
+    code: str
+    sector: str
+    entry_date: str
+    entry_adj_price: float
+    entry_raw_price: float
+    shares: int
+    cost_basis_vnd: float
+    entry_fee_vnd: float
+    entry_score: float
+    entry_phase: str
+    entry_reason: str
+    stop_price: float
+    target_price: float
+    peak_adj_price: float
+    trailing_active: bool
+    bars_held: int
+    earliest_sell_bar_left: int
+    current_adj_price: float
+    current_raw_price: float
+    current_score: float
+    current_phase: str
+    unrealized_pnl_vnd: float
+    unrealized_pnl_pct: float
+    last_updated: str
+
+
+@dataclass
+class ClosedTrade:
+    """Completed round-trip simulated paper trade."""
+
+    code: str
+    sector: str
+    entry_date: str
+    exit_date: str
+    entry_adj_price: float
+    exit_adj_price: float
+    entry_raw_price: float
+    exit_raw_price: float
+    shares: int
+    entry_score: float
+    entry_phase: str
+    entry_reason: str
+    exit_reason: str
+    bars_held: int
+    net_pnl_vnd: float
+    net_pnl_pct: float
+    is_win: bool
+
+
+@dataclass
+class TradeActionLog:
+    """Chronological buy/sell execution log entry."""
+
+    date: str
+    action: str          # BUY, SELL
+    code: str
+    price: float
+    raw_price: float
+    shares: int
+    value_vnd: float
+    fee_vnd: float
+    score: float
+    phase: str
+    reason: str
+    pnl_pct: Optional[float] = None
+
+
+def _is_eod_ceiling_locked(feat: StockFeatureSeries, idx: int) -> bool:
+    if feat.volume[idx] <= 0:
+        return True
+    ceil_p = feat.ceiling[idx]
+    if np.isnan(ceil_p) or ceil_p <= 0:
+        return False
+    return bool(feat.raw_close[idx] >= ceil_p * 0.998 and feat.raw_low[idx] >= ceil_p * 0.998)
+
+
+def _is_eod_floor_locked(feat: StockFeatureSeries, idx: int) -> bool:
+    if feat.volume[idx] <= 0:
+        return True
+    floor_p = feat.floor[idx]
+    if np.isnan(floor_p) or floor_p <= 0:
+        return False
+    return bool(feat.raw_close[idx] <= floor_p * 1.002 and feat.raw_high[idx] <= floor_p * 1.002)
+
+
+def _evaluate_buy_signal(
+    feat: StockFeatureSeries,
+    wy_phase_e_status: str,
+    is_pre_breakout: bool,
+    has_trigger_footprint: bool,
+    risk: RiskAssessment,
+    score: StockScoreResult,
+    mkt_ctx: MarketContext,
+    idx: int,
+    rules: PaperTradingRules,
+) -> Tuple[bool, str]:
+    """Check whether ticker satisfies strict automated EOD entry criteria."""
+    if risk.disqualified:
+        return False, ""
+    if not (is_pre_breakout or wy_phase_e_status == "E_EARLY_BREAKOUT"):
+        return False, ""
+    if not has_trigger_footprint:
+        return False, ""
+
+    is_down = mkt_ctx.vnindex_regime == "DOWNTREND"
+    min_sc = rules.min_score_downtrend if is_down else rules.min_score_normal
+    if score.score_total < min_sc:
+        return False, ""
+    if is_down and risk.down_market_resilience <= 0.0:
+        return False, ""
+
+    if risk.expected_rr < rules.min_expected_rr:
+        return False, ""
+    if not (rules.min_dist_to_res_pct <= score.proximity_to_resistance_pct <= rules.max_dist_to_res_pct):
+        return False, ""
+    if feat.close_pos[idx] < rules.min_close_pos:
+        return False, ""
+    if _is_eod_ceiling_locked(feat, idx):
+        return False, ""
+
+    reason = (
+        f"Điểm {score.score_total:.1f} ({score.current_phase}), cách KC {score.proximity_to_resistance_pct:+.1f}%, "
+        f"R/R {risk.expected_rr:.2f}x, RS chịu thị trường {risk.down_market_resilience:+.2f}%"
+    )
+    return True, reason
+
+
+def _step_day_portfolio(
+    ledger: Dict[str, Any],
+    date_str: str,
+    cleaned: CleanedMarketData,
+    features: Dict[str, StockFeatureSeries],
+    config: ScannerConfig,
+    rules: PaperTradingRules,
+    listed_only: bool = True,
+) -> Dict[str, Any]:
+    """Advance paper-trading ledger by exactly one trading session (EOD close pricing)."""
+    if ledger.get("last_processed_date") and date_str <= str(ledger["last_processed_date"]):
+        return ledger
+
+    mkt_ctx = compute_market_context(date_str, cleaned, features, listed_only=listed_only)
+
+    # 1. Evaluate every eligible ticker once for this session (strictly causal at date_str)
+    eval_map: Dict[str, Tuple[StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = {}
+    for code, feat in features.items():
+        meta = cleaned.stock_meta.get(code)
+        if listed_only and (meta is None or not meta.is_listed):
+            continue
+        idx = feat.date_to_idx.get(date_str)
+        if idx is None or idx < 220:
+            continue
+        base = detect_accumulation_base(feat, idx, config)
+        wy = classify_wyckoff_phase(feat, base, idx)
+        risk = evaluate_stock_risk(
+            feat, meta, base, wy, mkt_ctx, idx, config, check_events_and_admin=listed_only
+        )
+        sc = score_stock_candidate(feat, meta, base, wy, risk, mkt_ctx, idx, config)
+        eval_map[code] = (feat, idx, base, wy, risk, sc)
+
+    cash = float(ledger["cash_vnd"])
+    open_positions: List[Dict[str, Any]] = list(ledger.get("open_positions", []))
+    closed_trades: List[Dict[str, Any]] = list(ledger.get("closed_trades", []))
+    action_log: List[Dict[str, Any]] = list(ledger.get("action_log", []))
+    cooldowns: Dict[str, int] = {k: max(0, int(v) - 1) for k, v in ledger.get("cooldowns", {}).items() if int(v) > 1}
+
+    # 2. Update existing positions & check automated EOD SELL rules (respecting T+2.5 and floor lock)
+    surviving_positions: List[Dict[str, Any]] = []
+    for pos in open_positions:
+        code = pos["code"]
+        ev = eval_map.get(code)
+        if ev is None:
+            # Keep if bar missing on this date (e.g. halted/missing)
+            surviving_positions.append(pos)
+            continue
+
+        feat, idx, base, wy, risk, sc = ev
+        cur_adj = float(feat.close[idx])
+        cur_raw = float(feat.raw_close[idx])
+        pos["bars_held"] = int(pos["bars_held"]) + 1
+        pos["earliest_sell_bar_left"] = max(0, rules.min_hold_bars_t_plus - pos["bars_held"])
+        pos["current_adj_price"] = round(cur_adj, 2)
+        pos["current_raw_price"] = round(cur_raw, 2)
+        pos["current_score"] = sc.score_total
+        pos["current_phase"] = wy.current_phase
+        pos["last_updated"] = date_str
+
+        if cur_adj > float(pos["peak_adj_price"]):
+            pos["peak_adj_price"] = round(cur_adj, 2)
+
+        entry_adj = float(pos["entry_adj_price"])
+        cur_gross_ret = (cur_adj / entry_adj - 1.0) if entry_adj > 0 else 0.0
+        peak_ret = (float(pos["peak_adj_price"]) / entry_adj - 1.0) if entry_adj > 0 else 0.0
+        if peak_ret >= rules.trailing_trigger_pct:
+            pos["trailing_active"] = True
+
+        # Mark-to-market unrealized P&L (net of estimated exit fee/tax)
+        gross_val_vnd = float(pos["shares"]) * cur_adj * 1000.0
+        est_exit_fee = gross_val_vnd * (config.sell_fee_rate + config.sell_tax_rate)
+        pos["unrealized_pnl_vnd"] = round(gross_val_vnd - est_exit_fee - float(pos["cost_basis_vnd"]), 0)
+        pos["unrealized_pnl_pct"] = round(
+            (pos["unrealized_pnl_vnd"] / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0, 2
+        )
+
+        # Check exit ONLY when T+2.5 settled (bars_held >= 3) and NOT locked at HOSE floor
+        exit_reason = ""
+        if pos["bars_held"] >= rules.min_hold_bars_t_plus and not _is_eod_floor_locked(feat, idx):
+            if cur_adj >= float(pos["target_price"]):
+                exit_reason = f"CHỐT LỜI MỤC TIÊU (Đạt {cur_adj:.2f} >= {pos['target_price']:.2f})"
+            elif cur_adj <= float(pos["stop_price"]):
+                exit_reason = f"CẮT LỖ KỶ LUẬT (Thủng {cur_adj:.2f} <= {pos['stop_price']:.2f})"
+            elif pos["trailing_active"] and cur_adj <= float(pos["peak_adj_price"]) * (1.0 - rules.trailing_drawdown_pct):
+                exit_reason = f"CHỐT LÃI TRAILING STOP (Chỉnh >{rules.trailing_drawdown_pct*100:.1f}% từ đỉnh {pos['peak_adj_price']:.2f})"
+            elif wy.stage_label == LABEL_E or wy.phase_c.breakdown_hazard or sc.score_total < 48.0:
+                exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({wy.current_phase}, điểm tụt còn {sc.score_total:.1f})"
+            elif pos["bars_held"] >= rules.time_stop_bars and (cur_gross_ret * 100.0) < rules.time_stop_min_ret_pct:
+                exit_reason = f"CƠ CẤU VỐN (Nắm {pos['bars_held']} phiên chậm tiến triển {cur_gross_ret*100:+.1f}%)"
+
+        if exit_reason:
+            exit_fee = gross_val_vnd * (config.sell_fee_rate + config.sell_tax_rate)
+            net_proceeds = gross_val_vnd - exit_fee
+            net_pnl_vnd = net_proceeds - float(pos["cost_basis_vnd"])
+            net_pnl_pct = (net_pnl_vnd / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0
+            cash += net_proceeds
+
+            closed_trades.append(asdict(ClosedTrade(
+                code=code,
+                sector=pos["sector"],
+                entry_date=pos["entry_date"],
+                exit_date=date_str,
+                entry_adj_price=float(pos["entry_adj_price"]),
+                exit_adj_price=round(cur_adj, 2),
+                entry_raw_price=float(pos["entry_raw_price"]),
+                exit_raw_price=round(cur_raw, 2),
+                shares=int(pos["shares"]),
+                entry_score=float(pos["entry_score"]),
+                entry_phase=pos["entry_phase"],
+                entry_reason=pos["entry_reason"],
+                exit_reason=exit_reason,
+                bars_held=int(pos["bars_held"]),
+                net_pnl_vnd=round(net_pnl_vnd, 0),
+                net_pnl_pct=round(net_pnl_pct, 2),
+                is_win=bool(net_pnl_vnd > 0),
+            )))
+            action_log.append(asdict(TradeActionLog(
+                date=date_str,
+                action="SELL",
+                code=code,
+                price=round(cur_adj, 2),
+                raw_price=round(cur_raw, 2),
+                shares=int(pos["shares"]),
+                value_vnd=round(gross_val_vnd, 0),
+                fee_vnd=round(exit_fee, 0),
+                score=sc.score_total,
+                phase=wy.current_phase,
+                reason=exit_reason,
+                pnl_pct=round(net_pnl_pct, 2),
+            )))
+            cooldowns[code] = rules.cooldown_bars
+        else:
+            surviving_positions.append(pos)
+
+    # 3. Calculate current NAV & check automated EOD BUY opportunities
+    holdings_mv = sum(float(p["shares"]) * float(p["current_adj_price"]) * 1000.0 for p in surviving_positions)
+    nav_now = cash + holdings_mv
+
+    is_down_regime = mkt_ctx.vnindex_regime == "DOWNTREND"
+    max_pos_allowed = rules.max_positions_downtrend if is_down_regime else rules.max_positions
+    pos_weight = rules.max_weight_downtrend if is_down_regime else rules.max_weight_normal
+    held_codes = {p["code"] for p in surviving_positions}
+
+    if len(surviving_positions) < max_pos_allowed and cash > 5_000_000.0:
+        buy_candidates: List[Tuple[float, str, str, StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = []
+        for code, (feat, idx, base, wy, risk, sc) in eval_map.items():
+            if code in held_codes or code in cooldowns:
+                continue
+            has_footprint = bool(wy.phase_d.sos_detected or wy.phase_d.lps_detected or wy.phase_c.spring_detected)
+            ok, reason = _evaluate_buy_signal(
+                feat,
+                wy.phase_e.status,
+                wy.is_pre_breakout,
+                has_footprint,
+                risk,
+                sc,
+                mkt_ctx,
+                idx,
+                rules,
+            )
+            if ok:
+                buy_candidates.append((sc.score_total, code, reason, feat, idx, base, wy, risk, sc))
+
+        buy_candidates.sort(key=lambda x: x[0], reverse=True)
+        slots_free = max_pos_allowed - len(surviving_positions)
+        for _, code, reason, feat, idx, base, wy, risk, sc in buy_candidates[:slots_free]:
+            target_alloc = min(nav_now * pos_weight, cash / (1.0 + config.buy_fee_rate))
+            # Respect HOSE liquidity cap (<= 5% of ADTV20)
+            target_alloc = min(target_alloc, risk.adtv20_vnd * config.max_adtv_participation)
+            px_adj = float(feat.close[idx])
+            px_raw = float(feat.raw_close[idx])
+            if px_adj <= 0:
+                continue
+            raw_shares = int(target_alloc / (px_adj * 1000.0))
+            shares = (raw_shares // rules.lot_size) * rules.lot_size
+            if shares < rules.lot_size:
+                continue
+
+            gross_buy_vnd = shares * px_adj * 1000.0
+            buy_fee = gross_buy_vnd * config.buy_fee_rate
+            total_cost_vnd = gross_buy_vnd + buy_fee
+            if total_cost_vnd > cash:
+                continue
+
+            cash -= total_cost_vnd
+            stop_px = max(risk.invalidation_price, px_adj * (1.0 - rules.max_stop_loss_pct))
+            target_px = max(risk.target_low, px_adj * (1.0 + rules.min_target_pct))
+
+            surviving_positions.append(asdict(OpenPosition(
+                code=code,
+                sector=sc.sector,
+                entry_date=date_str,
+                entry_adj_price=round(px_adj, 2),
+                entry_raw_price=round(px_raw, 2),
+                shares=shares,
+                cost_basis_vnd=round(total_cost_vnd, 0),
+                entry_fee_vnd=round(buy_fee, 0),
+                entry_score=sc.score_total,
+                entry_phase=wy.current_phase,
+                entry_reason=reason,
+                stop_price=round(stop_px, 2),
+                target_price=round(target_px, 2),
+                peak_adj_price=round(px_adj, 2),
+                trailing_active=False,
+                bars_held=0,
+                earliest_sell_bar_left=rules.min_hold_bars_t_plus,
+                current_adj_price=round(px_adj, 2),
+                current_raw_price=round(px_raw, 2),
+                current_score=sc.score_total,
+                current_phase=wy.current_phase,
+                unrealized_pnl_vnd=round(-buy_fee, 0),
+                unrealized_pnl_pct=round((-buy_fee / total_cost_vnd) * 100.0, 2),
+                last_updated=date_str,
+            )))
+            action_log.append(asdict(TradeActionLog(
+                date=date_str,
+                action="BUY",
+                code=code,
+                price=round(px_adj, 2),
+                raw_price=round(px_raw, 2),
+                shares=shares,
+                value_vnd=round(gross_buy_vnd, 0),
+                fee_vnd=round(buy_fee, 0),
+                score=sc.score_total,
+                phase=wy.current_phase,
+                reason=reason,
+                pnl_pct=None,
+            )))
+
+    # 4. Append daily NAV snapshot
+    holdings_mv_end = sum(float(p["shares"]) * float(p["current_adj_price"]) * 1000.0 for p in surviving_positions)
+    nav_end = cash + holdings_mv_end
+    nav_history: List[Dict[str, Any]] = list(ledger.get("nav_history", []))
+    nav_history.append({
+        "time": date_str,
+        "nav_vnd": round(nav_end, 0),
+        "nav_index": round((nav_end / float(ledger["initial_capital_vnd"])) * 100.0, 2),
+        "vnindex": round(mkt_ctx.vnindex_close, 2),
+        "cash_vnd": round(cash, 0),
+        "positions_count": len(surviving_positions),
+        "regime": mkt_ctx.vnindex_regime,
+    })
+
+    ledger["last_processed_date"] = date_str
+    ledger["cash_vnd"] = round(cash, 0)
+    ledger["open_positions"] = surviving_positions
+    ledger["closed_trades"] = closed_trades
+    ledger["action_log"] = action_log
+    ledger["nav_history"] = nav_history
+    ledger["cooldowns"] = cooldowns
+    return ledger
+
+
+def summarize_paper_ledger(ledger: Dict[str, Any]) -> Dict[str, Any]:
+    """Compute live accuracy, P&L, drawdown, and benchmark comparison from a ledger."""
+    init_cap = float(ledger.get("initial_capital_vnd", 1_000_000_000.0))
+    cash = float(ledger.get("cash_vnd", init_cap))
+    open_pos = ledger.get("open_positions", [])
+    closed = ledger.get("closed_trades", [])
+    nav_hist = ledger.get("nav_history", [])
+
+    holdings_val = sum(float(p["shares"]) * float(p["current_adj_price"]) * 1000.0 for p in open_pos)
+    nav = cash + holdings_val
+    total_ret_pct = (nav / init_cap - 1.0) * 100.0 if init_cap > 0 else 0.0
+
+    # Closed trade accuracy
+    n_closed = len(closed)
+    wins = [t for t in closed if t["is_win"]]
+    losses = [t for t in closed if not t["is_win"]]
+    win_rate_pct = round(len(wins) / n_closed * 100.0, 1) if n_closed > 0 else None
+    avg_pnl_pct = round(float(np.mean([t["net_pnl_pct"] for t in closed])), 2) if n_closed > 0 else 0.0
+    realized_pnl_vnd = round(sum(float(t["net_pnl_vnd"]) for t in closed), 0)
+    unrealized_pnl_vnd = round(sum(float(p["unrealized_pnl_vnd"]) for p in open_pos), 0)
+
+    gross_win = sum(float(t["net_pnl_vnd"]) for t in wins)
+    gross_loss = abs(sum(float(t["net_pnl_vnd"]) for t in losses))
+    profit_factor = round(gross_win / gross_loss, 2) if gross_loss > 0 else (99.0 if gross_win > 0 else None)
+
+    # Max Drawdown from NAV curve
+    max_dd_pct = 0.0
+    if nav_hist:
+        arr = np.array([float(x["nav_vnd"]) for x in nav_hist], dtype=np.float64)
+        peaks = np.maximum.accumulate(arr)
+        dds = (arr / np.maximum(peaks, 1.0) - 1.0) * 100.0
+        max_dd_pct = round(float(np.min(dds)), 2)
+
+    # VN-Index return over exact same start..end period
+    vni_ret_pct = 0.0
+    vni_curve: List[Dict[str, Any]] = []
+    if nav_hist:
+        vni0 = float(nav_hist[0]["vnindex"])
+        vni_last = float(nav_hist[-1]["vnindex"])
+        vni_ret_pct = round((vni_last / vni0 - 1.0) * 100.0, 2) if vni0 > 0 else 0.0
+        vni_curve = [{"time": x["time"], "value": round((float(x["vnindex"]) / vni0) * 100.0, 2)} for x in nav_hist]
+
+    nav_curve = [{"time": x["time"], "value": float(x["nav_index"])} for x in nav_hist]
+
+    return {
+        "start_date": ledger.get("start_date"),
+        "last_processed_date": ledger.get("last_processed_date"),
+        "initial_capital_vnd": init_cap,
+        "nav_vnd": round(nav, 0),
+        "cash_vnd": round(cash, 0),
+        "holdings_value_vnd": round(holdings_val, 0),
+        "cash_pct": round((cash / nav * 100.0) if nav > 0 else 100.0, 1),
+        "total_return_pct": round(total_ret_pct, 2),
+        "vnindex_return_pct": vni_ret_pct,
+        "realized_pnl_vnd": realized_pnl_vnd,
+        "unrealized_pnl_vnd": unrealized_pnl_vnd,
+        "open_count": len(open_pos),
+        "closed_count": n_closed,
+        "win_count": len(wins),
+        "loss_count": len(losses),
+        "win_rate_pct": win_rate_pct,
+        "avg_closed_ret_pct": avg_pnl_pct,
+        "profit_factor": profit_factor,
+        "max_drawdown_pct": max_dd_pct,
+        "nav_curve": nav_curve,
+        "vni_curve": vni_curve,
+    }
+
+
+def _new_empty_ledger(start_date: str, rules: PaperTradingRules) -> Dict[str, Any]:
+    return {
+        "start_date": start_date,
+        "last_processed_date": "",
+        "initial_capital_vnd": rules.initial_capital_vnd,
+        "cash_vnd": rules.initial_capital_vnd,
+        "open_positions": [],
+        "closed_trades": [],
+        "action_log": [],
+        "nav_history": [],
+        "cooldowns": {},
+    }
+
+
+def update_live_paper_trading(
+    cleaned: CleanedMarketData,
+    features: Dict[str, StockFeatureSeries],
+    config: ScannerConfig = DEFAULT_CONFIG,
+    rules: PaperTradingRules = DEFAULT_PAPER_RULES,
+    ledger_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Load persistent live paper ledger, process any newly arrived HOSE sessions up to latest_date, and save."""
+    base_dir = ledger_dir or (config.base_dir / "paper_trading")
+    base_dir.mkdir(parents=True, exist_ok=True)
+    ledger_path = base_dir / "live_ledger.json"
+    trades_csv_path = base_dir / "live_trades.csv"
+
+    vni_dates = cleaned.vnindex_df["date"].astype(str).tolist()
+    latest_date = cleaned.latest_date
+
+    if ledger_path.exists():
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        last_done = str(ledger.get("last_processed_date") or "")
+        pending_dates = [d for d in vni_dates if d > last_done and d <= latest_date]
+    else:
+        # Initialize live forward ledger starting at latest trading session
+        ledger = _new_empty_ledger(start_date=latest_date, rules=rules)
+        pending_dates = [latest_date]
+
+    for d_str in pending_dates:
+        ledger = _step_day_portfolio(ledger, d_str, cleaned, features, config, rules, listed_only=True)
+
+    ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
+    trade_cols = [
+        "code", "sector", "entry_date", "exit_date", "entry_adj_price", "exit_adj_price",
+        "entry_raw_price", "exit_raw_price", "shares", "entry_score", "entry_phase",
+        "entry_reason", "exit_reason", "bars_held", "net_pnl_vnd", "net_pnl_pct", "is_win",
+    ]
+    trades_df = pd.DataFrame(ledger["closed_trades"]) if ledger["closed_trades"] else pd.DataFrame(columns=trade_cols)
+    trades_df.to_csv(trades_csv_path, index=False, encoding="utf-8-sig")
+
+    actions_csv_path = base_dir / "live_actions.csv"
+    action_cols = [
+        "date", "action", "code", "price", "raw_price", "shares", "value_vnd",
+        "fee_vnd", "score", "phase", "reason", "pnl_pct",
+    ]
+    actions_df = pd.DataFrame(ledger["action_log"]) if ledger["action_log"] else pd.DataFrame(columns=action_cols)
+    actions_df.to_csv(actions_csv_path, index=False, encoding="utf-8-sig")
+
+    return ledger
+
+
+def run_shadow_paper_simulation(
+    cleaned: CleanedMarketData,
+    features: Dict[str, StockFeatureSeries],
+    config: ScannerConfig = DEFAULT_CONFIG,
+    rules: PaperTradingRules = DEFAULT_PAPER_RULES,
+    lookback_sessions: int = 90,
+) -> Dict[str, Any]:
+    """Run exact same automated bot rules causally over trailing N sessions for immediate accuracy audit."""
+    vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= cleaned.latest_date]
+    if len(vni_dates) < 260:
+        return _new_empty_ledger(start_date=cleaned.latest_date, rules=rules)
+
+    sim_dates = vni_dates[-min(lookback_sessions, len(vni_dates) - 250) :]
+    ledger = _new_empty_ledger(start_date=sim_dates[0], rules=rules)
+    for d_str in sim_dates:
+        ledger = _step_day_portfolio(ledger, d_str, cleaned, features, config, rules, listed_only=False)
+    return ledger
+
+
+def build_paper_trading_payload(
+    cleaned: CleanedMarketData,
+    features: Dict[str, StockFeatureSeries],
+    config: ScannerConfig = DEFAULT_CONFIG,
+    rules: PaperTradingRules = DEFAULT_PAPER_RULES,
+    ledger_dir: Optional[Path] = None,
+    force_recompute_shadow: bool = False,
+) -> Dict[str, Any]:
+    """Return full serialized paper trading payload (live ledger + 90-session shadow simulation + rules)."""
+    live_ledger = update_live_paper_trading(cleaned, features, config, rules, ledger_dir=ledger_dir)
+
+    base_dir = ledger_dir or (config.base_dir / "paper_trading")
+    base_dir.mkdir(parents=True, exist_ok=True)
+    shadow_path = base_dir / "shadow_90d.json"
+    rules_dict = asdict(rules)
+
+    shadow_ledger: Optional[Dict[str, Any]] = None
+    if shadow_path.exists() and not force_recompute_shadow:
+        try:
+            cached_shadow = json.loads(shadow_path.read_text(encoding="utf-8"))
+            if (
+                cached_shadow.get("last_processed_date") == cleaned.latest_date
+                and cached_shadow.get("rules_config") == rules_dict
+            ):
+                shadow_ledger = cached_shadow
+        except Exception:  # noqa: BLE001
+            shadow_ledger = None
+
+    if shadow_ledger is None:
+        shadow_ledger = run_shadow_paper_simulation(cleaned, features, config, rules, lookback_sessions=90)
+        shadow_ledger["rules_config"] = rules_dict
+        shadow_path.write_text(
+            json.dumps(shadow_ledger, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    return {
+        "rules": {
+            "initial_capital_vnd": rules.initial_capital_vnd,
+            "max_positions_normal": rules.max_positions,
+            "max_weight_normal_pct": round(rules.max_weight_normal * 100, 0),
+            "max_positions_downtrend": rules.max_positions_downtrend,
+            "max_weight_downtrend_pct": round(rules.max_weight_downtrend * 100, 0),
+            "min_score_normal": rules.min_score_normal,
+            "min_score_downtrend": rules.min_score_downtrend,
+            "min_expected_rr": rules.min_expected_rr,
+            "min_target_pct": round(rules.min_target_pct * 100, 1),
+            "max_stop_loss_pct": round(rules.max_stop_loss_pct * 100, 1),
+            "trailing_trigger_pct": round(rules.trailing_trigger_pct * 100, 1),
+            "trailing_drawdown_pct": round(rules.trailing_drawdown_pct * 100, 1),
+            "time_stop_bars": rules.time_stop_bars,
+            "t_plus_min_hold_bars": rules.min_hold_bars_t_plus,
+        },
+        "live": {
+            "summary": summarize_paper_ledger(live_ledger),
+            "open_positions": live_ledger["open_positions"],
+            "closed_trades": list(reversed(live_ledger["closed_trades"])),
+            "action_log": list(reversed(live_ledger["action_log"])),
+        },
+        "shadow_90d": {
+            "summary": summarize_paper_ledger(shadow_ledger),
+            "open_positions": shadow_ledger["open_positions"],
+            "closed_trades": list(reversed(shadow_ledger["closed_trades"])),
+            "action_log": list(reversed(shadow_ledger["action_log"])),
+        },
+    }

@@ -1,0 +1,63 @@
+{
+  "start_date": "2026-12-11",
+  "last_processed_date": "2026-12-11",
+  "initial_capital_vnd": 1000000000.0,
+  "cash_vnd": 850616260.0,
+  "open_positions": [
+    {
+      "code": "BFC",
+      "sector": "Hóa chất",
+      "entry_date": "2026-12-11",
+      "entry_adj_price": 67.8,
+      "entry_raw_price": 67.8,
+      "shares": 2200,
+      "cost_basis_vnd": 149383740.0,
+      "entry_fee_vnd": 223740.0,
+      "entry_score": 84.3,
+      "entry_phase": "Phase D",
+      "entry_reason": "Điểm 84.3 (Phase D), cách KC +0.1%, R/R 1.72x, RS chịu thị trường +0.63%",
+      "stop_price": 62.72,
+      "target_price": 76.94,
+      "peak_adj_price": 67.8,
+      "trailing_active": false,
+      "bars_held": 0,
+      "earliest_sell_bar_left": 3,
+      "current_adj_price": 67.8,
+      "current_raw_price": 67.8,
+      "current_score": 84.3,
+      "current_phase": "Phase D",
+      "unrealized_pnl_vnd": -223740.0,
+      "unrealized_pnl_pct": -0.15,
+      "last_updated": "2026-12-11"
+    }
+  ],
+  "closed_trades": [],
+  "action_log": [
+    {
+      "date": "2026-12-11",
+      "action": "BUY",
+      "code": "BFC",
+      "price": 67.8,
+      "raw_price": 67.8,
+      "shares": 2200,
+      "value_vnd": 149160000.0,
+      "fee_vnd": 223740.0,
+      "score": 84.3,
+      "phase": "Phase D",
+      "reason": "Điểm 84.3 (Phase D), cách KC +0.1%, R/R 1.72x, RS chịu thị trường +0.63%",
+      "pnl_pct": null
+    }
+  ],
+  "nav_history": [
+    {
+      "time": "2026-12-11",
+      "nav_vnd": 999776260.0,
+      "nav_index": 99.98,
+      "vnindex": 1660.1,
+      "cash_vnd": 850616260.0,
+      "positions_count": 1,
+      "regime": "DOWNTREND"
+    }
+  ],
+  "cooldowns": {}
+}

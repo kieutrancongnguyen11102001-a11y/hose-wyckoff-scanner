@@ -45,9 +45,21 @@ def test_web_api_overview_and_stock_chart():
         assert r_bt.status_code == 200
         assert r_bt.json()["available"] is True
 
+        r_paper = client.get("/api/paper-trading")
+        assert r_paper.status_code == 200
+        paper = r_paper.json()
+        assert "rules" in paper and "live" in paper and "shadow_90d" in paper
+        assert paper["live"]["summary"]["initial_capital_vnd"] == 1_000_000_000.0
+        assert len(paper["shadow_90d"]["summary"]["nav_curve"]) >= 60
+
         r_csv = client.get("/api/export/top15")
         assert r_csv.status_code == 200
         assert "Mã cổ phiếu" in r_csv.text
+
+        r_pa = client.get("/api/export/paper-actions")
+        assert r_pa.status_code == 200
+        r_pt = client.get("/api/export/paper-trades")
+        assert r_pt.status_code == 200
 
 
 def test_static_export_bundle_exists_and_valid(tmp_path):
@@ -65,4 +77,9 @@ def test_static_export_bundle_exists_and_valid(tmp_path):
     assert len(ov["top15"]) > 0
     first_code = ov["top15"][0]["code"]
     assert (out_dir / "data" / "stocks" / f"{first_code}.json").exists()
+    assert (out_dir / "data" / "paper_trading.json").exists()
+    paper = json.loads((out_dir / "data" / "paper_trading.json").read_text(encoding="utf-8"))
+    assert paper["shadow_90d"]["summary"]["closed_count"] == len(paper["shadow_90d"]["closed_trades"])
+    assert (out_dir / "data" / "paper_actions.csv").exists()
+    assert (out_dir / "data" / "paper_trades.csv").exists()
 
