@@ -775,8 +775,9 @@ def update_live_paper_trading(
     rules: PaperTradingRules = DEFAULT_PAPER_RULES,
     ledger_dir: Optional[Path] = None,
     seed_lookback_sessions: int = 90,
+    seed_start_date: Optional[str] = "2026-01-01",
 ) -> Dict[str, Any]:
-    """Load persistent unified paper ledger, seed trailing 90 sessions on first init, and advance to latest_date."""
+    """Load persistent unified paper ledger, seed from start of 2026 (or trailing 90 sessions) on init, and advance."""
     base_dir = ledger_dir or (config.base_dir / "paper_trading")
     base_dir.mkdir(parents=True, exist_ok=True)
     ledger_path = base_dir / "live_ledger.json"
@@ -791,7 +792,8 @@ def update_live_paper_trading(
         pending_dates = [d for d in vni_dates if d > last_done and d <= latest_date]
     else:
         if len(vni_dates) >= 260:
-            sim_dates = vni_dates[-min(seed_lookback_sessions, len(vni_dates) - 250) :]
+            ytd_dates = [d for d in vni_dates[250:] if seed_start_date and d >= seed_start_date]
+            sim_dates = ytd_dates if ytd_dates else vni_dates[-min(seed_lookback_sessions, len(vni_dates) - 250) :]
         else:
             sim_dates = [latest_date]
         ledger = _new_empty_ledger(start_date=sim_dates[0], rules=rules)
