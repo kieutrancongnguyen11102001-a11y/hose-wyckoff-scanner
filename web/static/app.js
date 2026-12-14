@@ -1386,19 +1386,20 @@ function renderPaperTrading(payload) {
   if (rulesEl) {
     rulesEl.innerHTML = `
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA (Cuối phiên EOD)</div>
+        <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA &amp; Xếp hạng (EOD)</div>
         <div>
           • Thuộc nhóm <strong>PRE-BREAKOUT</strong> (Phase C cuối / D) hoặc Breakout sớm.<br/>
           • Tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}</strong> (khi VNI DOWNTREND: yêu cầu <strong>≥ ${rules.min_score_downtrend ?? 74}</strong> và RS chịu thị trường &gt; 0).<br/>
-          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, cách kháng cự <strong>-3.5% → +8%</strong>, R/R <strong>≥ ${rules.min_expected_rr ?? 1.45}x</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.
+          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, cách kháng cự <strong>-3.5% → +8%</strong>, R/R <strong>≥ ${rules.min_expected_rr ?? 1.45}x</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.<br/>
+          • <strong>Tie-breaker khi dư tín hiệu:</strong> Tổng điểm → RS chịu thị trường → R/R → Pre-Breakout → Thanh khoản.
         </div>
       </div>
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--rose);">2. Điều kiện Tự động BÁN (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; không sàn)</div>
+        <div class="paper-rule-title" style="color:var(--rose);">2. Điều kiện Tự động BÁN (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; Cờ Pending Sell)</div>
         <div>
-          • <strong>Chốt lời mục tiêu:</strong> Đạt vùng target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>).<br/>
-          • <strong>Trailing Stop:</strong> Kích hoạt khi lãi <strong>≥ +${rules.trailing_trigger_pct ?? 6.5}%</strong>, bán nếu chỉnh <strong>&gt; ${rules.trailing_drawdown_pct ?? 4.5}%</strong> từ đỉnh.<br/>
-          • <strong>Cắt lỗ &amp; Vô hiệu hóa:</strong> Thủng Stop-loss (tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>) hoặc gãy nền / điểm tụt &lt; 48.<br/>
+          • <strong>Chốt lời 50% Target + 50% Trailing Stop:</strong> Khi đạt Target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>), bán <strong>${rules.partial_tp_pct ?? 50}%</strong> khóa lãi và dời SL 50% còn lại về giá vốn để chạy Trailing Stop (chỉnh <strong>&gt; ${rules.trailing_drawdown_pct ?? 4.5}%</strong> từ đỉnh).<br/>
+          • <strong>Trailing Stop sớm:</strong> Kích hoạt khi lãi đỉnh <strong>≥ +${rules.trailing_trigger_pct ?? 6.5}%</strong>.<br/>
+          • <strong>Cắt lỗ &amp; Pending Sell:</strong> Thủng Stop-loss (tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>) hoặc gãy nền / điểm &lt; 48; nếu bị kẹt giá sàn sẽ gắn cờ <strong>Pending Sell</strong> để bán ngay phiên hết sàn kế tiếp.<br/>
           • <strong>Cơ cấu vốn:</strong> Giữ quá <strong>${rules.time_stop_bars ?? 25} phiên</strong> mà lãi &lt; +2.0%.
         </div>
       </div>

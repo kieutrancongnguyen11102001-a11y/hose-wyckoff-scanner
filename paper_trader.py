@@ -43,6 +43,8 @@ class PaperTradingRules:
     min_hold_bars_t_plus: int = 3                 # Respect Vietnam T+2.5 (earliest EOD sell at T+3)
     cooldown_bars: int = 5                        # Avoid re-buying same stock for 5 sessions after exit
     lot_size: int = 100                           # HOSE board lot = 100 shares
+    partial_tp_ratio: float = 0.50                # Realize 50% at Target, let 50% ride Trailing Stop
+    move_stop_to_breakeven_after_tp: bool = True  # Raise stop to entry price after 50% partial TP
 
 
 DEFAULT_PAPER_RULES = PaperTradingRules()
@@ -76,6 +78,9 @@ class OpenPosition:
     unrealized_pnl_vnd: float
     unrealized_pnl_pct: float
     last_updated: str
+    partial_tp_taken: bool = False
+    pending_sell: bool = False
+    pending_sell_reason: str = ""
 
 
 @dataclass
@@ -255,19 +260,112 @@ def _step_day_portfolio(
             (pos["unrealized_pnl_vnd"] / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0, 2
         )
 
-        # Check exit ONLY when T+2.5 settled (bars_held >= 3) and NOT locked at HOSE floor
-        exit_reason = ""
-        if pos["bars_held"] >= rules.min_hold_bars_t_plus and not _is_eod_floor_locked(feat, idx):
-            if cur_adj >= float(pos["target_price"]):
-                exit_reason = f"CHỐT LỜI MỤC TIÊU (Đạt {cur_adj:.2f} >= {pos['target_price']:.2f})"
+        # Evaluate protective / full exit triggers once T+2.5 is settled
+        full_exit_reason = ""
+        if pos["bars_held"] >= rules.min_hold_bars_t_plus:
+            if pos.get("pending_sell"):
+                base_r = str(pos.get("pending_sell_reason") or "Lệnh chờ bán từ phiên kẹt sàn")
+                full_exit_reason = f"{base_r} (Khớp sau phiên kẹt sàn)"
             elif cur_adj <= float(pos["stop_price"]):
-                exit_reason = f"CẮT LỖ KỶ LUẬT (Thủng {cur_adj:.2f} <= {pos['stop_price']:.2f})"
+                full_exit_reason = f"CẮT LỖ KỶ LUẬT (Thủng {cur_adj:.2f} <= {pos['stop_price']:.2f})"
             elif pos["trailing_active"] and cur_adj <= float(pos["peak_adj_price"]) * (1.0 - rules.trailing_drawdown_pct):
-                exit_reason = f"CHỐT LÃI TRAILING STOP (Chỉnh >{rules.trailing_drawdown_pct*100:.1f}% từ đỉnh {pos['peak_adj_price']:.2f})"
-            elif wy.stage_label == LABEL_E or wy.phase_c.breakdown_hazard or sc.score_total < 48.0:
-                exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({wy.current_phase}, điểm tụt còn {sc.score_total:.1f})"
+                full_exit_reason = f"CHỐT LÃI TRAILING STOP (Chỉnh >{rules.trailing_drawdown_pct*100:.1f}% từ đỉnh {pos['peak_adj_price']:.2f})"
+            elif (
+                (wy.stage_label == LABEL_E or wy.phase_c.breakdown_hazard or sc.score_total < 48.0)
+                and cur_gross_ret < rules.trailing_trigger_pct
+            ):
+                full_exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({wy.current_phase}, điểm tụt còn {sc.score_total:.1f})"
             elif pos["bars_held"] >= rules.time_stop_bars and (cur_gross_ret * 100.0) < rules.time_stop_min_ret_pct:
-                exit_reason = f"CƠ CẤU VỐN (Nắm {pos['bars_held']} phiên chậm tiến triển {cur_gross_ret*100:+.1f}%)"
+                full_exit_reason = f"CƠ CẤU VỐN (Nắm {pos['bars_held']} phiên chậm tiến triển {cur_gross_ret*100:+.1f}%)"
+
+        is_floor_locked = _is_eod_floor_locked(feat, idx)
+
+        if full_exit_reason and is_floor_locked:
+            # Store pending_sell flag so a minor dead-cat bounce next session won't cancel the exit
+            if not pos.get("pending_sell"):
+                pos["pending_sell"] = True
+                pos["pending_sell_reason"] = full_exit_reason
+            surviving_positions.append(pos)
+            continue
+
+        # Check partial 50% profit-taking at Target (only if not exiting in full & not floor-locked)
+        if (
+            not full_exit_reason
+            and pos["bars_held"] >= rules.min_hold_bars_t_plus
+            and not is_floor_locked
+            and cur_adj >= float(pos["target_price"])
+            and not pos.get("partial_tp_taken", False)
+        ):
+            total_shares = int(pos["shares"])
+            half_shares = (int(total_shares * rules.partial_tp_ratio) // rules.lot_size) * rules.lot_size
+            rem_shares = total_shares - half_shares
+            if half_shares >= rules.lot_size and rem_shares >= rules.lot_size:
+                sell_ratio = half_shares / float(total_shares)
+                sell_cost_basis = float(pos["cost_basis_vnd"]) * sell_ratio
+                rem_cost_basis = float(pos["cost_basis_vnd"]) - sell_cost_basis
+
+                part_gross = half_shares * cur_adj * 1000.0
+                part_fee = part_gross * (config.sell_fee_rate + config.sell_tax_rate)
+                part_net = part_gross - part_fee
+                part_pnl_vnd = part_net - sell_cost_basis
+                part_pnl_pct = (part_pnl_vnd / max(sell_cost_basis, 1.0)) * 100.0
+                cash += part_net
+
+                part_reason = (
+                    f"CHỐT LỜI 50% TARGET (Đạt {cur_adj:.2f} >= {pos['target_price']:.2f}; "
+                    f"giữ {rem_shares:,} cp chạy Trailing Stop)"
+                )
+                closed_trades.append(asdict(ClosedTrade(
+                    code=code,
+                    sector=pos["sector"],
+                    entry_date=pos["entry_date"],
+                    exit_date=date_str,
+                    entry_adj_price=float(pos["entry_adj_price"]),
+                    exit_adj_price=round(cur_adj, 2),
+                    entry_raw_price=float(pos["entry_raw_price"]),
+                    exit_raw_price=round(cur_raw, 2),
+                    shares=half_shares,
+                    entry_score=float(pos["entry_score"]),
+                    entry_phase=pos["entry_phase"],
+                    entry_reason=pos["entry_reason"],
+                    exit_reason=part_reason,
+                    bars_held=int(pos["bars_held"]),
+                    net_pnl_vnd=round(part_pnl_vnd, 0),
+                    net_pnl_pct=round(part_pnl_pct, 2),
+                    is_win=bool(part_pnl_vnd > 0),
+                )))
+                action_log.append(asdict(TradeActionLog(
+                    date=date_str,
+                    action="SELL",
+                    code=code,
+                    price=round(cur_adj, 2),
+                    raw_price=round(cur_raw, 2),
+                    shares=half_shares,
+                    value_vnd=round(part_gross, 0),
+                    fee_vnd=round(part_fee, 0),
+                    score=sc.score_total,
+                    phase=wy.current_phase,
+                    reason=part_reason,
+                    pnl_pct=round(part_pnl_pct, 2),
+                )))
+
+                pos["shares"] = rem_shares
+                pos["cost_basis_vnd"] = round(rem_cost_basis, 0)
+                pos["partial_tp_taken"] = True
+                pos["trailing_active"] = True
+                if rules.move_stop_to_breakeven_after_tp:
+                    pos["stop_price"] = round(max(float(pos["stop_price"]), float(pos["entry_adj_price"])), 2)
+
+                rem_gross = float(rem_shares) * cur_adj * 1000.0
+                rem_exit_fee = rem_gross * (config.sell_fee_rate + config.sell_tax_rate)
+                pos["unrealized_pnl_vnd"] = round(rem_gross - rem_exit_fee - float(pos["cost_basis_vnd"]), 0)
+                pos["unrealized_pnl_pct"] = round(
+                    (pos["unrealized_pnl_vnd"] / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0, 2
+                )
+            else:
+                full_exit_reason = f"CHỐT LỜI MỤC TIÊU (Đạt {cur_adj:.2f} >= {pos['target_price']:.2f})"
+
+        exit_reason = full_exit_reason if not is_floor_locked else ""
 
         if exit_reason:
             exit_fee = gross_val_vnd * (config.sell_fee_rate + config.sell_tax_rate)
@@ -342,7 +440,17 @@ def _step_day_portfolio(
             if ok:
                 buy_candidates.append((sc.score_total, code, reason, feat, idx, base, wy, risk, sc))
 
-        buy_candidates.sort(key=lambda x: x[0], reverse=True)
+        # Deterministic tie-breaker: Total Score -> Down-Market RS -> Expected R/R -> Pre-Breakout -> ADTV20
+        buy_candidates.sort(
+            key=lambda x: (
+                round(x[0], 4),
+                round(x[7].down_market_resilience, 4),
+                round(x[7].expected_rr, 4),
+                1 if x[6].is_pre_breakout else 0,
+                round(x[7].adtv20_vnd, 0),
+            ),
+            reverse=True,
+        )
         slots_free = max_pos_allowed - len(surviving_positions)
         for _, code, reason, feat, idx, base, wy, risk, sc in buy_candidates[:slots_free]:
             target_alloc = min(nav_now * pos_weight, cash / (1.0 + config.buy_fee_rate))
@@ -614,6 +722,7 @@ def build_paper_trading_payload(
             "trailing_drawdown_pct": round(rules.trailing_drawdown_pct * 100, 1),
             "time_stop_bars": rules.time_stop_bars,
             "t_plus_min_hold_bars": rules.min_hold_bars_t_plus,
+            "partial_tp_pct": round(rules.partial_tp_ratio * 100, 0),
         },
         "live": {
             "summary": summarize_paper_ledger(live_ledger),
