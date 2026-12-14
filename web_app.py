@@ -24,11 +24,13 @@ from config import DEFAULT_CONFIG, ScannerConfig
 from data_cleaning import CleanedMarketData, clean_market_data
 from data_provider import HOSEDataProvider, MarketDataBundle
 from indicator_engine import MarketContext, StockFeatureSeries, build_feature_universe, compute_market_context
-from phase_classifier import LABEL_E, LABEL_F, classify_wyckoff_phase
+from macro_provider import build_macro_m9_map
+from phase_classifier import LABEL_F, classify_wyckoff_phase, is_bearish_invalid_wyckoff
 from paper_trader import build_paper_trading_payload
 from report_generator import CandidateRecord, generate_markdown_report, save_daily_snapshots_and_diff
 from risk_engine import evaluate_stock_risk
 from scoring_engine import score_stock_candidate
+from wyckoff_v3 import build_market_distribution_map
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
@@ -132,7 +134,9 @@ class ScannerService:
                 rec
                 for rec in all_records
                 if not rec.risk.disqualified
-                and rec.wyckoff.stage_label not in (LABEL_E, LABEL_F)
+                and not is_bearish_invalid_wyckoff(rec.wyckoff)
+                and rec.wyckoff.stage_label != LABEL_F
+                and rec.wyckoff.current_phase != "Phase E (Re-Accum)"
                 and rec.score.score_total >= self.config.min_qualifying_score
                 and rec.wyckoff.phase_e.status != "E_CONFIRMED_EXTENDED"
                 and rec.score.proximity_to_resistance_pct >= -4.5
@@ -265,12 +269,21 @@ class ScannerService:
 
     def _serialize_summary_row(self, rec: CandidateRecord, is_top15: bool = False) -> Dict[str, Any]:
         row = rec.to_flat_row()
+        re = getattr(rec.wyckoff, "reaccum", None)
+        is_p2 = bool(rec.wyckoff.current_phase.endswith("(Re-Accum)") and re is not None and re.found)
         row["company_name"] = rec.meta.company_name
         row["admin_status"] = rec.meta.admin_status
         row["upcoming_events"] = rec.meta.upcoming_events
         row["is_top15"] = is_top15
-        row["support_zone"] = f"{rec.base.support_zone_low:.2f} - {rec.base.support_zone_high:.2f}"
-        row["resistance_zone"] = f"{rec.base.resistance_zone_low:.2f} - {rec.base.resistance_zone_high:.2f}"
+        row["is_part2"] = is_p2
+        row["is_part3"] = bool(rec.wyckoff.current_phase.endswith("(Dist)") or (getattr(rec.wyckoff, "part3_dist", None) and rec.wyckoff.part3_dist.dist_phase != "NONE"))
+        if is_p2:
+            assert re is not None
+            row["support_zone"] = f"{re.support_level * 0.99:.2f} - {re.support_level * 1.01:.2f}"
+            row["resistance_zone"] = f"{re.resistance_level * 0.99:.2f} - {re.resistance_level * 1.01:.2f}"
+        else:
+            row["support_zone"] = f"{rec.base.support_zone_low:.2f} - {rec.base.support_zone_high:.2f}"
+            row["resistance_zone"] = f"{rec.base.resistance_zone_low:.2f} - {rec.base.resistance_zone_high:.2f}"
         row["trigger_zone"] = f"{rec.risk.breakout_trigger_low:.2f} - {rec.risk.breakout_trigger_high:.2f}"
         row["stop_zone"] = f"{rec.risk.stop_loss_low:.2f} - {rec.risk.stop_loss_high:.2f}"
         row["target_zone"] = f"{rec.risk.target_low:.2f} - {rec.risk.target_high:.2f}"
@@ -346,6 +359,12 @@ class ScannerService:
                 for st in sorted(ctx.sector_stats.values(), key=lambda x: x.rank)
             ]
 
+            vni_dates = [d for d in self.cleaned.vnindex_df["date"].astype(str).tolist() if d <= self.cleaned.latest_date]
+            mkt_dist_map = build_market_distribution_map(self.cleaned.vnindex_df)
+            cur_dist = mkt_dist_map.get(ctx.date, {})
+            macro_map = build_macro_m9_map(vni_dates, cache_dir=self.config.cache_dir)
+            cur_macro = macro_map.get(ctx.date, {})
+
             return {
                 "audit": self.bundle.audit_info,
                 "cleaning": self.cleaned.cleaning_stats,
@@ -360,6 +379,10 @@ class ScannerService:
                     "vnindex_ret_20d": round(ctx.vnindex_ret_20d, 2),
                     "vnindex_ret_60d": round(ctx.vnindex_ret_60d, 2),
                     "vnindex_regime": ctx.vnindex_regime,
+                    "dist_days_20": int(cur_dist.get("dist_days_20", 0)),
+                    "market_part3_warning": bool(cur_dist.get("market_part3_warning", False)),
+                    "macro_m9_active": bool(cur_macro.get("m9_active", False)),
+                    "macro_m9_stress_count": int(cur_macro.get("m9_stress_count", 0)),
                     "vn30_close": round(ctx.vn30_close, 2),
                     "vn30_ret_20d": round(ctx.vn30_ret_20d, 2),
                     "advances": ctx.advances,

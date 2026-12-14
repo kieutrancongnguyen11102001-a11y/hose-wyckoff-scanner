@@ -39,6 +39,7 @@ class RiskAssessment:
     expected_rr: float
     top_risk_note: str
     market_context_penalty: float     # Points deducted if market headwind without resilience
+    bot_capped_rr: float = 0.0        # R/R calculated using bot max -7.5% stop cap
 
 
 def evaluate_stock_risk(
@@ -150,6 +151,20 @@ def evaluate_stock_risk(
     if dist_risk >= 65.0:
         disqualify_reasons.append(f"Tín hiệu nghi ngờ phân phối vùng đỉnh cao ({dist_risk:.0f}/100)")
 
+    # Integrate Part 3 Stock Distribution Phases & Risk
+    part3 = getattr(wyckoff, "part3_dist", None)
+    if part3 is not None and part3.dist_phase != "NONE":
+        if part3.dist_score >= 50.0 or part3.has_distribution:
+            dist_risk = float(round(max(dist_risk, part3.dist_score), 1))
+        if part3.has_distribution:
+            msg = f"Phân phối {part3.dist_phase} ({part3.dist_score:.0f}/100): {part3.signals[0] if part3.signals else 'Rủi ro xả hàng'}"
+            if msg not in disqualify_reasons:
+                disqualify_reasons.append(msg)
+        elif part3.dist_phase in ("Phase A (Dist)", "Phase B (Dist)") and part3.signals:
+            w_msg = f"Cảnh báo {part3.dist_phase} ({part3.dist_score:.0f}/100): {part3.signals[0]}"
+            if w_msg not in warnings:
+                warnings.append(w_msg)
+
     # 4. Extended price / abnormal volatility checks
     if wyckoff.phase_e.status == "E_CONFIRMED_EXTENDED":
         warnings.append(f"Giá đã vượt nền +{wyckoff.phase_e.dist_above_resistance_pct:.1f}%, không còn điểm mua tích lũy sớm")
@@ -205,6 +220,44 @@ def evaluate_stock_risk(
     reward_per_share = max(0.0, target_mid - c_now)
     expected_rr = reward_per_share / risk_per_share
 
+    # Integrate Part 2 (Re-Accumulation A-E) structural trade levels
+    reaccum = getattr(wyckoff, "reaccum", None)
+    if (
+        getattr(wyckoff, "current_phase", "").endswith("(Re-Accum)")
+        and reaccum is not None
+        and reaccum.found
+        and reaccum.support_level > 0
+        and reaccum.resistance_level > reaccum.support_level
+    ):
+        s_re = float(reaccum.support_level)
+        r_re = float(reaccum.resistance_level)
+        inv = s_re - 0.35 * atr_now
+        max_allowed_inv = c_now - max(1.3 * atr_now, 0.035 * c_now)
+        if inv > max_allowed_inv:
+            inv = min(s_re * 0.99, max_allowed_inv)
+        inv = max(0.01, inv)
+
+        box_h = max(r_re - s_re, 2.0 * atr_now)
+        t_lo = max(r_re * 1.04, c_now * 1.075, r_re + 0.70 * box_h)
+        t_hi = max(r_re * 1.08, c_now * 1.115, r_re + 1.15 * box_h)
+        r_share = max(c_now - inv, c_now * 0.02)
+        rew_share = max(0.0, 0.5 * (t_lo + t_hi) - c_now)
+
+        trigger_low = r_re * 0.995
+        trigger_high = r_re * 1.015
+        confirm_rule = f"Đóng cửa > {r_re * 1.015:.2f} (close_pos >= 0.65) kèm KL >= 1.25x TB20 ({avg_vol20 * 1.25:,.0f} cp)"
+        invalidation = inv
+        stop_low = inv * 0.992
+        stop_high = inv * 1.005
+        target_low = t_lo
+        target_high = t_hi
+        target_mid = 0.5 * (t_lo + t_hi)
+        expected_rr = rew_share / r_share
+
+    capped_stop = max(invalidation, c_now * (1.0 - 0.075))
+    risk_capped = max(c_now - capped_stop, c_now * 0.02)
+    bot_capped_rr = round(max(0.0, target_mid - c_now) / risk_capped, 2)
+
     if expected_rr < 1.3 and not wyckoff.phase_e.status.startswith("E_"):
         warnings.append(f"Tỷ lệ Lợi nhuận/Rủi ro đến vùng mục tiêu còn thấp ({expected_rr:.2f}x)")
 
@@ -251,4 +304,5 @@ def evaluate_stock_risk(
         expected_rr=float(round(expected_rr, 2)),
         top_risk_note=top_risk,
         market_context_penalty=mkt_penalty,
+        bot_capped_rr=bot_capped_rr,
     )

@@ -65,6 +65,16 @@ function fmtSign(v, dec = 2, suffix = "%") {
 
 function phaseBadgeClass(phase) {
   if (!phase) return "badge-phase-Undef";
+  if (phase.includes("(Dist)")) {
+    if (phase.includes("Phase A") || phase.includes("Phase B")) return "badge-phase-P3-warn";
+    return "badge-phase-P3";
+  }
+  if (phase.includes("(Re-Accum)")) {
+    if (phase.includes("Phase C")) return "badge-phase-P2-C";
+    if (phase.includes("Phase A") || phase.includes("Phase B")) return "badge-phase-B";
+    if (phase.includes("Phase E")) return "badge-phase-E";
+    return "badge-phase-P2";
+  }
   if (phase.includes("Failed") || phase === "Breakdown") return "badge-phase-Fail";
   if (phase.includes("D")) return "badge-phase-D";
   if (phase.includes("C")) return "badge-phase-C";
@@ -369,8 +379,8 @@ function drawPhaseOverlay() {
 
       // Top phase pill banner (full name if wide, short letter code if compact)
       if (segW >= 20 && seg.phase !== "Pre-Base") {
-        const shortName = seg.phase.replace("Phase ", "P.");
-        const labelText = segW >= 72 ? seg.phase.toUpperCase() : shortName.toUpperCase();
+        const shortName = seg.phase.replace("P2 Phase ", "R.").replace("P3 Phase ", "PP.").replace("Phase ", "P.");
+        const labelText = segW >= 78 ? seg.phase.toUpperCase() : shortName.toUpperCase();
         ctx.font = '700 10.5px "JetBrains Mono", sans-serif';
         const textW = ctx.measureText(labelText).width;
         const boxW = Math.min(segW - 4, textW + 12);
@@ -560,8 +570,10 @@ function renderStockChartAndDetails(detail) {
     drawPhaseOverlay();
   }, 60);
 
+  const partMode = (detail.wyckoff && detail.wyckoff.part_mode) || "PART1";
+  const basePrefix = partMode === "PART2" ? "Hộp Tái tích lũy (Phần 2)" : (partMode === "PART3" ? "Vùng Phân phối (Phần 3)" : "Nền");
   document.getElementById("det-base-meta").textContent = detail.levels.base_found
-    ? `Nền ${detail.levels.base_window} phiên (${detail.levels.base_start_date}..${detail.levels.base_end_date}) • Biên độ ${detail.levels.base_width_pct}% • Chứa giá ${detail.levels.containment_pct}%`
+    ? `${basePrefix} ${detail.levels.base_window} phiên (${detail.levels.base_start_date}..${detail.levels.base_end_date}) • Biên độ ${detail.levels.base_width_pct}% • Chứa giá ${detail.levels.containment_pct}%`
     : "Chưa hình thành nền tích lũy rõ ràng";
 
   // Score breakdown bars
@@ -623,17 +635,87 @@ function renderStockChartAndDetails(detail) {
     <span class="k">Sức chịu phiên VNI giảm</span><span class="v mono ${sm.down_mkt_resilience >= 0 ? "pos" : "neg"}">${fmtSign(sm.down_mkt_resilience, 2, "%/p")}</span>
   `;
 
-  // Phase A-E Evidence Checklists
+  // Phase A-E Evidence Checklists (adapts dynamically to Part 1 / Part 2 / Part 3)
   const pd = detail.phase_details;
-  const phaseDefs = [
-    { key: "phase_a", name: "Phase A — Chặn đà giảm", match: "Phase A", data: pd.phase_a },
-    { key: "phase_b", name: "Phase B — Xây nền tích lũy", match: "Phase B", data: pd.phase_b },
-    { key: "phase_c", name: "Phase C — Test cung / Spring", match: "Phase C", data: pd.phase_c },
-    { key: "phase_d", name: "Phase D — Cầu thắng thế", match: "Phase D", data: pd.phase_d },
-  ];
+  const cardsHeadingEl = document.getElementById("phase-cards-heading");
+  const modeNow = pd.part_mode || "PART1";
+  if (cardsHeadingEl) {
+    if (modeNow === "PART2") {
+      cardsHeadingEl.textContent = "Đánh giá chi tiết Phần 2 — Tái tích lũy trên đà tăng (P2 Phase A → P2 Phase E)";
+    } else if (modeNow === "PART3") {
+      cardsHeadingEl.textContent = "Đánh giá chi tiết Phần 3 — Phân phối vùng đỉnh (P3 Phase A → P3 Phase E)";
+    } else {
+      cardsHeadingEl.textContent = "Đánh giá bằng chứng chi tiết từng Phase Wyckoff Phần 1 (Phase A → Phase E)";
+    }
+  }
+
+  let phaseDefs;
+  let peCard;
+  if (modeNow === "PART2" && pd.part2) {
+    const p2 = pd.part2;
+    phaseDefs = [
+      { key: "phase_a", name: p2.phase_a.title, match: "Phase A (Re-Accum)", data: p2.phase_a },
+      { key: "phase_b", name: p2.phase_b.title, match: "Phase B (Re-Accum)", data: p2.phase_b },
+      { key: "phase_c", name: p2.phase_c.title, match: "Phase C (Re-Accum)", data: p2.phase_c },
+      { key: "phase_d", name: p2.phase_d.title, match: "Phase D (Re-Accum)", data: p2.phase_d },
+    ];
+    const p2e = p2.phase_e;
+    peCard = `
+      <div class="phase-box ${detail.wyckoff.current_phase.includes("Phase E") ? "active-phase" : ""}">
+        <div class="phase-box-head">
+          <span>P2 Phase E — Tiếp diễn / Thất bại</span>
+          <span class="badge ${p2e.status === "NONE" ? "badge-phase-Undef" : "badge-phase-E"}">${p2e.status === "NONE" ? "Chưa qua nền" : p2e.status}</span>
+        </div>
+        <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Trạng thái P2-E:</strong> ${p2e.breakout_date || "Chưa kích hoạt"}</div></div>
+        <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>KL phiên hiện tại:</strong> ${p2e.breakout_vol_ratio ? p2e.breakout_vol_ratio + "x TB20" : "--"}</div></div>
+        <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Vượt kháng cự hộp:</strong> ${fmtSign(p2e.dist_above_resistance_pct)}</div></div>
+      </div>
+    `;
+  } else if (modeNow === "PART3" && pd.part3) {
+    const p3 = pd.part3;
+    phaseDefs = [
+      { key: "phase_a", name: p3.phase_a.title, match: "Phase A (Dist)", data: p3.phase_a },
+      { key: "phase_b", name: p3.phase_b.title, match: "Phase B (Dist)", data: p3.phase_b },
+      { key: "phase_c", name: p3.phase_c.title, match: "Phase C (Dist)", data: p3.phase_c },
+      { key: "phase_d", name: p3.phase_d.title, match: "Phase D (Dist)", data: p3.phase_d },
+    ];
+    const p3e = p3.phase_e;
+    peCard = `
+      <div class="phase-box ${detail.wyckoff.current_phase.includes("Phase E") ? "active-phase" : ""}">
+        <div class="phase-box-head">
+          <span>P3 Phase E — Xác nhận Markdown</span>
+          <span class="badge ${p3e.status === "NONE" ? "badge-phase-Undef" : "badge-phase-P3"}">${p3e.status === "NONE" ? "Chưa gãy AR" : "MARKDOWN"}</span>
+        </div>
+        <div class="ev-item"><span class="ev-icon ${p3e.broken_support ? "ev-ok" : "ev-no"}">${p3e.broken_support ? "!" : "•"}</span><div><strong>Thủng hỗ trợ AR (${p3e.ar_support}):</strong> ${p3e.broken_support ? "Đã xác nhận gãy" : "Chưa thủng hẳn"}</div></div>
+        <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Điểm phân phối P3:</strong> ${fmtNum(p3e.dist_score, 1)}/100</div></div>
+      </div>
+    `;
+  } else {
+    phaseDefs = [
+      { key: "phase_a", name: "Phase A — Chặn đà giảm", match: "Phase A", data: pd.phase_a },
+      { key: "phase_b", name: "Phase B — Xây nền tích lũy", match: "Phase B", data: pd.phase_b },
+      { key: "phase_c", name: "Phase C — Test cung / Spring", match: "Phase C", data: pd.phase_c },
+      { key: "phase_d", name: "Phase D — Cầu thắng thế", match: "Phase D", data: pd.phase_d },
+    ];
+    const pe = pd.phase_e;
+    peCard = `
+      <div class="phase-box ${detail.wyckoff.current_phase.includes("Phase E") ? "active-phase" : ""}">
+        <div class="phase-box-head">
+          <span>Phase E — Thoát nền</span>
+          <span class="badge ${pe.status === "NONE" ? "badge-phase-Undef" : "badge-phase-E"}">${pe.status === "NONE" ? "Chưa bứt phá" : pe.status}</span>
+        </div>
+        <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Ngày breakout:</strong> ${pe.breakout_date || "Chưa có"}</div></div>
+        <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>KL tại breakout:</strong> ${pe.breakout_vol_ratio ? pe.breakout_vol_ratio + "x TB20" : "--"}</div></div>
+        <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Vị trí so với KC:</strong> ${fmtSign(pe.dist_above_resistance_pct)}</div></div>
+      </div>
+    `;
+  }
+
   const cardsHtml = phaseDefs
     .map((p) => {
-      const isCur = detail.wyckoff.current_phase.includes(p.match);
+      const isCur = detail.wyckoff.current_phase === p.match || (modeNow === "PART1" && detail.wyckoff.current_phase.includes(p.match) && !detail.wyckoff.current_phase.includes("("));
+      const badgeCls = p.data.confirmed ? (modeNow === "PART3" ? "badge-phase-P3" : (modeNow === "PART2" ? "badge-phase-P2" : "badge-phase-D")) : "badge-phase-Undef";
+      const badgeTxt = p.data.confirmed ? (modeNow === "PART3" ? "Cảnh báo" : "Đạt") : "Theo dõi";
       const itemsHtml = p.data.items
         .map(
           (it) => `
@@ -648,26 +730,13 @@ function renderStockChartAndDetails(detail) {
         <div class="phase-box ${isCur ? "active-phase" : ""}">
           <div class="phase-box-head">
             <span>${p.name}</span>
-            <span class="badge ${p.data.confirmed ? "badge-phase-D" : "badge-phase-Undef"}">${p.data.confirmed ? "Đạt" : "Theo dõi"}</span>
+            <span class="badge ${badgeCls}">${badgeTxt}</span>
           </div>
           ${itemsHtml}
         </div>
       `;
     })
     .join("");
-
-  const pe = pd.phase_e;
-  const peCard = `
-    <div class="phase-box ${detail.wyckoff.current_phase.includes("Phase E") ? "active-phase" : ""}">
-      <div class="phase-box-head">
-        <span>Phase E — Thoát nền</span>
-        <span class="badge ${pe.status === "NONE" ? "badge-phase-Undef" : "badge-phase-E"}">${pe.status === "NONE" ? "Chưa bứt phá" : pe.status}</span>
-      </div>
-      <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Ngày breakout:</strong> ${pe.breakout_date || "Chưa có"}</div></div>
-      <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>KL tại breakout:</strong> ${pe.breakout_vol_ratio ? pe.breakout_vol_ratio + "x TB20" : "--"}</div></div>
-      <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Vị trí so với KC:</strong> ${fmtSign(pe.dist_above_resistance_pct)}</div></div>
-    </div>
-  `;
   document.getElementById("phase-cards-grid").innerHTML = cardsHtml + peCard;
 
   // 3 Scenarios
@@ -731,12 +800,14 @@ function getFilteredStocks() {
 
   let baseList = mode === "TOP15" ? state.overview.top15 : state.overview.all_stocks;
   return baseList.filter((r) => {
-    if (mode !== "ALL_RAW" && mode !== "TOP15" && r.disqualified) return false;
+    if (mode !== "ALL_RAW" && mode !== "TOP15" && mode !== "PART3_DIST" && r.disqualified) return false;
     if (mode === "PRE_BREAKOUT" && !r.is_pre_breakout) return false;
-    if (mode === "WATCH_NOW" && r.action_bucket !== "Mã đáng theo dõi ngay") return false;
-    if (mode === "WAIT_BO" && r.action_bucket !== "Mã chỉ nên mua khi vượt kháng cự có xác nhận") return false;
+    if (mode === "PART2_REACCUM" && !String(r.current_phase).includes("(Re-Accum)")) return false;
+    if (mode === "PART3_DIST" && !String(r.current_phase).includes("(Dist)") && String(r.part3_phase || "NONE") === "NONE") return false;
+    if (mode === "WATCH_NOW" && r.action_bucket !== "Mã đáng theo dõi ngay" && r.action_bucket !== "Tái tích lũy P2 Phase D — Đủ điều kiện mua Uptrend") return false;
+    if (mode === "WAIT_BO" && r.action_bucket !== "Mã chỉ nên mua khi vượt kháng cự có xác nhận" && r.action_bucket !== "Tái tích lũy P2 Phase C — Đang test cung/MA20 (Chờ bật tăng)") return false;
     if (mode === "WAIT_LPS" && r.action_bucket !== "Mã chờ kiểm tra lại hỗ trợ") return false;
-    if (mode === "EXTENDED" && r.action_bucket !== "Mã đã tăng quá xa và không còn điểm vào hấp dẫn") return false;
+    if (mode === "EXTENDED" && r.action_bucket !== "Mã đã tăng quá xa và không còn điểm vào hấp dẫn" && r.action_bucket !== "Tái tích lũy P2 Phase E — Đã vượt xa điểm mua") return false;
     if (sec && r.sector !== sec) return false;
     if (ph && !String(r.current_phase).includes(ph)) return false;
     if (Number(r.score_total) < minSc) return false;
@@ -847,6 +918,12 @@ function renderOverview(ov) {
 
   document.getElementById("hdr-breadth").textContent = `${ctx.advances}↑ / ${ctx.declines}↓`;
   document.getElementById("hdr-above50").textContent = `${ctx.pct_above_ma50}%`;
+  const p3HdrEl = document.getElementById("hdr-p3-dist");
+  if (p3HdrEl) {
+    const distCnt = Number(ctx.dist_days_20 || 0);
+    p3HdrEl.textContent = ctx.market_part3_warning ? `${distCnt}/20p (Co 2 slot)` : `${distCnt}/20p`;
+    p3HdrEl.className = `mono ${ctx.market_part3_warning ? "neg" : (distCnt >= 4 ? "warn" : "pos")}`;
+  }
   document.getElementById("hdr-date").textContent = ctx.date;
 
   // KPI cards
@@ -854,7 +931,9 @@ function renderOverview(ov) {
   document.getElementById("kpi-total-sub").textContent = `Loại ${ov.excluded_under_250.length} mã < 250 phiên`;
   document.getElementById("kpi-prebo").textContent = st.pre_breakout_count;
   document.getElementById("kpi-qual65").textContent = st.qualifying_65_count;
-  document.getElementById("kpi-watchnow").textContent = st.bucket_counts["Mã đáng theo dõi ngay"] || 0;
+  document.getElementById("kpi-watchnow").textContent =
+    (st.bucket_counts["Mã đáng theo dõi ngay"] || 0) +
+    (st.bucket_counts["Tái tích lũy P2 Phase D — Đủ điều kiện mua Uptrend"] || 0);
   document.getElementById("kpi-disq").textContent = st.disqualified_count;
 
   // Populate sector select & datalist
@@ -883,11 +962,13 @@ function renderMarketTab() {
   const ctx = state.overview.market_context;
   const lc = state.overview.stats.label_counts;
 
+  const p2Count = (lc["R-C. Tái tích lũy test cung / MA20 (P2)"] || 0) + (lc["R-D. Tái tích lũy sẵn sàng bứt phá (P2)"] || 0);
+  const p3DistCount = (lc["P3-C. Bẫy vượt đỉnh giả UTAD (P3)"] || 0) + (lc["P3-D. SOW / LPSY phe bán áp đảo (P3)"] || 0) + (lc["P3-E. Xác nhận phân phối xong — Markdown (P3)"] || 0);
   document.getElementById("mkt-kpis").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">VN-Index / VN30</div><div class="kpi-value mono">${ctx.vnindex_close} / ${ctx.vn30_close}</div><div class="kpi-sub">60p: ${fmtSign(ctx.vnindex_ret_60d)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">VN-Index / VN30</div><div class="kpi-value mono">${ctx.vnindex_close} / ${ctx.vn30_close}</div><div class="kpi-sub">60p: ${fmtSign(ctx.vnindex_ret_60d)} • P3 PP: ${ctx.dist_days_20 || 0}/20p ${ctx.market_part3_warning ? "(Cảnh báo!)" : ""}</div></div>
     <div class="kpi-card"><div class="kpi-label">MA20 / MA50 / MA200</div><div class="kpi-value mono" style="font-size:15px;">${ctx.vnindex_ma20} / ${ctx.vnindex_ma50} / ${ctx.vnindex_ma200}</div><div class="kpi-sub">${ctx.regime_note}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Mã &gt; MA20 / MA50 / MA200</div><div class="kpi-value mono">${ctx.pct_above_ma20}% / ${ctx.pct_above_ma50}% / ${ctx.pct_above_ma200}%</div><div class="kpi-sub">Trần: ${ctx.ceiling_stocks} • Sàn: ${ctx.floor_stocks}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Phân bổ Nhãn C (Cuối nền)</div><div class="kpi-value mono pos">${lc["C. Tích lũy cuối nền — đang tiến gần điểm bứt phá"] || 0} mã</div><div class="kpi-sub">B (Giữa nền): ${lc["B. Tích lũy giữa nền"] || 0} • E (Phá nền): ${lc["E. Breakout thất bại hoặc nền tích lũy bị phá vỡ"] || 0}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Mã &gt; MA20 / MA50 / MA200</div><div class="kpi-value mono">${ctx.pct_above_ma20}% / ${ctx.pct_above_ma50}% / ${ctx.pct_above_ma200}%</div><div class="kpi-sub">Trần: ${ctx.ceiling_stocks} • Sàn: ${ctx.floor_stocks} • Vĩ mô M9: ${ctx.macro_m9_active ? "BẬT" : "Ổn định"}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Phân bổ Wyckoff P1 / P2 / P3</div><div class="kpi-value mono pos">${lc["C. Tích lũy cuối nền — đang tiến gần điểm bứt phá"] || 0} P1 • ${p2Count} P2</div><div class="kpi-sub">Phân phối P3 (C/D/E): ${p3DistCount} mã • E (P1 gãy): ${lc["E. Breakout thất bại hoặc nền tích lũy bị phá vỡ"] || 0}</div></div>
   `;
 
   // Render VN-Index chart once or update
@@ -1381,34 +1462,42 @@ function renderPaperTrading(payload) {
     }
   }
 
-  // 3. Render Automated Rules Card
+  // 3. Render Automated Rules Card (V3-3 Full: Part 1 + Part 2 + Part 3)
   const rulesEl = document.getElementById("paper-rules-box");
   if (rulesEl) {
+    const p3MktTxt = rules.market_part3_warning_today
+      ? `<span class="neg">ĐANG CẢNH BÁO (${rules.market_part3_dist_days ?? 0}/20p ≥ 6 → co ${rules.part3_market_max_positions ?? 2} slot)</span>`
+      : `<span class="pos">An toàn (${rules.market_part3_dist_days ?? 0}/20p &lt; 6)</span>`;
+    const m9Txt = rules.macro_m9_active_today
+      ? `<span class="neg">ĐANG KÍCH HOẠT (co ${rules.macro_m9_max_positions ?? 1} slot)</span>`
+      : `<span class="pos">Bình thường</span>`;
+
     rulesEl.innerHTML = `
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA &amp; Xếp hạng (EOD)</div>
+        <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA &amp; Xếp hạng (EOD — Mô hình V3-3)</div>
         <div>
-          • Mua <strong>Phase D</strong> (hoặc Breakout sớm chớm vượt nền <strong>-1.5% → 0%</strong> kèm <strong>Vol ≥ 1.3x TB20</strong>; biên <strong>cách KC -1.5% → +6%</strong>).<br/>
-          • Tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}</strong>, luôn yêu cầu <strong>RS chịu thị trường &gt; 0</strong> và <strong>R/R ≥ ${rules.min_expected_rr ?? 1.75}x</strong>.<br/>
-          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.<br/>
-          • <strong>Tie-breaker khi dư tín hiệu:</strong> Tổng điểm → RS chịu thị trường → R/R → Pre-Breakout → Thanh khoản.
+          • <strong>Phần 1 (Nền lớn 40–120p):</strong> Chỉ mua <strong>Phase D</strong> đạt <strong>≥ ${rules.min_score_normal ?? 70} điểm</strong> (bỏ mua đuổi Phase E mở rộng), cách kháng cự <strong>-1.5% → +6%</strong> (nếu đã chớm vượt <strong>-1.5% → 0%</strong> cần <strong>KL ≥ 1.3x TB20</strong>), có <strong>SOS / LPS / Spring</strong>.<br/>
+          • <strong>Phần 2 (Tái tích lũy 12–25p / Test MA20):</strong> Chỉ mở khi <strong>VN-Index UPTREND</strong> (&gt; MA20, không FastBear, không M9, không cảnh báo phân phối P3), mua <strong>Phase D (Re-Accum)</strong> đạt <strong>≥ ${rules.part2_min_score ?? 72} điểm</strong>, nến đóng ≥ 45%, giới hạn <strong>tối đa 1.0 suất</strong>.<br/>
+          • <strong>Phần 3 (Chặn mua đỉnh) &amp; Điều kiện chung:</strong> Loại mã đang phân phối <strong>P3 Phase B/C/D/E</strong>; bắt buộc <strong>RS chịu thị trường &gt; 0</strong>, <strong>Bot-Capped R/R ≥ ${rules.min_expected_rr ?? 1.75}x</strong>, không dư trần.<br/>
+          • <strong>Thứ tự ưu tiên (Tie-breaker):</strong> Tổng điểm → RS chịu thị trường → R/R → Pre-Breakout → Thanh khoản.
         </div>
       </div>
       <div class="paper-rule-item">
         <div class="paper-rule-title" style="color:var(--rose);">2. Điều kiện Tự động BÁN (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; Cờ Pending Sell)</div>
         <div>
-          • <strong>Chốt lời 50% Target + Trailing 2 lớp:</strong> Đạt Target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>) bán <strong>${rules.partial_tp_pct ?? 50}%</strong>, dời SL về giá vốn và nới Trailing lên <strong>-${rules.trailing_drawdown_after_tp_pct ?? 6.5}%</strong>; khi mới đạt <strong>+6.5%</strong> dời SL khóa lãi <strong>+1.5%</strong> với biên Trailing <strong>-${rules.trailing_drawdown_pct ?? 6.0}%</strong>.<br/>
-          • <strong>Cắt sớm T+5 &amp; Pending Sell:</strong> Nếu sau <strong>5 phiên</strong> chưa từng xanh +1%, lỗ &gt; 3% dưới MA20 → cắt sớm; thủng SL tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong> hoặc gãy nền (&lt;48đ); kẹt sàn gắn cờ <strong>Pending Sell</strong>.<br/>
-          • <strong>Cơ cấu 10–25p &amp; Đảo hàng:</strong> Nắm ≥ <strong>10 phiên</strong> lỗ &gt; 2.5% dưới MA20 hoặc ≥ <strong>${rules.time_stop_bars ?? 25} phiên</strong> lãi &lt; +2%; <strong>Đảo hàng nâng cấp</strong> khi đầy slot mà có mã ≥ 80đ vượt trội ≥ 7đ.
+          • <strong>Chốt lời 50% Target + Trailing 2 lớp:</strong> Đạt Target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>) bán <strong>${rules.partial_tp_pct ?? 50}%</strong>, dời SL về giá vốn và Trailing <strong>-${rules.trailing_drawdown_after_tp_pct ?? 6.5}%</strong>; khi mới đạt <strong>+6.5%</strong> khóa lãi <strong>+1.5%</strong>, Trailing <strong>-${rules.trailing_drawdown_pct ?? 6.0}%</strong>.<br/>
+          • <strong>Chốt đỉnh Phân phối Phần 3 (P3 Stock Exit):</strong> Nếu đang lãi <strong>≥ +${rules.part3_exit_min_profit_pct ?? 4}%</strong> mà xuất hiện <strong>P3 Phase C/D/E (Dist)</strong> (≥ 65đ hoặc SOW/UTAD) KÈM phiên đóng cửa yếu (&lt;45% biên, giảm ≥1% hoặc thủng MA20) → chốt bảo toàn lãi.<br/>
+          • <strong>Cắt lỗ, Cắt sớm T+5 &amp; Vô hiệu hóa tách bạch P1/P2:</strong> Thủng SL tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>; sau <strong>5 phiên</strong> chưa xanh +1% &amp; lỗ &gt; 3% dưới MA20 → cắt sớm. Lệnh P1 vô hiệu hóa nếu gãy nền/&lt;48đ; lệnh <strong>Phần 2</strong> chỉ vô hiệu hóa khi thất bại/phân phối P3 hoặc thủng <strong>MA50</strong> khi đang âm. Kẹt sàn gắn cờ <strong>Pending Sell</strong>.<br/>
+          • <strong>Cơ cấu 10–25p &amp; Đảo hàng an toàn (Safe Rotation):</strong> Nắm ≥ 10p lỗ &gt; 2.5% dưới MA20 hoặc ≥ ${rules.time_stop_bars ?? 25}p lãi &lt; +2%; chỉ đảo hàng sang mã ≥ 80đ vượt ≥ 7đ khi chắc chắn đủ tiền &amp; slot khớp lệnh.
         </div>
       </div>
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro, FastBear &amp; Vĩ mô M9</div>
+        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro 3 Tầng (FastBear, Vĩ mô M9 &amp; Phân phối TT P3)</div>
         <div>
-          • <strong>UPTREND:</strong> Tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}%/slot (mã <strong>≥ 80đ</strong> nâng lên <strong>1.5 slot</strong>). <strong>SIDEWAYS:</strong> Tối đa <strong>${rules.max_positions_sideways ?? 3} slot</strong>.<br/>
-          • <strong>Công tắc FastBear (0 slot):</strong> Khi VNI DOWNTREND hoặc <strong>VNI &lt; MA20</strong> (giảm 5p &lt; -2% hoặc &lt; 35% mã trên MA20) → <strong>khóa 0 slot</strong> (ngừng mua mới, rút dần về 100% tiền mặt).<br/>
-          • <strong>Bộ lọc Vĩ mô M9 (USD/VND + DXY + Khối ngoại):</strong> Khi <strong>≥ 2/3 biến</strong> cùng xấu (USD/VND &gt; MA20 &amp; +0.3%/20p; DXY &gt; MA20 &amp; +0.3%/5p; Khối ngoại bán ròng 5p ≤ -1.500 tỷ) → siết còn <strong>tối đa ${rules.macro_m9_max_positions ?? 1} slot</strong> &amp; nâng chuẩn mua lên <strong>≥ ${(rules.min_score_normal ?? 70) + (rules.macro_m9_score_bonus ?? 4)} điểm</strong>.<br/>
-          • Mã 70–78đ hoặc đã chốt 50% Target tính <strong>0.5 slot</strong>; lô tròn 100 cp, ≤ 5% ADTV20, trừ <strong>0.15%</strong> mua &amp; <strong>0.25%</strong> bán.
+          • <strong>UPTREND / SIDEWAYS:</strong> UPTREND tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}% (mã P1 ≥ 80đ nâng <strong>1.5 suất</strong>; mã P2 tối đa <strong>1.0 suất</strong>; 70–78đ hoặc đã chốt 50% tính <strong>0.5 suất</strong>). SIDEWAYS tối đa <strong>${rules.max_positions_sideways ?? 3} slot</strong>.<br/>
+          • <strong>Công tắc FastBear (0 slot):</strong> Khi VNI DOWNTREND hoặc VNI &lt; MA20 kèm giảm 5p &lt; -2% hoặc &lt; 35% mã &gt; MA20 → <strong>khóa 0 slot</strong> (ngừng mua mới).<br/>
+          • <strong>Phân phối Thị trường P3 (Today: ${p3MktTxt}):</strong> Khi VN-Index tích lũy <strong>≥ 6 phiên phân phối/20p</strong> → co tối đa <strong>${rules.part3_market_max_positions ?? 2} slot</strong> &amp; tạm dừng mua Phần 2.<br/>
+          • <strong>Bộ lọc Vĩ mô M9 (Today: ${m9Txt}):</strong> Khi ≥ 2/3 biến (USD/VND, DXY, Khối ngoại 5p ≤ -1.500 tỷ) xấu → siết còn <strong>${rules.macro_m9_max_positions ?? 1} slot</strong> &amp; tăng chuẩn mua <strong>+${rules.macro_m9_score_bonus ?? 4}đ</strong>. Lô tròn 100 cp, ≤ 5% ADTV20, phí 0.15%/0.25%.
         </div>
       </div>
     `;

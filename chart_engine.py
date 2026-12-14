@@ -1,4 +1,4 @@
-"""Chart data and Wyckoff Phase A-E timeline/event extractor for interactive web visualization."""
+"""Chart data and Wyckoff Part 1, Part 2 (Re-Accum), & Part 3 (Dist) Phase A-E extractor for web visualization."""
 
 from __future__ import annotations
 
@@ -16,12 +16,25 @@ from scoring_engine import StockScoreResult
 
 PHASE_COLORS = {
     "Pre-Base": {"bg": "rgba(148, 163, 184, 0.06)", "border": "#64748b", "label": "Xu hướng trước nền"},
+    # Part 1 Accumulation
     "Phase A": {"bg": "rgba(244, 63, 94, 0.11)", "border": "#f43f5e", "label": "Phase A: Chặn đà giảm"},
     "Phase B": {"bg": "rgba(59, 130, 246, 0.10)", "border": "#3b82f6", "label": "Phase B: Xây nền tích lũy"},
     "Phase C": {"bg": "rgba(245, 158, 11, 0.13)", "border": "#f59e0b", "label": "Phase C: Kiểm tra cung"},
     "Phase D": {"bg": "rgba(16, 185, 129, 0.14)", "border": "#10b981", "label": "Phase D: Cầu chiếm ưu thế"},
     "Phase E": {"bg": "rgba(6, 182, 212, 0.15)", "border": "#06b6d4", "label": "Phase E: Đã thoát nền"},
     "Phase E (Failed)": {"bg": "rgba(239, 68, 68, 0.16)", "border": "#ef4444", "label": "Breakout thất bại"},
+    # Part 2 Re-accumulation (Markup)
+    "P2 Phase A": {"bg": "rgba(244, 63, 94, 0.09)", "border": "#fb7185", "label": "P2 Phase A: Chặn nhịp chỉnh"},
+    "P2 Phase B": {"bg": "rgba(59, 130, 246, 0.10)", "border": "#60a5fa", "label": "P2 Phase B: Hộp tái tích lũy"},
+    "P2 Phase C": {"bg": "rgba(245, 158, 11, 0.12)", "border": "#fbbf24", "label": "P2 Phase C: Test cung / MA20"},
+    "P2 Phase D": {"bg": "rgba(20, 184, 166, 0.16)", "border": "#14b8a6", "label": "P2 Phase D: Bật tăng tiếp diễn"},
+    "P2 Phase E": {"bg": "rgba(6, 182, 212, 0.14)", "border": "#22d3ee", "label": "P2 Phase E: Thoát hộp tái tích lũy"},
+    # Part 3 Distribution (Top)
+    "P3 Phase A": {"bg": "rgba(251, 146, 60, 0.10)", "border": "#fb923c", "label": "P3 Phase A: Buying Climax (BC)"},
+    "P3 Phase B": {"bg": "rgba(249, 115, 22, 0.12)", "border": "#f97316", "label": "P3 Phase B: Churning vùng đỉnh"},
+    "P3 Phase C": {"bg": "rgba(239, 68, 68, 0.14)", "border": "#f87171", "label": "P3 Phase C: Bẫy UTAD"},
+    "P3 Phase D": {"bg": "rgba(220, 38, 38, 0.17)", "border": "#ef4444", "label": "P3 Phase D: SOW / LPSY xả mạnh"},
+    "P3 Phase E": {"bg": "rgba(190, 18, 60, 0.20)", "border": "#e11d48", "label": "P3 Phase E: Phân phối xong (Markdown)"},
 }
 
 
@@ -29,6 +42,24 @@ def _find_date_idx(feat: StockFeatureSeries, date_str: str) -> Optional[int]:
     if not date_str:
         return None
     return feat.date_to_idx.get(date_str)
+
+
+def _add_segment(segs: List[Dict[str, Any]], feat: StockFeatureSeries, key: str, s_i: int, e_i: int) -> None:
+    if e_i < s_i or s_i < 0 or e_i >= len(feat.dates):
+        return
+    if segs:
+        prev_end = _find_date_idx(feat, segs[-1]["endDate"])
+        if prev_end is not None and s_i <= prev_end:
+            s_i = prev_end + 1
+    if e_i < s_i:
+        return
+    segs.append({
+        "phase": key,
+        "title": PHASE_COLORS[key]["label"],
+        "startDate": str(feat.dates[s_i]),
+        "endDate": str(feat.dates[e_i]),
+        **PHASE_COLORS[key],
+    })
 
 
 def build_wyckoff_chart_payload(
@@ -42,10 +73,18 @@ def build_wyckoff_chart_payload(
     idx: int,
     lookback_bars: int = 260,
 ) -> Dict[str, Any]:
-    """Build OHLCV, MA, RS, flows, phase segments, and Wyckoff event markers for frontend charting."""
+    """Build OHLCV, MA, RS, flows, phase segments (Part 1/2/3), and Wyckoff event markers for charting."""
+    reaccum = getattr(wyckoff, "reaccum", None)
+    part3 = getattr(wyckoff, "part3_dist", None)
+    is_p2_active = bool(wyckoff.current_phase.endswith("(Re-Accum)") and reaccum is not None and reaccum.found)
+    is_p3_active = bool(wyckoff.current_phase.endswith("(Dist)") and part3 is not None and part3.dist_phase != "NONE")
+    part_mode = "PART3" if is_p3_active else ("PART2" if is_p2_active else "PART1")
+
     start_view = max(0, idx - lookback_bars + 1)
-    if base.found:
+    if base.found and not is_p2_active:
         start_view = min(start_view, max(0, base.start_idx - 45))
+    elif is_p2_active and reaccum is not None:
+        start_view = min(start_view, max(0, reaccum.start_idx - 45))
 
     candles: List[Dict[str, Any]] = []
     volumes: List[Dict[str, Any]] = []
@@ -100,26 +139,112 @@ def build_wyckoff_chart_payload(
             "color": "rgba(6, 182, 212, 0.75)" if net_bn >= 0 else "rgba(249, 115, 22, 0.75)",
         })
 
-    # Reconstruct exact bar-level Wyckoff Event Markers & Chronological Phase Segments
-    markers: List[Dict[str, Any]] = []
+    markers_by_time: Dict[str, Dict[str, Any]] = {}
     phase_segments: List[Dict[str, Any]] = []
 
-    if base.found:
-        b_start = max(start_view, base.start_idx)
-        if b_start > start_view:
-            phase_segments.append({
-                "phase": "Pre-Base",
-                "title": "Bối cảnh trước nền",
-                "startDate": str(feat.dates[start_view]),
-                "endDate": str(feat.dates[b_start - 1]),
-                **PHASE_COLORS["Pre-Base"],
+    def _put_marker(m: Dict[str, Any]) -> None:
+        markers_by_time[m["time"]] = m
+
+    # Build Phase Segments & Event Markers according to active Wyckoff mode (Part 1 / Part 2 / Part 3)
+    if part_mode == "PART3":
+        assert part3 is not None
+        p3_start = max(start_view, idx - 32)
+        if p3_start > start_view:
+            _add_segment(phase_segments, feat, "Pre-Base", start_view, p3_start - 1)
+
+        p3_ph = part3.dist_phase
+        if p3_ph == "Phase A (Dist)":
+            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, idx)
+        elif p3_ph == "Phase B (Dist)":
+            b_cut = max(p3_start + 3, idx - 12)
+            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, idx)
+        elif p3_ph == "Phase C (Dist)":
+            b_cut = max(p3_start + 3, idx - 16)
+            c_cut = max(b_cut + 2, idx - 5)
+            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, c_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase C", c_cut, idx)
+        elif p3_ph == "Phase D (Dist)":
+            b_cut = max(p3_start + 3, idx - 18)
+            c_cut = max(b_cut + 2, idx - 9)
+            d_cut = max(c_cut + 2, idx - 4)
+            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, c_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase C", c_cut, d_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase D", d_cut, idx)
+        else:  # Phase E (Dist)
+            b_cut = max(p3_start + 2, idx - 20)
+            c_cut = max(b_cut + 2, idx - 12)
+            d_cut = max(c_cut + 2, idx - 6)
+            e_cut = max(d_cut + 1, idx - 2)
+            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, c_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase C", c_cut, d_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase D", d_cut, e_cut - 1)
+            _add_segment(phase_segments, feat, "P3 Phase E", e_cut, idx)
+
+    elif part_mode == "PART2":
+        assert reaccum is not None
+        p2_start = max(start_view, reaccum.start_idx)
+        if p2_start > start_view:
+            _add_segment(phase_segments, feat, "Pre-Base", start_view, p2_start - 1)
+        p2_ph = wyckoff.current_phase
+        span = max(2, idx - p2_start + 1)
+        if p2_ph == "Phase A (Re-Accum)":
+            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, idx)
+        elif p2_ph == "Phase B (Re-Accum)":
+            b_cut = min(idx, p2_start + max(3, span // 4))
+            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, idx)
+        elif p2_ph == "Phase C (Re-Accum)":
+            b_cut = min(idx - 2, p2_start + max(2, span // 4))
+            c_cut = max(b_cut + 1, idx - 3)
+            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, c_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase C", c_cut, idx)
+        elif p2_ph == "Phase D (Re-Accum)":
+            b_cut = min(idx - 3, p2_start + max(2, span // 4))
+            c_cut = min(idx - 1, max(b_cut + 1, idx - 4))
+            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, c_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase C", c_cut, idx - 1)
+            _add_segment(phase_segments, feat, "P2 Phase D", idx, idx)
+        else:  # Phase E (Re-Accum)
+            b_cut = min(idx - 4, p2_start + max(2, span // 5))
+            c_cut = min(idx - 2, max(b_cut + 1, idx - 5))
+            d_cut = max(c_cut + 1, idx - 2)
+            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, c_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase C", c_cut, d_cut - 1)
+            _add_segment(phase_segments, feat, "P2 Phase D", d_cut, idx - 1)
+            _add_segment(phase_segments, feat, "P2 Phase E", idx, idx)
+
+        low_rel = int(np.argmin(feat.low[max(p2_start, idx - 6) : idx + 1]))
+        low_i = max(p2_start, idx - 6) + low_rel
+        _put_marker({
+            "time": str(feat.dates[low_i]),
+            "position": "belowBar",
+            "color": "#fbbf24",
+            "shape": "arrowUp",
+            "text": "P2 TEST" if reaccum.pattern_type == "MA20_PULLBACK" else "P2 SPRING",
+            "price": round(float(feat.low[low_i]), 2),
+        })
+        if p2_ph in ("Phase D (Re-Accum)", "Phase E (Re-Accum)"):
+            _put_marker({
+                "time": str(feat.dates[idx]),
+                "position": "aboveBar",
+                "color": "#14b8a6" if p2_ph == "Phase D (Re-Accum)" else "#22d3ee",
+                "shape": "arrowUp",
+                "text": "P2 DEMAND" if p2_ph == "Phase D (Re-Accum)" else reaccum.reaccum_substatus.replace("E_REACCUM_", "P2 "),
+                "price": round(float(feat.high[idx]), 2),
             })
 
-        # Locate SC/PS, AR, ST inside early part of base
+    elif base.found:
+        b_start = max(start_view, base.start_idx)
         search_a_start = max(start_view, b_start - 10)
         search_a_end = min(idx + 1, b_start + max(18, int(base.window_size * 0.42)))
         l_sl = feat.low[search_a_start:search_a_end]
-        h_sl = feat.high[search_a_start:search_a_end]
         vr_sl = feat.vol_ratio20[search_a_start:search_a_end]
         cp_sl = feat.close_pos[search_a_start:search_a_end]
 
@@ -132,23 +257,21 @@ def build_wyckoff_chart_payload(
                     best_sc = sc_score
                     sc_rel = j
         sc_idx = search_a_start + sc_rel
-        sc_label = "SC" if wyckoff.phase_a.has_ps_or_sc else "PS/Low"
-        markers.append({
+        _put_marker({
             "time": str(feat.dates[sc_idx]),
             "position": "belowBar",
             "color": "#f43f5e",
             "shape": "arrowUp",
-            "text": sc_label,
+            "text": "SC" if wyckoff.phase_a.has_ps_or_sc else "PS/Low",
             "price": round(float(feat.low[sc_idx]), 2),
         })
 
-        # AR peak after SC
         ar_search_end = min(search_a_end, sc_idx + 16)
         ar_idx = sc_idx + 1 if sc_idx + 1 < ar_search_end else sc_idx
         if ar_search_end > sc_idx + 1:
             ar_idx = sc_idx + int(np.argmax(feat.high[sc_idx:ar_search_end]))
         if wyckoff.phase_a.has_ar and ar_idx > sc_idx:
-            markers.append({
+            _put_marker({
                 "time": str(feat.dates[ar_idx]),
                 "position": "aboveBar",
                 "color": "#fb7185",
@@ -157,7 +280,6 @@ def build_wyckoff_chart_payload(
                 "price": round(float(feat.high[ar_idx]), 2),
             })
 
-        # ST retest
         st_idx: Optional[int] = None
         if wyckoff.phase_a.has_st:
             for j in range(ar_idx + 2, search_a_end):
@@ -165,7 +287,7 @@ def build_wyckoff_chart_payload(
                     st_idx = j
                     break
         if st_idx is not None:
-            markers.append({
+            _put_marker({
                 "time": str(feat.dates[st_idx]),
                 "position": "belowBar",
                 "color": "#f43f5e",
@@ -174,17 +296,15 @@ def build_wyckoff_chart_payload(
                 "price": round(float(feat.low[st_idx]), 2),
             })
 
-        # Phase A end boundary
         pa_end = max(b_start + 5, st_idx if st_idx is not None else max(ar_idx, b_start + min(15, base.window_size // 4)))
         pa_end = min(pa_end, b_start + int(base.window_size * 0.40), idx)
 
-        # Locate Spring, SOS, BO indices
         spr_idx = _find_date_idx(feat, wyckoff.phase_c.spring_date) if wyckoff.phase_c.spring_detected else None
         sos_idx = _find_date_idx(feat, wyckoff.phase_d.sos_date) if wyckoff.phase_d.sos_detected else None
         bo_idx = _find_date_idx(feat, wyckoff.phase_e.breakout_date) if wyckoff.phase_e.status != "NONE" else None
 
         if spr_idx is not None and spr_idx >= start_view:
-            markers.append({
+            _put_marker({
                 "time": str(feat.dates[spr_idx]),
                 "position": "belowBar",
                 "color": "#f59e0b",
@@ -192,9 +312,8 @@ def build_wyckoff_chart_payload(
                 "text": "SPRING",
                 "price": round(float(feat.low[spr_idx]), 2),
             })
-
         if sos_idx is not None and sos_idx >= start_view:
-            markers.append({
+            _put_marker({
                 "time": str(feat.dates[sos_idx]),
                 "position": "aboveBar",
                 "color": "#10b981",
@@ -202,13 +321,11 @@ def build_wyckoff_chart_payload(
                 "text": "SOS",
                 "price": round(float(feat.high[sos_idx]), 2),
             })
-
-        # LPS marker: min low after SOS or last 10 bars
         if wyckoff.phase_d.lps_detected:
             lps_search_start = (sos_idx + 1) if (sos_idx is not None and sos_idx + 1 < idx) else max(b_start, idx - 10)
             lps_rel = int(np.argmin(feat.low[lps_search_start : idx + 1]))
             lps_idx = lps_search_start + lps_rel
-            markers.append({
+            _put_marker({
                 "time": str(feat.dates[lps_idx]),
                 "position": "belowBar",
                 "color": "#34d399",
@@ -216,10 +333,9 @@ def build_wyckoff_chart_payload(
                 "text": "LPS",
                 "price": round(float(feat.low[lps_idx]), 2),
             })
-
         if bo_idx is not None and bo_idx >= start_view:
             is_fail = wyckoff.phase_e.status == "E_FAILED_BREAKOUT"
-            markers.append({
+            _put_marker({
                 "time": str(feat.dates[bo_idx]),
                 "position": "aboveBar",
                 "color": "#ef4444" if is_fail else "#06b6d4",
@@ -228,23 +344,16 @@ def build_wyckoff_chart_payload(
                 "price": round(float(feat.high[bo_idx]), 2),
             })
 
-        # Deduplicate/sort markers chronologically (Lightweight Charts requires ascending time!)
-        markers.sort(key=lambda m: m["time"])
-
-        # Construct non-overlapping Phase A -> B -> C -> D -> E timeline segments
         phase_a_start = max(start_view, min(b_start, sc_idx))
-        # Clamp phase_a_start after Pre-Base if adjusted
-        if phase_segments and phase_a_start <= start_view:
-            phase_segments.clear()
+        if phase_a_start > start_view:
+            _add_segment(phase_segments, feat, "Pre-Base", start_view, phase_a_start - 1)
 
-        # Determine Phase C, D, E start boundaries cleanly
         has_e = wyckoff.phase_e.status in ("E_EARLY_BREAKOUT", "E_CONFIRMED_EXTENDED", "E_FAILED_BREAKOUT") and bo_idx is not None
         has_d = wyckoff.current_phase in ("Phase D", "Phase C->D", "Phase E", "Phase E (Failed)")
         has_c = wyckoff.phase_c.has_evidence or has_d or wyckoff.current_phase == "Phase C"
 
         e_start = max(pa_end + 3, bo_idx) if has_e and bo_idx is not None else None
         d_end = (e_start - 1) if e_start is not None else idx
-
         if has_d:
             d_anchor = sos_idx if (sos_idx is not None and sos_idx > pa_end + 3) else max(pa_end + 4, d_end - max(10, base.window_size // 5))
             d_start = min(d_end, max(pa_end + 3, d_anchor))
@@ -268,53 +377,176 @@ def build_wyckoff_chart_payload(
             pa_end = min(pa_end, idx)
             b_start_seg = None
 
-        # Fix Pre-Base end if phase_a_start moved left
-        if phase_segments and phase_a_start > start_view:
-            phase_segments[0]["endDate"] = str(feat.dates[phase_a_start - 1])
-
-        phase_segments.append({
-            "phase": "Phase A",
-            "title": PHASE_COLORS["Phase A"]["label"],
-            "startDate": str(feat.dates[phase_a_start]),
-            "endDate": str(feat.dates[pa_end]),
-            **PHASE_COLORS["Phase A"],
-        })
-        if b_start_seg is not None and b_end >= b_start_seg:
-            phase_segments.append({
-                "phase": "Phase B",
-                "title": PHASE_COLORS["Phase B"]["label"],
-                "startDate": str(feat.dates[b_start_seg]),
-                "endDate": str(feat.dates[b_end]),
-                **PHASE_COLORS["Phase B"],
-            })
-        if c_start is not None and c_end >= c_start:
-            phase_segments.append({
-                "phase": "Phase C",
-                "title": PHASE_COLORS["Phase C"]["label"],
-                "startDate": str(feat.dates[c_start]),
-                "endDate": str(feat.dates[c_end]),
-                **PHASE_COLORS["Phase C"],
-            })
-        if d_start is not None and d_end >= d_start:
-            phase_segments.append({
-                "phase": "Phase D",
-                "title": PHASE_COLORS["Phase D"]["label"],
-                "startDate": str(feat.dates[d_start]),
-                "endDate": str(feat.dates[d_end]),
-                **PHASE_COLORS["Phase D"],
-            })
+        _add_segment(phase_segments, feat, "Phase A", phase_a_start, pa_end)
+        if b_start_seg is not None:
+            _add_segment(phase_segments, feat, "Phase B", b_start_seg, b_end)
+        if c_start is not None:
+            _add_segment(phase_segments, feat, "Phase C", c_start, c_end)
+        if d_start is not None:
+            _add_segment(phase_segments, feat, "Phase D", d_start, d_end)
         if e_start is not None and idx >= e_start:
             p_key = "Phase E (Failed)" if wyckoff.phase_e.status == "E_FAILED_BREAKOUT" else "Phase E"
-            phase_segments.append({
-                "phase": p_key,
-                "title": PHASE_COLORS[p_key]["label"],
-                "startDate": str(feat.dates[e_start]),
-                "endDate": str(feat.dates[idx]),
-                **PHASE_COLORS[p_key],
+            _add_segment(phase_segments, feat, p_key, e_start, idx)
+
+    # Always inject Part 3 Distribution event markers when active (BC / UTAD / SOW / LPSY)
+    if part3 is not None and part3.dist_phase != "NONE":
+        if part3.buying_climax and idx >= 10:
+            vr_bc = feat.vol_ratio20[idx - 9 : idx + 1]
+            bc_i = (idx - 9) + int(np.argmax(vr_bc))
+            if bc_i >= start_view:
+                _put_marker({
+                    "time": str(feat.dates[bc_i]),
+                    "position": "aboveBar",
+                    "color": "#fb923c",
+                    "shape": "arrowDown",
+                    "text": "BC",
+                    "price": round(float(feat.high[bc_i]), 2),
+                })
+        if part3.utad_detected and idx >= 25:
+            for k in range(max(start_view, idx - 7), idx + 1):
+                h25 = feat.high[k - 25 : k]
+                if len(h25) and feat.high[k] >= float(np.max(h25)) * 1.01 and feat.close[k] < float(np.max(h25)) * 0.996:
+                    _put_marker({
+                        "time": str(feat.dates[k]),
+                        "position": "aboveBar",
+                        "color": "#ef4444",
+                        "shape": "arrowDown",
+                        "text": "UTAD",
+                        "price": round(float(feat.high[k]), 2),
+                    })
+                    break
+        if part3.sow_detected:
+            s_lo = max(start_view, idx - 14)
+            s_rel = int(np.argmin(feat.ret[s_lo : idx + 1]))
+            sow_i = s_lo + s_rel
+            _put_marker({
+                "time": str(feat.dates[sow_i]),
+                "position": "aboveBar",
+                "color": "#e11d48",
+                "shape": "arrowDown",
+                "text": "SOW",
+                "price": round(float(feat.high[sow_i]), 2),
+            })
+        if part3.lpsy_detected:
+            _put_marker({
+                "time": str(feat.dates[idx]),
+                "position": "aboveBar",
+                "color": "#f43f5e",
+                "shape": "arrowDown",
+                "text": "LPSY",
+                "price": round(float(feat.high[idx]), 2),
             })
 
-    # Structured Phase Evidence Breakdown for UI cards
+    if not phase_segments:
+        _add_segment(phase_segments, feat, "Pre-Base", start_view, idx)
+
+    markers = sorted(markers_by_time.values(), key=lambda m: m["time"])
+
+    # Build Part 2 & Part 3 structured evidence checklists alongside Part 1
+    p2_cards = None
+    if reaccum is not None and reaccum.found:
+        p2_ph = reaccum.reaccum_phase
+        p2_cards = {
+            "phase_a": {
+                "title": "P2 Phase A — Chặn nhịp chỉnh",
+                "match": "Phase A (Re-Accum)",
+                "confirmed": p2_ph in ("Phase A (Re-Accum)", "Phase B (Re-Accum)", "Phase C (Re-Accum)", "Phase D (Re-Accum)", "Phase E (Re-Accum)"),
+                "items": [
+                    {"label": "Xu hướng tăng Stage 2", "ok": reaccum.trend_strength_score >= 4.0, "detail": f"Sức mạnh trend {reaccum.trend_strength_score:.1f}/10"},
+                    {"label": "Chặn đà chỉnh trên MA50", "ok": True, "detail": f"Khung nền từ {feat.dates[reaccum.start_idx]}"},
+                ],
+            },
+            "phase_b": {
+                "title": "P2 Phase B — Xây hộp ngắn",
+                "match": "Phase B (Re-Accum)",
+                "confirmed": p2_ph in ("Phase B (Re-Accum)", "Phase C (Re-Accum)", "Phase D (Re-Accum)", "Phase E (Re-Accum)") and reaccum.window_size >= 12,
+                "items": [
+                    {"label": "Thời gian & biên độ hộp", "ok": reaccum.window_size >= 12 and reaccum.width_pct <= 18.0, "detail": f"{reaccum.window_size}p (rộng {reaccum.width_pct:.1f}%)"},
+                    {"label": "Biến động co hẹp", "ok": reaccum.contraction_ratio <= 1.05, "detail": f"Co hẹp {reaccum.contraction_ratio:.2f}x"},
+                ],
+            },
+            "phase_c": {
+                "title": "P2 Phase C — Test cung / MA20",
+                "match": "Phase C (Re-Accum)",
+                "confirmed": reaccum.spring_or_dryup_ok,
+                "items": [
+                    {"label": "Cạn cung nhịp chỉnh", "ok": reaccum.pullback_dn_vol_ratio <= 0.92, "detail": f"KL phiên giảm {reaccum.pullback_dn_vol_ratio:.2f}x TB20"},
+                    {"label": "Kiểm tra hỗ trợ / MA20", "ok": reaccum.spring_or_dryup_ok, "detail": f"Mẫu hình {reaccum.pattern_type} ({reaccum.support_level:.2f})"},
+                ],
+            },
+            "phase_d": {
+                "title": "P2 Phase D — Cầu kích hoạt",
+                "match": "Phase D (Re-Accum)",
+                "confirmed": reaccum.demand_trigger_ok,
+                "items": [
+                    {"label": "Nến cầu chủ động bật tăng", "ok": reaccum.demand_trigger_ok, "detail": f"KL phiên bật {reaccum.reclaim_vol_ratio:.2f}x TB20"},
+                    {"label": "Cách đỉnh tái tích lũy", "ok": -1.5 <= reaccum.dist_to_resistance_pct <= 6.5, "detail": f"{reaccum.dist_to_resistance_pct:+.2f}% quanh {reaccum.resistance_level:.2f}"},
+                ],
+            },
+            "phase_e": {
+                "status": reaccum.reaccum_substatus if p2_ph == "Phase E (Re-Accum)" else "NONE",
+                "breakout_date": score.date if p2_ph == "Phase E (Re-Accum)" else "",
+                "breakout_vol_ratio": reaccum.reclaim_vol_ratio,
+                "dist_above_resistance_pct": round(-reaccum.dist_to_resistance_pct, 2),
+            },
+        }
+
+    p3_cards = None
+    if part3 is not None:
+        p3_ph = part3.dist_phase
+        p3_cards = {
+            "dist_phase": p3_ph,
+            "dist_score": part3.dist_score,
+            "has_distribution": part3.has_distribution,
+            "ar_support": part3.ar_support,
+            "bc_resistance": part3.bc_resistance,
+            "phase_a": {
+                "title": "P3 Phase A — Buying Climax",
+                "match": "Phase A (Dist)",
+                "confirmed": part3.buying_climax or p3_ph != "NONE",
+                "items": [
+                    {"label": "Buying Climax (BC) vùng nóng", "ok": part3.buying_climax, "detail": f"Kháng cự đỉnh {part3.bc_resistance:.2f}" if part3.bc_resistance else "Chưa tạo climax"},
+                    {"label": "Ngưỡng hỗ trợ AR ban đầu", "ok": part3.ar_support > 0, "detail": f"{part3.ar_support:.2f}" if part3.ar_support else "--"},
+                ],
+            },
+            "phase_b": {
+                "title": "P3 Phase B — Churning / Xả râu",
+                "match": "Phase B (Dist)",
+                "confirmed": part3.churning_detected or part3.vol_inversion or p3_ph in ("Phase B (Dist)", "Phase C (Dist)", "Phase D (Dist)", "Phase E (Dist)"),
+                "items": [
+                    {"label": "Churning giá chững KL cao", "ok": part3.churning_detected, "detail": "KL trung bình 10p >= 1.35x nhưng giá không tiến"},
+                    {"label": "Nghịch đảo KL bán > KL mua", "ok": part3.vol_inversion, "detail": "Cung chiếm ưu thế ở nửa trên"},
+                ],
+            },
+            "phase_c": {
+                "title": "P3 Phase C — Bẫy đỉnh UTAD",
+                "match": "Phase C (Dist)",
+                "confirmed": part3.utad_detected,
+                "items": [
+                    {"label": "UTAD vượt đỉnh giả tụt ngược", "ok": part3.utad_detected, "detail": "Đẩy vượt đỉnh >=5p tuổi rồi đóng cửa thấp <0.42"},
+                    {"label": "Điểm rủi ro phân phối P3", "ok": part3.dist_score >= 55.0, "detail": f"{part3.dist_score:.1f}/100"},
+                ],
+            },
+            "phase_d": {
+                "title": "P3 Phase D — SOW / LPSY xả mạnh",
+                "match": "Phase D (Dist)",
+                "confirmed": part3.sow_detected or part3.lpsy_detected,
+                "items": [
+                    {"label": "Sign of Weakness (SOW)", "ok": part3.sow_detected, "detail": "Phiên giảm sâu kèm khối lượng xả lớn"},
+                    {"label": "Last Point of Supply (LPSY)", "ok": part3.lpsy_detected, "detail": "Hồi yếu dưới MA20 & đỉnh hộp"},
+                ],
+            },
+            "phase_e": {
+                "status": "E_MARKDOWN" if p3_ph == "Phase E (Dist)" else "NONE",
+                "dist_score": part3.dist_score,
+                "broken_support": part3.broken_support_detected,
+                "ar_support": part3.ar_support,
+            },
+        }
+
+    # Part 1 structured checklist
     phase_details = {
+        "part_mode": part_mode,
         "phase_a": {
             "confirmed": wyckoff.phase_a.has_evidence,
             "confidence": wyckoff.phase_a.confidence,
@@ -361,20 +593,72 @@ def build_wyckoff_chart_payload(
             "breakout_vol_ratio": round(wyckoff.phase_e.breakout_vol_ratio, 2),
             "dist_above_resistance_pct": round(wyckoff.phase_e.dist_above_resistance_pct, 2),
         },
+        "part2": p2_cards,
+        "part3": p3_cards,
     }
 
-    # Scenarios matching the report
     ma20_val = round(float(feat.ma20[idx]), 2) if not np.isnan(feat.ma20[idx]) else score.close
     ma50_val = round(float(feat.ma50[idx]), 2) if not np.isnan(feat.ma50[idx]) else score.close
     ma200_val = round(float(feat.ma200[idx]), 2) if not np.isnan(feat.ma200[idx]) else None
     rsi_val = round(float(feat.rsi14[idx]), 1)
     atr_val = round(float(feat.atr14[idx]), 2) if not np.isnan(feat.atr14[idx]) else 0.0
 
-    scenarios = {
-        "bull": f"Đóng cửa vượt dứt khoát {base.resistance_level*1.015:.2f} (close_pos >= 0.65) với KL >= 1.4x TB20 ({risk.avg_vol20*1.4:,.0f} cp), hướng về vùng mục tiêu {risk.target_low:.2f} – {risk.target_high:.2f} (R/R {risk.expected_rr:.2f}x).",
-        "neutral": f"Đi ngang biên hẹp dưới kháng cự {base.resistance_level:.2f} hoặc kiểm tra lại hỗ trợ gần / MA20 ({ma20_val:.2f}) với KL thấp < 0.8x TB20, giữ vững đáy sau cao hơn.",
-        "bear": f"Bị bán ngược khối lượng lớn tại kháng cự hoặc suy yếu theo VN-Index ({market_ctx.vnindex_regime}) khiến giá đóng cửa thủng ngưỡng vô hiệu hóa {risk.invalidation_price:.2f} (dừng lỗ tham khảo {risk.stop_loss_low:.2f} – {risk.stop_loss_high:.2f}).",
-    }
+    # Structural levels (supports Part 1, Part 2 Re-Accum, and Part 3 Distribution envelopes)
+    if is_p2_active and reaccum is not None:
+        lv_found = True
+        lv_window = reaccum.window_size
+        lv_start = str(feat.dates[reaccum.start_idx])
+        lv_end = str(feat.dates[idx])
+        lv_width = round(reaccum.width_pct, 2)
+        lv_sup = round(reaccum.support_level, 2)
+        lv_res = round(reaccum.resistance_level, 2)
+        lv_sup_lo, lv_sup_hi = round(lv_sup * 0.99, 2), round(lv_sup * 1.01, 2)
+        lv_res_lo, lv_res_hi = round(lv_res * 0.99, 2), round(lv_res * 1.01, 2)
+        lv_pos_pct = round(((score.close - lv_sup) / max(lv_res - lv_sup, 0.01)) * 100.0, 1)
+        lv_contain = 85.0
+    elif is_p3_active and part3 is not None and not base.found:
+        lv_found = True
+        lv_window = 20
+        lv_start = str(feat.dates[max(0, idx - 19)])
+        lv_end = str(feat.dates[idx])
+        lv_sup = round(part3.ar_support, 2)
+        lv_res = round(part3.bc_resistance, 2)
+        lv_width = round((lv_res - lv_sup) / max(lv_sup, 0.01) * 100.0, 2)
+        lv_sup_lo, lv_sup_hi = round(lv_sup * 0.99, 2), round(lv_sup * 1.01, 2)
+        lv_res_lo, lv_res_hi = round(lv_res * 0.99, 2), round(lv_res * 1.01, 2)
+        lv_pos_pct = round(((score.close - lv_sup) / max(lv_res - lv_sup, 0.01)) * 100.0, 1)
+        lv_contain = 75.0
+    else:
+        lv_found = base.found
+        lv_window = base.window_size
+        lv_start = base.start_date
+        lv_end = base.end_date
+        lv_width = round(base.base_width_pct, 2)
+        lv_sup = round(base.support_level, 2)
+        lv_res = round(base.resistance_level, 2)
+        lv_sup_lo, lv_sup_hi = round(base.support_zone_low, 2), round(base.support_zone_high, 2)
+        lv_res_lo, lv_res_hi = round(base.resistance_zone_low, 2), round(base.resistance_zone_high, 2)
+        lv_pos_pct = round(base.base_position * 100.0, 1)
+        lv_contain = round(base.containment_ratio * 100.0, 1)
+
+    if part_mode == "PART3" and part3 is not None:
+        scenarios = {
+            "bull": f"Phủ nhận phân phối nếu cầu hấp thụ mạnh và đóng cửa vượt dứt khoát đỉnh {lv_res:.2f} với KL >= 1.5x TB20 ({risk.avg_vol20*1.5:,.0f} cp) mà không bị bán ngược.",
+            "neutral": f"Tiếp tục dao động phân phối giữa vùng hỗ trợ AR {lv_sup:.2f} và kháng cự đỉnh {lv_res:.2f}; cảnh giác với các nhịp kéo hồi khối lượng thấp (LPSY).",
+            "bear": f"Xác nhận bước vào pha giảm (Markdown) nếu giá đóng cửa thủng hỗ trợ AR {lv_sup:.2f} hoặc MA50 ({ma50_val:.2f}) kèm KL bán tăng vọt — ưu tiên bảo vệ lợi nhuận / đứng ngoài.",
+        }
+    elif part_mode == "PART2" and reaccum is not None:
+        scenarios = {
+            "bull": f"Đóng cửa vượt dứt khoát kháng cự hộp tái tích lũy {lv_res*1.015:.2f} với KL >= 1.25x TB20 ({risk.avg_vol20*1.25:,.0f} cp), hướng đến mục tiêu {risk.target_low:.2f} – {risk.target_high:.2f} (R/R {risk.expected_rr:.2f}x).",
+            "neutral": f"Tiếp tục siết biên quanh MA20 ({ma20_val:.2f}) hoặc hỗ trợ ngắn {lv_sup:.2f} với khối lượng cạn dần (< 0.85x TB20) trước khi kích hoạt sang P2 Phase D.",
+            "bear": f"Gãy xuống dưới vùng vô hiệu hóa {risk.invalidation_price:.2f} / thủng MA50 ({ma50_val:.2f}) với áp lực bán mạnh — vô hiệu hóa kịch bản tiếp diễn xu hướng tăng.",
+        }
+    else:
+        scenarios = {
+            "bull": f"Đóng cửa vượt dứt khoát {base.resistance_level*1.015:.2f} (close_pos >= 0.65) với KL >= 1.4x TB20 ({risk.avg_vol20*1.4:,.0f} cp), hướng về vùng mục tiêu {risk.target_low:.2f} – {risk.target_high:.2f} (R/R {risk.expected_rr:.2f}x).",
+            "neutral": f"Đi ngang biên hẹp dưới kháng cự {base.resistance_level:.2f} hoặc kiểm tra lại hỗ trợ gần / MA20 ({ma20_val:.2f}) với KL thấp < 0.8x TB20, giữ vững đáy sau cao hơn.",
+            "bear": f"Bị bán ngược khối lượng lớn tại kháng cự hoặc suy yếu theo VN-Index ({market_ctx.vnindex_regime}) khiến giá đóng cửa thủng ngưỡng vô hiệu hóa {risk.invalidation_price:.2f} (dừng lỗ tham khảo {risk.stop_loss_low:.2f} – {risk.stop_loss_high:.2f}).",
+        }
 
     return {
         "code": score.code,
@@ -418,6 +702,7 @@ def build_wyckoff_chart_payload(
             "distribution_risk": risk.distribution_risk_score,
         },
         "wyckoff": {
+            "part_mode": part_mode,
             "current_phase": wyckoff.current_phase,
             "stage_label": wyckoff.stage_label,
             "phase_confidence": wyckoff.phase_confidence,
@@ -425,21 +710,23 @@ def build_wyckoff_chart_payload(
             "action_bucket": score.action_bucket,
             "highlights": wyckoff.highlights,
             "missing_confirmations": wyckoff.missing_confirmations,
+            "part2_phase": reaccum.reaccum_phase if (reaccum is not None and reaccum.found) else "NONE",
+            "part3_phase": part3.dist_phase if part3 is not None else "NONE",
         },
         "levels": {
-            "base_found": base.found,
-            "base_window": base.window_size,
-            "base_start_date": base.start_date,
-            "base_end_date": base.end_date,
-            "base_width_pct": round(base.base_width_pct, 2),
-            "base_position_pct": round(base.base_position * 100.0, 1),
-            "containment_pct": round(base.containment_ratio * 100.0, 1),
-            "support": round(base.support_level, 2),
-            "support_low": round(base.support_zone_low, 2),
-            "support_high": round(base.support_zone_high, 2),
-            "resistance": round(base.resistance_level, 2),
-            "resistance_low": round(base.resistance_zone_low, 2),
-            "resistance_high": round(base.resistance_zone_high, 2),
+            "base_found": lv_found,
+            "base_window": lv_window,
+            "base_start_date": lv_start,
+            "base_end_date": lv_end,
+            "base_width_pct": lv_width,
+            "base_position_pct": lv_pos_pct,
+            "containment_pct": lv_contain,
+            "support": lv_sup,
+            "support_low": lv_sup_lo,
+            "support_high": lv_sup_hi,
+            "resistance": lv_res,
+            "resistance_low": lv_res_lo,
+            "resistance_high": lv_res_hi,
             "dist_to_resistance_pct": score.proximity_to_resistance_pct,
             "trigger_low": risk.breakout_trigger_low,
             "trigger_high": risk.breakout_trigger_high,

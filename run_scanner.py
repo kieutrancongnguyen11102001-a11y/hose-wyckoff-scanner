@@ -16,7 +16,7 @@ from data_cleaning import clean_market_data
 from data_provider import HOSEDataProvider
 from indicator_engine import build_feature_universe, compute_market_context
 from macro_provider import build_macro_m9_map
-from phase_classifier import LABEL_E, LABEL_F, classify_wyckoff_phase
+from phase_classifier import LABEL_F, classify_wyckoff_phase, is_bearish_invalid_wyckoff
 from report_generator import (
     CandidateRecord,
     generate_markdown_report,
@@ -60,12 +60,14 @@ def run_pipeline(
         score = score_stock_candidate(feat, meta, base, wy, risk, market_ctx, idx, config)
         all_records.append(CandidateRecord(feat, meta, base, wy, risk, score, idx))
 
-    # Filter and rank TOP 15 late-base candidates without forcing weak picks
+    # Filter and rank TOP 15 late-base (Part 1 Phase C/D) & Re-Accumulation (Part 2 Phase D) candidates
     qualifying = [
         rec
         for rec in all_records
         if not rec.risk.disqualified
-        and rec.wyckoff.stage_label not in (LABEL_E, LABEL_F)
+        and not is_bearish_invalid_wyckoff(rec.wyckoff)
+        and rec.wyckoff.stage_label != LABEL_F
+        and rec.wyckoff.current_phase != "Phase E (Re-Accum)"
         and rec.score.score_total >= config.min_qualifying_score
         and rec.wyckoff.phase_e.status != "E_CONFIRMED_EXTENDED"
         and rec.score.proximity_to_resistance_pct >= -4.5

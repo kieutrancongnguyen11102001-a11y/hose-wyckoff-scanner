@@ -26,6 +26,7 @@
         <div class="metric-pill"><span class="lbl">Trạng thái</span> <span class="regime-badge" id="hdr-regime">--</span></div>
         <div class="metric-pill"><span class="lbl">Độ rộng</span> <span class="mono" id="hdr-breadth">--</span></div>
         <div class="metric-pill"><span class="lbl">&gt;MA50</span> <strong class="mono" id="hdr-above50">--</strong></div>
+        <div class="metric-pill" title="Số phiên VN-Index phân phối trong 20 phiên gần nhất (Cảnh báo P3 khi ≥ 6 phiên)"><span class="lbl">P3 PP</span> <strong class="mono" id="hdr-p3-dist">--</strong></div>
         <div class="metric-pill"><span class="lbl">Ngày GD</span> <strong class="mono" id="hdr-date">--</strong></div>
       </div>
 
@@ -114,6 +115,8 @@
             <div class="chip-row" id="bucket-chips">
               <button class="chip active" data-mode="TOP15">TOP 15 Ưu tiên</button>
               <button class="chip" data-mode="PRE_BREAKOUT">Nhóm PRE-BREAKOUT</button>
+              <button class="chip" data-mode="PART2_REACCUM">Tái tích lũy (P2)</button>
+              <button class="chip" data-mode="PART3_DIST">Phân phối đỉnh (P3)</button>
               <button class="chip" data-mode="WATCH_NOW">Theo dõi ngay</button>
               <button class="chip" data-mode="WAIT_BO">Chờ vượt KC xác nhận</button>
               <button class="chip" data-mode="WAIT_LPS">Chờ test hỗ trợ (LPS)</button>
@@ -127,11 +130,29 @@
               </select>
               <select id="filter-phase">
                 <option value="">Tất cả Phase</option>
-                <option value="Phase D">Phase D</option>
-                <option value="Phase C">Phase C</option>
-                <option value="Phase B">Phase B</option>
-                <option value="Phase A">Phase A</option>
-                <option value="Phase E">Phase E</option>
+                <optgroup label="Phần 1: Tích lũy đáy (40-120p)">
+                  <option value="Phase D">Phase D (P1)</option>
+                  <option value="Phase C">Phase C (P1)</option>
+                  <option value="Phase B">Phase B (P1)</option>
+                  <option value="Phase A">Phase A (P1)</option>
+                  <option value="Phase E">Phase E (P1)</option>
+                </optgroup>
+                <optgroup label="Phần 2: Tái tích lũy (Uptrend)">
+                  <option value="(Re-Accum)">Tất cả P2 (Re-Accum)</option>
+                  <option value="Phase D (Re-Accum)">P2 Phase D — Cầu kích hoạt</option>
+                  <option value="Phase C (Re-Accum)">P2 Phase C — Test cung / MA20</option>
+                  <option value="Phase B (Re-Accum)">P2 Phase B — Xây hộp ngắn</option>
+                  <option value="Phase A (Re-Accum)">P2 Phase A — Chặn nhịp chỉnh</option>
+                  <option value="Phase E (Re-Accum)">P2 Phase E — Thoát hộp / Thất bại</option>
+                </optgroup>
+                <optgroup label="Phần 3: Phân phối vùng đỉnh">
+                  <option value="(Dist)">Tất cả P3 (Phân phối)</option>
+                  <option value="Phase A (Dist)">P3 Phase A — Buying Climax</option>
+                  <option value="Phase B (Dist)">P3 Phase B — Churning / Xả râu</option>
+                  <option value="Phase C (Dist)">P3 Phase C — Bẫy UTAD</option>
+                  <option value="Phase D (Dist)">P3 Phase D — SOW / LPSY</option>
+                  <option value="Phase E (Dist)">P3 Phase E — Markdown</option>
+                </optgroup>
               </select>
               <label style="font-size:11.5px;color:var(--text-secondary);">Điểm ≥
                 <input type="number" id="filter-min-score" value="0" min="0" max="100" step="5" style="width:62px;" />
@@ -190,8 +211,8 @@
 
           <div class="chart-toolbar">
             <div class="toggle-group">
-              <label><input type="checkbox" id="chk-phases" checked /> Phân vùng Phase A–E</label>
-              <label><input type="checkbox" id="chk-markers" checked /> Sự kiện (SC/AR/Spring/SOS/LPS)</label>
+              <label><input type="checkbox" id="chk-phases" checked /> Phân vùng Phase A–E (P1/P2/P3)</label>
+              <label><input type="checkbox" id="chk-markers" checked /> Sự kiện (SC/Spring/SOS/UTAD/SOW)</label>
               <label><input type="checkbox" id="chk-zones" checked /> Vùng Hỗ trợ / Kháng cự / Target / SL</label>
               <label><input type="checkbox" id="chk-mas" checked /> MA20 / MA50 / MA200</label>
             </div>
@@ -232,8 +253,9 @@
             <span class="legend-item"><span class="legend-dot" style="background:#f43f5e;"></span>Phase A: Chặn đà giảm</span>
             <span class="legend-item"><span class="legend-dot" style="background:#3b82f6;"></span>Phase B: Xây nền</span>
             <span class="legend-item"><span class="legend-dot" style="background:#f59e0b;"></span>Phase C: Test cung / Spring</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#10b981;"></span>Phase D: Cầu thắng thế / SOS-LPS</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#10b981;"></span>Phase D: Cầu thắng thế / P2 Bật tăng</span>
             <span class="legend-item"><span class="legend-dot" style="background:#06b6d4;"></span>Phase E: Thoát nền</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#f97316;"></span>P3: Phân phối (BC/Churn/UTAD/SOW)</span>
             <span class="legend-item" style="margin-left:auto;color:var(--text-muted);" id="det-base-meta">--</span>
           </div>
 
@@ -262,7 +284,7 @@
           </div>
 
           <!-- PHASE A - E EVIDENCE CHECKLIST -->
-          <div style="padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">
+          <div id="phase-cards-heading" style="padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">
             Đánh giá bằng chứng chi tiết từng Phase Wyckoff (Phase A → Phase E)
           </div>
           <div class="phase-cards-grid" id="phase-cards-grid"></div>
@@ -407,8 +429,8 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Bộ Quy tắc Tự động Đặt lệnh trong Code</div>
-              <div class="panel-subtitle">Điều kiện định lượng 100% — tự động chạy mỗi ngày 15:30 ICT</div>
+              <div class="panel-title">Bộ Quy tắc Tự động Đặt lệnh trong Code (Wyckoff V3-3)</div>
+              <div class="panel-subtitle">Đầy đủ Phần 1 + Phần 2 + Phần 3 • tự động chạy mỗi ngày 15:30 ICT</div>
             </div>
           </div>
           <div id="paper-rules-box" class="paper-rules-box"></div>

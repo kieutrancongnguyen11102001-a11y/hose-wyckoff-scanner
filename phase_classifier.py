@@ -17,6 +17,46 @@ LABEL_D = "D. Đang breakout"
 LABEL_E = "E. Breakout thất bại hoặc nền tích lũy bị phá vỡ"
 LABEL_F = "F. Chưa đủ bằng chứng"
 
+LABEL_P2_A = "R-A. Tái tích lũy sớm — Chặn nhịp chỉnh (P2)"
+LABEL_P2_B = "R-B. Đang xây hộp tái tích lũy (P2)"
+LABEL_P2_C = "R-C. Tái tích lũy test cung / MA20 (P2)"
+LABEL_P2_D = "R-D. Tái tích lũy sẵn sàng bứt phá (P2)"
+LABEL_P2_E = "R-E. Tái tích lũy đã thoát xa hoặc thất bại (P2)"
+LABEL_REACCUM = LABEL_P2_D
+
+LABEL_P3_A = "P3-A. Cảnh báo sớm Buying Climax / PSY (P3)"
+LABEL_P3_B = "P3-B. Xây vùng phân phối đỉnh / Churning (P3)"
+LABEL_P3_C = "P3-C. Bẫy vượt đỉnh giả UTAD (P3)"
+LABEL_P3_D = "P3-D. SOW / LPSY phe bán áp đảo (P3)"
+LABEL_P3_E = "P3-E. Xác nhận phân phối xong — Markdown (P3)"
+
+_P2_LABEL_MAP = {
+    "Phase A (Re-Accum)": LABEL_P2_A,
+    "Phase B (Re-Accum)": LABEL_P2_B,
+    "Phase C (Re-Accum)": LABEL_P2_C,
+    "Phase D (Re-Accum)": LABEL_P2_D,
+    "Phase E (Re-Accum)": LABEL_P2_E,
+}
+
+_P3_LABEL_MAP = {
+    "Phase A (Dist)": LABEL_P3_A,
+    "Phase B (Dist)": LABEL_P3_B,
+    "Phase C (Dist)": LABEL_P3_C,
+    "Phase D (Dist)": LABEL_P3_D,
+    "Phase E (Dist)": LABEL_P3_E,
+}
+
+
+def is_bearish_invalid_wyckoff(wy: "WyckoffClassification") -> bool:
+    """True when stock entered failed breakout or Part 3 confirmed distribution/markdown (Phase C/D/E)."""
+    if wy.stage_label in (LABEL_E, LABEL_P3_C, LABEL_P3_D, LABEL_P3_E):
+        return True
+    re = getattr(wy, "reaccum", None)
+    if re is not None and re.reaccum_substatus == "E_REACCUM_FAILED":
+        return True
+    p3 = getattr(wy, "part3_dist", None)
+    return bool(p3 is not None and p3.has_distribution)
+
 
 @dataclass
 class PhaseAEvidence:
@@ -620,7 +660,7 @@ def classify_wyckoff_phase(
         conf = 35.0
         missing.append("Chưa đủ bằng chứng Wyckoff đồng thuận giữa giá và khối lượng")
 
-    return WyckoffClassification(
+    wy = WyckoffClassification(
         current_phase=phase,
         stage_label=label,
         phase_confidence=float(round(min(98.0, conf), 1)),
@@ -634,3 +674,77 @@ def classify_wyckoff_phase(
         highlights=highlights,
         missing_confirmations=missing,
     )
+
+    from wyckoff_v3 import detect_reaccumulation, detect_stock_distribution
+
+    # Stage-4 strict downtrend guard
+    in_stage4_blocked = False
+    if base.stage4_downtrend_warning:
+        ma50_now = float(feat.ma50[idx]) if feat.ma50[idx] == feat.ma50[idx] else float(feat.close[idx])
+        reclaimed_ma50 = float(feat.close[idx]) >= ma50_now * 0.995
+        strong_reversal = bool(pc.spring_detected and pd_ev.sos_detected)
+        if not (reclaimed_ma50 or strong_reversal) and wy.stage_label not in (LABEL_E, LABEL_F):
+            wy.current_phase = "Undefined"
+            wy.stage_label = LABEL_F
+            wy.phase_confidence = 30.0
+            wy.is_pre_breakout = False
+            in_stage4_blocked = True
+            msg = "Cổ phiếu đang trong xu hướng giảm Stage 4 (dưới MA200 dốc xuống & chưa vượt lại MA50)"
+            if msg not in wy.missing_confirmations:
+                wy.missing_confirmations.insert(0, msg)
+
+    # Part 3: Full Distribution Phases A-E
+    dist_ev = detect_stock_distribution(feat, idx, base_resistance=base.resistance_level if base.found else None)
+    setattr(wy, "part3_dist", dist_ev)
+
+    if dist_ev.has_distribution:
+        p3_ph = dist_ev.dist_phase if dist_ev.dist_phase in _P3_LABEL_MAP else "Phase C (Dist)"
+        wy.current_phase = p3_ph
+        wy.stage_label = _P3_LABEL_MAP[p3_ph]
+        wy.phase_confidence = dist_ev.phase_confidence
+        wy.is_pre_breakout = False
+        wy.highlights = list(dist_ev.signals)
+        wy.missing_confirmations = list(dist_ev.missing_confirmations) or ["Đang phân phối vùng đỉnh (Phần 3)"]
+        setattr(wy, "reaccum", detect_reaccumulation(feat, idx, dist_ev))
+        return wy
+
+    is_clean_p1_buy = bool(
+        (wy.current_phase in ("Phase C", "Phase D") and wy.is_pre_breakout)
+        or wy.phase_e.status == "E_EARLY_BREAKOUT"
+    )
+
+    if dist_ev.mild_warning and not is_clean_p1_buy:
+        p3_w = dist_ev.dist_phase if dist_ev.dist_phase in _P3_LABEL_MAP else "Phase B (Dist)"
+        wy.current_phase = p3_w
+        wy.stage_label = _P3_LABEL_MAP[p3_w]
+        wy.phase_confidence = dist_ev.phase_confidence
+        wy.is_pre_breakout = False
+        wy.highlights = list(dist_ev.signals) + [h for h in wy.highlights if h not in dist_ev.signals]
+        wy.missing_confirmations = list(dist_ev.missing_confirmations)
+        setattr(wy, "reaccum", detect_reaccumulation(feat, idx, dist_ev))
+        return wy
+
+    # Part 2: Full Re-accumulation Phases A-E (for Stage-2 Uptrend setups)
+    reaccum_ev = detect_reaccumulation(feat, idx, dist_ev)
+    setattr(wy, "reaccum", reaccum_ev)
+
+    is_failed_or_breakdown = (wy.stage_label == LABEL_E) or in_stage4_blocked or base.stage4_downtrend_warning
+    if reaccum_ev.found and not is_clean_p1_buy and not is_failed_or_breakdown:
+        p2_phase = reaccum_ev.reaccum_phase
+        wy.current_phase = p2_phase
+        wy.stage_label = _P2_LABEL_MAP.get(p2_phase, LABEL_P2_B)
+        wy.phase_confidence = reaccum_ev.phase_confidence
+        wy.is_pre_breakout = p2_phase in ("Phase C (Re-Accum)", "Phase D (Re-Accum)")
+        wy.highlights = reaccum_ev.highlights + [h for h in wy.highlights if h not in reaccum_ev.highlights]
+        wy.missing_confirmations = list(reaccum_ev.missing_confirmations)
+    elif dist_ev.dist_phase == "Phase A (Dist)":
+        for sig in dist_ev.signals:
+            if sig not in wy.highlights:
+                wy.highlights.append(sig)
+        if wy.current_phase == "Undefined":
+            wy.current_phase = "Phase A (Dist)"
+            wy.stage_label = LABEL_P3_A
+            wy.phase_confidence = dist_ev.phase_confidence
+            wy.missing_confirmations = list(dist_ev.missing_confirmations)
+
+    return wy

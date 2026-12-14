@@ -38,6 +38,11 @@ class CandidateRecord:
         w = self.wyckoff
         r = self.risk
         s = self.score
+        re = getattr(w, "reaccum", None)
+        is_p2 = bool(w.current_phase.endswith("(Re-Accum)") and re is not None and re.found)
+        win_sz = re.window_size if is_p2 else (b.window_size if b.found else 0)
+        sup_zone = f"{re.support_level * 0.99:.2f} - {re.support_level * 1.01:.2f}" if is_p2 else f"{b.support_zone_low:.2f} - {b.support_zone_high:.2f}"
+        res_zone = f"{re.resistance_level * 0.99:.2f} - {re.resistance_level * 1.01:.2f}" if is_p2 else f"{b.resistance_zone_low:.2f} - {b.resistance_zone_high:.2f}"
         top_hl = "; ".join(w.highlights[:2]) if w.highlights else "Nền tích lũy ổn định"
         missing = w.missing_confirmations[0] if w.missing_confirmations else "Đã đủ xác nhận sơ bộ"
         return {
@@ -47,9 +52,9 @@ class CandidateRecord:
             "Điểm tổng /100": s.score_total,
             "Phase xác định": f"{w.current_phase} [{w.stage_label}]",
             "Độ tin cậy Phase (%)": w.phase_confidence,
-            "Số phiên tích lũy": b.window_size if b.found else 0,
-            "Vùng hỗ trợ nền": f"{b.support_zone_low:.2f} - {b.support_zone_high:.2f}",
-            "Vùng kháng cự nền": f"{b.resistance_zone_low:.2f} - {b.resistance_zone_high:.2f}",
+            "Số phiên tích lũy": win_sz,
+            "Vùng hỗ trợ nền": sup_zone,
+            "Vùng kháng cự nền": res_zone,
             "Cách kháng cự (%)": f"{s.proximity_to_resistance_pct:+.2f}%",
             "KL / TB20 phiên": f"{s.vol_ratio20:.2f}x",
             "Dấu hiệu tích lũy nổi bật": top_hl,
@@ -65,6 +70,9 @@ class CandidateRecord:
 
     def to_flat_row(self) -> Dict[str, Any]:
         """Serialize rich numeric columns for full CSV & daily delta comparison."""
+        re = getattr(self.wyckoff, "reaccum", None)
+        p3 = getattr(self.wyckoff, "part3_dist", None)
+        is_p2 = bool(self.wyckoff.current_phase.endswith("(Re-Accum)") and re is not None and re.found)
         return {
             "code": self.score.code,
             "sector": self.score.sector,
@@ -83,9 +91,12 @@ class CandidateRecord:
             "stage_label": self.wyckoff.stage_label,
             "phase_confidence": self.wyckoff.phase_confidence,
             "is_pre_breakout": self.wyckoff.is_pre_breakout,
-            "base_window": self.base.window_size,
-            "support_level": round(self.base.support_level, 2),
-            "resistance_level": round(self.base.resistance_level, 2),
+            "base_window": re.window_size if is_p2 else self.base.window_size,
+            "support_level": round(re.support_level if is_p2 else self.base.support_level, 2),
+            "resistance_level": round(re.resistance_level if is_p2 else self.base.resistance_level, 2),
+            "part2_pattern": re.pattern_type if (re is not None and re.found) else "NONE",
+            "part3_phase": p3.dist_phase if p3 is not None else "NONE",
+            "part3_dist_score": p3.dist_score if p3 is not None else 0.0,
             "dist_to_resistance_pct": self.score.proximity_to_resistance_pct,
             "vol_ratio20": self.score.vol_ratio20,
             "adtv20_bn": self.score.adtv20_bn,
@@ -330,7 +341,9 @@ def generate_markdown_report(
     md.append("## 4. Phân loại hành động theo trạng thái kỹ thuật")
     ordered_buckets = [
         "Mã đáng theo dõi ngay",
+        "Tái tích lũy P2 Phase D — Đủ điều kiện mua Uptrend",
         "Mã chỉ nên mua khi vượt kháng cự có xác nhận",
+        "Tái tích lũy P2 Phase C — Đang test cung/MA20 (Chờ bật tăng)",
         "Mã chờ kiểm tra lại hỗ trợ",
         "Mã đang breakout sớm (kiểm tra retest/giữ trên đỉnh nền)",
         "Mã đã tăng quá xa và không còn điểm vào hấp dẫn",

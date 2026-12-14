@@ -441,6 +441,10 @@ tbody tr.selected-row {
 .badge-phase-B { background: var(--blue-soft); color: #60a5fa; }
 .badge-phase-A { background: var(--rose-soft); color: #fb7185; }
 .badge-phase-E { background: var(--cyan-soft); color: var(--cyan); }
+.badge-phase-P2 { background: rgba(20, 184, 166, 0.18); color: #2dd4bf; border: 1px solid rgba(20, 184, 166, 0.35); }
+.badge-phase-P2-C { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+.badge-phase-P3-warn { background: rgba(249, 115, 22, 0.18); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.35); }
+.badge-phase-P3 { background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.42); }
 .badge-phase-Fail, .badge-phase-Undef { background: rgba(100,116,139,0.2); color: var(--text-secondary); }
 
 .score-pill {

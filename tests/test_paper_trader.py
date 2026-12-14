@@ -364,7 +364,7 @@ def test_slot_weighting_frees_half_slot_after_partial_tp():
 def test_buy_signal_requires_phase_d_non_negative_kc_and_strong_sector():
     from types import SimpleNamespace
     from indicator_engine import MarketContext, SectorStat
-    from paper_trader import _evaluate_buy_signal
+    from paper_trader import PaperTradingRules, _evaluate_buy_signal
 
     cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
     feat = features["AAA"]
@@ -384,31 +384,37 @@ def test_buy_signal_requires_phase_d_non_negative_kc_and_strong_sector():
         },
     )
 
+    sc_ok = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
+    # 0. V3-3 default rules lock new DOWNTREND positions (max_positions_downtrend=0)
+    ok_lock, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_ok, mkt_down, idx, DEFAULT_PAPER_RULES)
+    assert ok_lock is False
+
+    rules_down = PaperTradingRules(max_positions_downtrend=3)
+
     # 1. Phase C must be rejected
     sc_c = SimpleNamespace(score_total=82.0, current_phase="Phase C", sector="Hóa chất", proximity_to_resistance_pct=2.0)
-    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_c, mkt_down, idx, DEFAULT_PAPER_RULES)
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_c, mkt_down, idx, rules_down)
     assert ok is False
 
-    # 2. Negative proximity to resistance (already broke out past KC) must be rejected
+    # 2. Negative proximity to resistance without volume confirmation must be rejected
     sc_neg_kc = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=-0.2)
-    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_neg_kc, mkt_down, idx, DEFAULT_PAPER_RULES)
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_neg_kc, mkt_down, idx, rules_down)
     assert ok is False
 
     # 3. Weak sector in DOWNTREND (avg_ret_20d -5.0 <= vnindex_ret_20d -3.0) must be rejected
     sc_weak_sec = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Ngân hàng", proximity_to_resistance_pct=2.0)
-    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_weak_sec, mkt_down, idx, DEFAULT_PAPER_RULES)
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_weak_sec, mkt_down, idx, rules_down)
     assert ok is False
 
-    # 4. Phase D + KC >= 0% + strong sector in DOWNTREND passes
-    sc_ok = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
-    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_ok, mkt_down, idx, DEFAULT_PAPER_RULES)
+    # 4. Phase D + KC >= 0% + strong sector in DOWNTREND passes when DOWNTREND slots enabled
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_ok, mkt_down, idx, rules_down)
     assert ok is True
 
 
 def test_early_breakout_kc_requires_volume_and_early_time_stop():
     from types import SimpleNamespace
     from indicator_engine import MarketContext
-    from paper_trader import _evaluate_buy_signal
+    from paper_trader import PaperTradingRules, _evaluate_buy_signal
 
     cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
     feat = features["AAA"]
@@ -425,15 +431,20 @@ def test_early_breakout_kc_requires_volume_and_early_time_stop():
     )
 
     sc_early_bo = SimpleNamespace(score_total=82.0, current_phase="Phase E", sector="Hóa chất", proximity_to_resistance_pct=-0.8)
-    # Low volume (< 1.3x) at KC < 0% -> rejected
-    feat.vol_ratio20[idx] = 1.05
-    ok, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, DEFAULT_PAPER_RULES)
-    assert ok is False
-
-    # High volume (>= 1.3x) at KC -0.8% -> accepted
+    # V3-3 default rules reject Phase E chasing
     feat.vol_ratio20[idx] = 1.45
-    ok, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, DEFAULT_PAPER_RULES)
-    assert ok is True
+    ok_def, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, DEFAULT_PAPER_RULES)
+    assert ok_def is False
+
+    # When allow_early_breakout=True: low volume (< 1.3x) rejected, >= 1.3x accepted
+    rules_eb = PaperTradingRules(allow_early_breakout=True)
+    feat.vol_ratio20[idx] = 1.05
+    ok_low, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, rules_eb)
+    assert ok_low is False
+
+    feat.vol_ratio20[idx] = 1.45
+    ok_hi, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, rules_eb)
+    assert ok_hi is True
 
 
 def test_fail_fast_t5_and_trailing_profit_floor(monkeypatch):
