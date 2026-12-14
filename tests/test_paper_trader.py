@@ -510,3 +510,47 @@ def test_fail_fast_t5_and_trailing_profit_floor(monkeypatch):
     assert len(ledger["open_positions"]) == 0
     assert len(ledger["closed_trades"]) == 1
     assert "CẮT SỚM T+5" in ledger["closed_trades"][0]["exit_reason"]
+
+
+def test_rr_175_and_positive_resilience_required_always():
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext
+    from paper_trader import _evaluate_buy_signal
+
+    cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
+    feat = features["AAA"]
+    idx = len(feat.close) - 1
+    feat.close_pos[idx] = 0.8
+
+    mkt_up = MarketContext(
+        date="2025-09-27", vnindex_close=1300.0, vnindex_ma20=1280.0, vnindex_ma50=1250.0,
+        vnindex_ma200=1200.0, vnindex_ret_5d=1.5, vnindex_ret_20d=3.0, vnindex_ret_60d=6.0,
+        vnindex_regime="UPTREND", vn30_close=1350.0, vn30_ret_20d=3.0,
+        advances=240, declines=100, no_change=40, ceiling_stocks=6, floor_stocks=0,
+        pct_above_ma20=70.0, pct_above_ma50=75.0, pct_above_ma200=80.0, sector_stats={},
+    )
+    sc = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
+
+    # R/R 1.60 < 1.75 must be rejected even in UPTREND
+    ok, _ = _evaluate_buy_signal(
+        feat, "E_NOT_BROKEN", True, True,
+        SimpleNamespace(disqualified=False, down_market_resilience=0.5, expected_rr=1.60),
+        sc, mkt_up, idx, DEFAULT_PAPER_RULES,
+    )
+    assert ok is False
+
+    # Negative RS resilience <= 0 must be rejected even in UPTREND
+    ok, _ = _evaluate_buy_signal(
+        feat, "E_NOT_BROKEN", True, True,
+        SimpleNamespace(disqualified=False, down_market_resilience=-0.1, expected_rr=2.0),
+        sc, mkt_up, idx, DEFAULT_PAPER_RULES,
+    )
+    assert ok is False
+
+    # R/R >= 1.75 and resilience > 0 passes in UPTREND
+    ok, _ = _evaluate_buy_signal(
+        feat, "E_NOT_BROKEN", True, True,
+        SimpleNamespace(disqualified=False, down_market_resilience=0.4, expected_rr=1.80),
+        sc, mkt_up, idx, DEFAULT_PAPER_RULES,
+    )
+    assert ok is True

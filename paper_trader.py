@@ -25,12 +25,16 @@ class PaperTradingRules:
 
     initial_capital_vnd: float = 1_000_000_000.0  # 1 billion VND
     max_positions: int = 5
+    max_positions_sideways: int = 3               # Cap to 3 slots (60% NAV) during SIDEWAYS
     max_weight_normal: float = 0.20               # 20% NAV per position in UPTREND/SIDEWAYS
     max_weight_downtrend: float = 0.15            # 15% NAV per position in DOWNTREND
-    max_positions_downtrend: int = 3              # Max 45% equity exposure during VN-Index DOWNTREND
+    max_positions_downtrend: int = 0              # Lock 0 new slots (100% cash switch) in FastBear/DOWNTREND
+    fast_bear_vni_ret_5d: float = -2.0
+    fast_bear_breadth_ma20: float = 35.0
     min_score_normal: float = 70.0
     min_score_downtrend: float = 74.0
-    min_expected_rr: float = 1.45
+    min_expected_rr: float = 1.75
+    require_pos_resilience_always: bool = True
     min_close_pos: float = 0.40
     min_dist_to_res_pct: float = -1.5
     max_dist_to_res_pct: float = 6.0
@@ -179,9 +183,9 @@ def _evaluate_buy_signal(
     min_sc = rules.min_score_downtrend if is_down else rules.min_score_normal
     if score.score_total < min_sc:
         return False, ""
+    if risk.down_market_resilience <= 0.0 and (is_down or rules.require_pos_resilience_always):
+        return False, ""
     if is_down:
-        if risk.down_market_resilience <= 0.0:
-            return False, ""
         sec_stat = mkt_ctx.sector_stats.get(score.sector)
         if sec_stat is None or sec_stat.avg_ret_20d <= mkt_ctx.vnindex_ret_20d:
             return False, ""
@@ -469,8 +473,20 @@ def _step_day_portfolio(
 
     is_down_regime = mkt_ctx.vnindex_regime == "DOWNTREND"
     is_up_regime = mkt_ctx.vnindex_regime == "UPTREND"
-    max_pos_allowed = rules.max_positions_downtrend if is_down_regime else rules.max_positions
-    pos_weight = rules.max_weight_downtrend if is_down_regime else rules.max_weight_normal
+    is_fast_bear = is_down_regime or (
+        mkt_ctx.vnindex_close < mkt_ctx.vnindex_ma20
+        and (
+            mkt_ctx.vnindex_ret_5d < rules.fast_bear_vni_ret_5d
+            or mkt_ctx.pct_above_ma20 < rules.fast_bear_breadth_ma20
+        )
+    )
+    if is_fast_bear:
+        max_pos_allowed = rules.max_positions_downtrend
+    elif mkt_ctx.vnindex_regime == "SIDEWAYS":
+        max_pos_allowed = rules.max_positions_sideways
+    else:
+        max_pos_allowed = rules.max_positions
+    pos_weight = rules.max_weight_downtrend if (is_down_regime or is_fast_bear) else rules.max_weight_normal
     held_codes = {p["code"] for p in surviving_positions}
     used_slots = sum(
         float(p.get("slot_weight", 0.5 if p.get("partial_tp_taken") else 1.0))
@@ -479,7 +495,7 @@ def _step_day_portfolio(
     slots_free = round(float(max_pos_allowed) - used_slots, 2)
 
     buy_candidates: List[Tuple[float, str, str, StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = []
-    if slots_free >= 0.5 or len(surviving_positions) > 0:
+    if max_pos_allowed > 0 and (slots_free >= 0.5 or len(surviving_positions) > 0):
         for code, (feat, idx, base, wy, risk, sc) in eval_map.items():
             if code in held_codes or code in cooldowns:
                 continue
@@ -511,7 +527,7 @@ def _step_day_portfolio(
         )
 
     # Portfolio Rotation: if full, swap out weakest stagnant position for a clearly superior (>=80) leader
-    if slots_free < 0.5 and buy_candidates and buy_candidates[0][0] >= rules.rotation_min_new_score:
+    if max_pos_allowed > 0 and slots_free < 0.5 and buy_candidates and buy_candidates[0][0] >= rules.rotation_min_new_score:
         top_score, top_code = buy_candidates[0][0], buy_candidates[0][1]
         rot_candidates: List[Tuple[float, float, Dict[str, Any]]] = []
         for p in surviving_positions:
@@ -583,7 +599,7 @@ def _step_day_portfolio(
             )
             slots_free = round(float(max_pos_allowed) - used_slots, 2)
 
-    if slots_free >= 0.5 and cash > 5_000_000.0 and buy_candidates:
+    if max_pos_allowed > 0 and slots_free >= 0.5 and cash > 5_000_000.0 and buy_candidates:
         for _, code, reason, feat, idx, base, wy, risk, sc in buy_candidates:
             if slots_free < 0.5:
                 break
@@ -857,6 +873,7 @@ def build_paper_trading_payload(
         "rules": {
             "initial_capital_vnd": rules.initial_capital_vnd,
             "max_positions_normal": rules.max_positions,
+            "max_positions_sideways": rules.max_positions_sideways,
             "max_weight_normal_pct": round(rules.max_weight_normal * 100, 0),
             "max_positions_downtrend": rules.max_positions_downtrend,
             "max_weight_downtrend_pct": round(rules.max_weight_downtrend * 100, 0),

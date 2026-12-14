@@ -1389,8 +1389,8 @@ function renderPaperTrading(payload) {
         <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA &amp; Xếp hạng (EOD)</div>
         <div>
           • Mua <strong>Phase D</strong> (hoặc Breakout sớm chớm vượt nền <strong>-1.5% → 0%</strong> kèm <strong>Vol ≥ 1.3x TB20</strong>; biên <strong>cách KC -1.5% → +6%</strong>).<br/>
-          • Tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}</strong> (khi VNI DOWNTREND: yêu cầu <strong>≥ ${rules.min_score_downtrend ?? 74}</strong>, RS chịu thị trường &gt; 0 và <strong>cả ngành mạnh hơn VN-Index</strong>).<br/>
-          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, R/R <strong>≥ ${rules.min_expected_rr ?? 1.45}x</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.<br/>
+          • Tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}</strong>, luôn yêu cầu <strong>RS chịu thị trường &gt; 0</strong> và <strong>R/R ≥ ${rules.min_expected_rr ?? 1.75}x</strong>.<br/>
+          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.<br/>
           • <strong>Tie-breaker khi dư tín hiệu:</strong> Tổng điểm → RS chịu thị trường → R/R → Pre-Breakout → Thanh khoản.
         </div>
       </div>
@@ -1403,11 +1403,11 @@ function renderPaperTrading(payload) {
         </div>
       </div>
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro &amp; Phân bổ Slot Trọng số</div>
+        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro &amp; Công tắc FastBear 0 Slot</div>
         <div>
-          • Tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}%/slot (co về <strong>${rules.max_positions_downtrend ?? 3} slot</strong> × ${rules.max_weight_downtrend_pct ?? 15}% khi VNI DOWNTREND).<br/>
-          • <strong>Tiered Sizing:</strong> Mã <strong>≥ 80đ khi UPTREND</strong> được nâng lên <strong>1.5 slot</strong>; mã 70–78đ vào <strong>0.5 slot</strong>; mã đã chốt 50% Target giảm còn <strong>0.5 slot</strong>.<br/>
-          • Lô tròn 100 cp, giới hạn thanh khoản ≤ 5% ADTV20, trừ <strong>0.15%</strong> phí mua &amp; <strong>0.25%</strong> phí+thuế bán.
+          • <strong>UPTREND:</strong> Tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}%/slot (mã <strong>≥ 80đ</strong> nâng lên <strong>1.5 slot</strong>). <strong>SIDEWAYS:</strong> Tối đa <strong>${rules.max_positions_sideways ?? 3} slot</strong>.<br/>
+          • <strong>Công tắc FastBear (0 slot):</strong> Khi VNI DOWNTREND hoặc <strong>VNI &lt; MA20</strong> (giảm 5p &lt; -2% hoặc &lt; 35% mã trên MA20) → <strong>khóa 0 slot</strong> (ngừng mua mới, rút dần về 100% tiền mặt).<br/>
+          • Mã 70–78đ hoặc đã chốt 50% Target tính <strong>0.5 slot</strong>; lô tròn 100 cp, ≤ 5% ADTV20, trừ <strong>0.15%</strong> mua &amp; <strong>0.25%</strong> bán.
         </div>
       </div>
     `;
