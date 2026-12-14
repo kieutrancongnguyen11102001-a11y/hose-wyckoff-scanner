@@ -757,6 +757,16 @@ tbody tr.selected-row {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 14px;
+  align-items: stretch;
+}
+.paper-top-split > .panel {
+  display: flex;
+  flex-direction: column;
+}
+.paper-equity-chart {
+  flex: 1 1 auto;
+  min-height: 290px;
+  width: 100%;
 }
 .paper-bottom-split {
   display: grid;
