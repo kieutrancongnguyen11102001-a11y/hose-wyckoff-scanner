@@ -1397,9 +1397,9 @@ function renderPaperTrading(payload) {
       <div class="paper-rule-item">
         <div class="paper-rule-title" style="color:var(--rose);">2. Điều kiện Tự động BÁN (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; Cờ Pending Sell)</div>
         <div>
-          • <strong>Chốt lời 50% Target + 50% Trailing Stop:</strong> Khi đạt Target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>), bán <strong>${rules.partial_tp_pct ?? 50}%</strong> khóa lãi và dời SL 50% còn lại về giá vốn để chạy Trailing Stop (chỉnh <strong>&gt; ${rules.trailing_drawdown_pct ?? 4.5}%</strong> từ đỉnh).<br/>
-          • <strong>Cắt lỗ &amp; Pending Sell:</strong> Thủng Stop-loss (tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>) hoặc gãy nền / điểm &lt; 48; nếu bị kẹt giá sàn gắn cờ <strong>Pending Sell</strong> bán ngay phiên hết sàn kế tiếp.<br/>
-          • <strong>Cơ cấu sớm &amp; Time-stop:</strong> Nắm ≥ <strong>10 phiên</strong> lỗ &gt; 2.5% dưới MA20 hoặc ≥ <strong>${rules.time_stop_bars ?? 25} phiên</strong> lãi &lt; +2%; tự động <strong>Đảo hàng nâng cấp</strong> nếu đầy slot mà xuất hiện mã ≥ 80đ vượt trội ≥ 7đ.
+          • <strong>Chốt lời 50% Target + Trailing 2 lớp:</strong> Đạt Target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>) bán <strong>${rules.partial_tp_pct ?? 50}%</strong>, dời SL về giá vốn và nới Trailing lên <strong>-${rules.trailing_drawdown_after_tp_pct ?? 6.5}%</strong>; khi mới đạt <strong>+6.5%</strong> dời SL khóa lãi <strong>+1.5%</strong> với biên Trailing <strong>-${rules.trailing_drawdown_pct ?? 6.0}%</strong>.<br/>
+          • <strong>Cắt sớm T+5 &amp; Pending Sell:</strong> Nếu sau <strong>5 phiên</strong> chưa từng xanh +1%, lỗ &gt; 3% dưới MA20 → cắt sớm; thủng SL tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong> hoặc gãy nền (&lt;48đ); kẹt sàn gắn cờ <strong>Pending Sell</strong>.<br/>
+          • <strong>Cơ cấu 10–25p &amp; Đảo hàng:</strong> Nắm ≥ <strong>10 phiên</strong> lỗ &gt; 2.5% dưới MA20 hoặc ≥ <strong>${rules.time_stop_bars ?? 25} phiên</strong> lãi &lt; +2%; <strong>Đảo hàng nâng cấp</strong> khi đầy slot mà có mã ≥ 80đ vượt trội ≥ 7đ.
         </div>
       </div>
       <div class="paper-rule-item">

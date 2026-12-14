@@ -38,7 +38,12 @@ class PaperTradingRules:
     min_target_pct: float = 0.07                  # At least +7% target
     max_stop_loss_pct: float = 0.075              # Hard cap stop at -7.5% below entry
     trailing_trigger_pct: float = 0.065           # Activate trailing stop after +6.5% peak gain
-    trailing_drawdown_pct: float = 0.045          # Exit if pulls back 4.5% from peak after activation
+    trailing_drawdown_pct: float = 0.060          # Exit if pulls back 6.0% from peak (pre-TP)
+    trailing_drawdown_after_tp_pct: float = 0.065 # Relax trailing to 6.5% on remaining 50% after TP
+    trailing_profit_floor_pct: float = 0.015      # Raise stop to +1.5% profit floor once peak >= +6.5%
+    fail_fast_bars: int = 5                       # Cut early at T+5 if never >= +1% and < -3% below MA20
+    fail_fast_max_peak_pct: float = 1.0
+    fail_fast_max_ret_pct: float = -3.0
     early_time_stop_bars: int = 10                # Exit weak laggards after 10 sessions if < -2.5% & < MA20
     early_time_stop_max_ret_pct: float = -2.5
     time_stop_bars: int = 25                      # Exit stagnant positions after 25 sessions if < +2%
@@ -269,6 +274,11 @@ def _step_day_portfolio(
         peak_ret = (float(pos["peak_adj_price"]) / entry_adj - 1.0) if entry_adj > 0 else 0.0
         if peak_ret >= rules.trailing_trigger_pct:
             pos["trailing_active"] = True
+            if not pos.get("partial_tp_taken", False):
+                pos["stop_price"] = round(
+                    max(float(pos["stop_price"]), entry_adj * (1.0 + rules.trailing_profit_floor_pct)),
+                    2,
+                )
 
         # Mark-to-market unrealized P&L (net of estimated exit fee/tax)
         gross_val_vnd = float(pos["shares"]) * cur_adj * 1000.0
@@ -276,6 +286,12 @@ def _step_day_portfolio(
         pos["unrealized_pnl_vnd"] = round(gross_val_vnd - est_exit_fee - float(pos["cost_basis_vnd"]), 0)
         pos["unrealized_pnl_pct"] = round(
             (pos["unrealized_pnl_vnd"] / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0, 2
+        )
+
+        trail_dd = (
+            rules.trailing_drawdown_after_tp_pct
+            if pos.get("partial_tp_taken", False)
+            else rules.trailing_drawdown_pct
         )
 
         # Evaluate protective / full exit triggers once T+2.5 is settled
@@ -286,13 +302,22 @@ def _step_day_portfolio(
                 full_exit_reason = f"{base_r} (Khớp sau phiên kẹt sàn)"
             elif cur_adj <= float(pos["stop_price"]):
                 full_exit_reason = f"CẮT LỖ KỶ LUẬT (Thủng {cur_adj:.2f} <= {pos['stop_price']:.2f})"
-            elif pos["trailing_active"] and cur_adj <= float(pos["peak_adj_price"]) * (1.0 - rules.trailing_drawdown_pct):
-                full_exit_reason = f"CHỐT LÃI TRAILING STOP (Chỉnh >{rules.trailing_drawdown_pct*100:.1f}% từ đỉnh {pos['peak_adj_price']:.2f})"
+            elif pos["trailing_active"] and cur_adj <= float(pos["peak_adj_price"]) * (1.0 - trail_dd):
+                full_exit_reason = f"CHỐT LÃI TRAILING STOP (Chỉnh >{trail_dd*100:.1f}% từ đỉnh {pos['peak_adj_price']:.2f})"
             elif (
                 (wy.stage_label == LABEL_E or wy.phase_c.breakdown_hazard or sc.score_total < 48.0)
                 and cur_gross_ret < rules.trailing_trigger_pct
             ):
                 full_exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({wy.current_phase}, điểm tụt còn {sc.score_total:.1f})"
+            elif (
+                pos["bars_held"] >= rules.fail_fast_bars
+                and (peak_ret * 100.0) < rules.fail_fast_max_peak_pct
+                and (cur_gross_ret * 100.0) < rules.fail_fast_max_ret_pct
+                and (not np.isnan(feat.ma20[idx]) and cur_adj < float(feat.ma20[idx]))
+            ):
+                full_exit_reason = (
+                    f"CẮT SỚM T+{pos['bars_held']} (Chưa từng xanh +1%, lỗ {cur_gross_ret*100:+.1f}% dưới MA20)"
+                )
             elif (
                 pos["bars_held"] >= rules.early_time_stop_bars
                 and (cur_gross_ret * 100.0) < rules.early_time_stop_max_ret_pct
@@ -840,6 +865,7 @@ def build_paper_trading_payload(
             "max_stop_loss_pct": round(rules.max_stop_loss_pct * 100, 1),
             "trailing_trigger_pct": round(rules.trailing_trigger_pct * 100, 1),
             "trailing_drawdown_pct": round(rules.trailing_drawdown_pct * 100, 1),
+            "trailing_drawdown_after_tp_pct": round(rules.trailing_drawdown_after_tp_pct * 100, 1),
             "time_stop_bars": rules.time_stop_bars,
             "t_plus_min_hold_bars": rules.min_hold_bars_t_plus,
             "partial_tp_pct": round(rules.partial_tp_ratio * 100, 0),

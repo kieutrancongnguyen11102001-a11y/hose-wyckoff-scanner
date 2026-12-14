@@ -434,3 +434,79 @@ def test_early_breakout_kc_requires_volume_and_early_time_stop():
     feat.vol_ratio20[idx] = 1.45
     ok, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, DEFAULT_PAPER_RULES)
     assert ok is True
+
+
+def test_fail_fast_t5_and_trailing_profit_floor(monkeypatch):
+    from types import SimpleNamespace
+    import paper_trader as pt
+
+    cleaned, _ = _make_synthetic_market(n_bars=270, n_down_days=0)
+    df = cleaned.stock_frames["AAA"].copy()
+    dates = cleaned.vnindex_df["date"].tolist()
+
+    # T+5 (index -1): close 19.3 (-3.5%, below MA20 ~ 20.0), never gained >= +1%
+    idx_t5 = len(df) - 1
+    df.loc[idx_t5, ["open", "high", "low", "close", "adOpen", "adHigh", "adLow", "adClose"]] = 19.3
+    df.loc[idx_t5, "floorPrice"] = 18.0
+    df.loc[idx_t5, "ceilingPrice"] = 21.0
+
+    cleaned.stock_frames["AAA"] = df
+    vni_c = dict(zip(dates, cleaned.vnindex_df["close"]))
+    vni_r = dict(zip(dates, cleaned.vnindex_df["ad_ret"]))
+    features = {"AAA": compute_stock_features("AAA", df, vni_c, vni_r)}
+
+    # Keep Wyckoff score >= 48 so fail-fast T+5 branch is exercised cleanly
+    monkeypatch.setattr(
+        pt, "score_stock_candidate",
+        lambda *a, **kw: SimpleNamespace(score_total=62.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=3.0),
+    )
+    orig_classify = pt.classify_wyckoff_phase
+
+    def _safe_classify(*a, **kw):
+        res = orig_classify(*a, **kw)
+        res.stage_label = "C. Tích lũy cuối nền — đang tiến gần điểm bứt phá"
+        res.current_phase = "Phase D"
+        res.phase_c.breakdown_hazard = False
+        return res
+
+    monkeypatch.setattr(pt, "classify_wyckoff_phase", _safe_classify)
+
+    entry_date = dates[-6]
+    ledger = _new_empty_ledger(start_date=entry_date, rules=DEFAULT_PAPER_RULES)
+    ledger["last_processed_date"] = dates[-2]
+    ledger["cash_vnd"] = 960_000_000.0
+    ledger["open_positions"] = [{
+        "code": "AAA",
+        "sector": "Hóa chất",
+        "entry_date": entry_date,
+        "entry_adj_price": 20.0,
+        "entry_raw_price": 20.0,
+        "shares": 2000,
+        "cost_basis_vnd": 40_060_000.0,
+        "entry_fee_vnd": 60_000.0,
+        "entry_score": 82.0,
+        "entry_phase": "Phase D",
+        "entry_reason": "Synthetic test",
+        "stop_price": 18.5,
+        "target_price": 21.4,
+        "peak_adj_price": 20.1,  # only +0.5% (< +1.0%)
+        "trailing_active": False,
+        "bars_held": 4,
+        "earliest_sell_bar_left": 0,
+        "current_adj_price": 19.8,
+        "current_raw_price": 19.8,
+        "current_score": 82.0,
+        "current_phase": "Phase D",
+        "unrealized_pnl_vnd": -460_000.0,
+        "unrealized_pnl_pct": -1.15,
+        "last_updated": dates[-2],
+        "partial_tp_taken": False,
+        "pending_sell": False,
+        "pending_sell_reason": "",
+        "slot_weight": 1.0,
+    }]
+
+    ledger = _step_day_portfolio(ledger, dates[idx_t5], cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES)
+    assert len(ledger["open_positions"]) == 0
+    assert len(ledger["closed_trades"]) == 1
+    assert "CẮT SỚM T+5" in ledger["closed_trades"][0]["exit_reason"]
