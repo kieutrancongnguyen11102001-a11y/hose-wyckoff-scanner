@@ -604,3 +604,45 @@ def test_macro_m9_score_bonus_blocks_borderline_signal():
     assert ok_72_m9 is False
     assert ok_75_m9 is True
 
+
+def test_v4_blocks_stage3_distribution_and_stage4_markdown():
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext
+    from paper_trader import STRATEGY_VERSION, _evaluate_buy_signal
+
+    assert STRATEGY_VERSION == "V4-0"
+    n = 10
+    idx = 5
+    feat = SimpleNamespace(
+        vol_ratio20=np.full(n, 1.5),
+        close_pos=np.full(n, 0.7),
+        raw_close=np.full(n, 20.0),
+        ceiling=np.full(n, 21.4),
+        high=np.full(n, 20.1),
+        low=np.full(n, 19.8),
+        volume=np.full(n, 500_000.0),
+    )
+    mkt_up = MarketContext(
+        date="2026-10-15", vnindex_close=1300.0, vnindex_ma20=1280.0, vnindex_ma50=1250.0,
+        vnindex_ma200=1200.0, vnindex_ret_5d=1.2, vnindex_ret_20d=3.0, vnindex_ret_60d=6.0,
+        vnindex_regime="UPTREND", vn30_close=1350.0, vn30_ret_20d=3.2,
+        advances=200, declines=100, no_change=50, ceiling_stocks=6, floor_stocks=0,
+        pct_above_ma20=70.0, pct_above_ma50=75.0, pct_above_ma200=80.0, sector_stats={},
+    )
+    sc = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
+    risk = SimpleNamespace(disqualified=False, down_market_resilience=0.5, expected_rr=2.0)
+
+    # Stage 4 Markdown blocked cleanly
+    ok_s4, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk, sc, mkt_up, idx, DEFAULT_PAPER_RULES, cycle_stage_num=4)
+    assert ok_s4 is False
+
+    # Stage 3 active distribution or risk >= 60 blocked cleanly
+    ok_s3_act, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk, sc, mkt_up, idx, DEFAULT_PAPER_RULES, cycle_stage_num=3, dist_v4_risk=52.0, dist_v4_active=True)
+    ok_s3_hi, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk, sc, mkt_up, idx, DEFAULT_PAPER_RULES, cycle_stage_num=1, dist_v4_risk=62.0, dist_v4_active=True)
+    assert ok_s3_act is False
+    assert ok_s3_hi is False
+
+    # Stage 1 healthy low-distribution candidate accepted
+    ok_s1, reason = _evaluate_buy_signal(feat, "NONE", True, True, risk, sc, mkt_up, idx, DEFAULT_PAPER_RULES, cycle_stage_num=1, dist_v4_risk=35.0, dist_v4_active=False)
+    assert ok_s1 is True and "GĐ 1" in reason
+

@@ -1033,16 +1033,14 @@ function renderMarketTab() {
   const ctx = state.overview.market_context;
   const lc = state.overview.stats.label_counts;
 
-  const p2Count = (lc["R-C. Tái tích lũy test cung / MA20 (P2)"] || 0) + (lc["R-D. Tái tích lũy sẵn sàng bứt phá (P2)"] || 0);
-  const p3DistCount = (lc["P3-C. Bẫy vượt đỉnh giả UTAD (P3)"] || 0) + (lc["P3-D. SOW / LPSY phe bán áp đảo (P3)"] || 0) + (lc["P3-E. Xác nhận phân phối xong — Markdown (P3)"] || 0);
+  const cb = state.overview.cycle_breadth || {};
   document.getElementById("mkt-kpis").innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">VN-Index / VN30</div><div class="kpi-value mono">${ctx.vnindex_close} / ${ctx.vn30_close}</div><div class="kpi-sub">60p: ${fmtSign(ctx.vnindex_ret_60d)} • P3 PP: ${ctx.dist_days_20 || 0}/20p ${ctx.market_part3_warning ? "(Cảnh báo!)" : ""}</div></div>
+    <div class="kpi-card"><div class="kpi-label">VN-Index / VN30</div><div class="kpi-value mono">${ctx.vnindex_close} / ${ctx.vn30_close}</div><div class="kpi-sub">60p: ${fmtSign(ctx.vnindex_ret_60d)} • Phân phối VNI: ${ctx.dist_days_20 || 0}/20p ${ctx.market_part3_warning ? "(Cảnh báo!)" : ""}</div></div>
     <div class="kpi-card"><div class="kpi-label">MA20 / MA50 / MA200</div><div class="kpi-value mono" style="font-size:15px;">${ctx.vnindex_ma20} / ${ctx.vnindex_ma50} / ${ctx.vnindex_ma200}</div><div class="kpi-sub">${ctx.regime_note}</div></div>
     <div class="kpi-card"><div class="kpi-label">Mã &gt; MA20 / MA50 / MA200</div><div class="kpi-value mono">${ctx.pct_above_ma20}% / ${ctx.pct_above_ma50}% / ${ctx.pct_above_ma200}%</div><div class="kpi-sub">Trần: ${ctx.ceiling_stocks} • Sàn: ${ctx.floor_stocks} • Vĩ mô M9: ${ctx.macro_m9_active ? "BẬT" : "Ổn định"}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Phân bổ Wyckoff P1 / P2 / P3</div><div class="kpi-value mono pos">${lc["C. Tích lũy cuối nền — đang tiến gần điểm bứt phá"] || 0} P1 • ${p2Count} P2</div><div class="kpi-sub">Phân phối P3 (C/D/E): ${p3DistCount} mã • E (P1 gãy): ${lc["E. Breakout thất bại hoặc nền tích lũy bị phá vỡ"] || 0}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Chu kỳ Wyckoff 4 Giai đoạn</div><div class="kpi-value mono pos">${cb.stage1_count || 0} GĐ1 • ${cb.stage2_count || 0} GĐ2</div><div class="kpi-sub">GĐ 3 Phân phối: ${cb.stage3_count || 0} mã • GĐ 4 Đè giá: ${cb.stage4_count || 0} mã</div></div>
   `;
 
-  const cb = state.overview.cycle_breadth || {};
   const mktCbEl = document.getElementById("mkt-cycle-breadth-box");
   if (mktCbEl && cb.total) {
     mktCbEl.innerHTML = `
@@ -1602,7 +1600,7 @@ function renderPaperTrading(payload) {
     }
   }
 
-  // 3. Render Automated Rules Card (V3-3 Full: Part 1 + Part 2 + Part 3)
+  // 3. Render Automated Rules Card (Wyckoff V4.0 — 4 Stages x 5 Phases A-E)
   const rulesEl = document.getElementById("paper-rules-box");
   if (rulesEl) {
     const p3MktTxt = rules.market_part3_warning_today
@@ -1614,29 +1612,29 @@ function renderPaperTrading(payload) {
 
     rulesEl.innerHTML = `
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA &amp; Xếp hạng (EOD — Mô hình V3-3)</div>
+        <div class="paper-rule-title" style="color:var(--emerald);">1. Điểm MUA Chính thống Wyckoff (GĐ 1 &amp; GĐ 2 — Không mua GĐ 3/GĐ 4)</div>
         <div>
-          • <strong>Phần 1 (Nền lớn 40–120p):</strong> Chỉ mua <strong>Phase D</strong> đạt <strong>≥ ${rules.min_score_normal ?? 70} điểm</strong> (bỏ mua đuổi Phase E mở rộng), cách kháng cự <strong>-1.5% → +6%</strong> (nếu đã chớm vượt <strong>-1.5% → 0%</strong> cần <strong>KL ≥ 1.3x TB20</strong>), có <strong>SOS / LPS / Spring</strong>.<br/>
-          • <strong>Phần 2 (Tái tích lũy 12–25p / Test MA20):</strong> Chỉ mở khi <strong>VN-Index UPTREND</strong> (&gt; MA20, không FastBear, không M9, không cảnh báo phân phối P3), mua <strong>Phase D (Re-Accum)</strong> đạt <strong>≥ ${rules.part2_min_score ?? 72} điểm</strong>, nến đóng ≥ 45%, giới hạn <strong>tối đa 1.0 suất</strong>.<br/>
-          • <strong>Phần 3 (Chặn mua đỉnh) &amp; Điều kiện chung:</strong> Loại mã đang phân phối <strong>P3 Phase B/C/D/E</strong>; bắt buộc <strong>RS chịu thị trường &gt; 0</strong>, <strong>Bot-Capped R/R ≥ ${rules.min_expected_rr ?? 1.75}x</strong>, không dư trần.<br/>
-          • <strong>Thứ tự ưu tiên (Tie-breaker):</strong> Tổng điểm → RS chịu thị trường → R/R → Pre-Breakout → Thanh khoản.
+          • <strong>GĐ 1 — Tích lũy (Nền đáy 40–120p):</strong> Chỉ mua tại <strong>Phase D</strong> (cầu thắng thế có <strong>SOS / LPS / Spring</strong>), tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}đ</strong>, giá cách kháng cự <strong>-1.5% → +6%</strong> (chớm vượt -1.5% → 0% cần <strong>KL ≥ 1.3x TB20</strong>). Không mua đuổi <strong>Phase E mở rộng</strong>.<br/>
+          • <strong>GĐ 2 — Tái tích lũy &amp; Đẩy giá (Hộp 12–25p / Test MA20):</strong> Chỉ mở khi <strong>VN-Index UPTREND</strong> (&gt; MA20, không FastBear, không Vĩ mô M9, không phân phối TT), mua <strong>GĐ 2 • Phase D</strong> (bật tăng tiếp diễn) đạt <strong>≥ ${rules.part2_min_score ?? 72}đ</strong>, nến đóng ≥ 45% biên, tối đa <strong>1.0 suất</strong>.<br/>
+          • <strong>Chặn Phân phối GĐ 3 &amp; Cấm Đè giá GĐ 4:</strong> Loại mọi mã đang kích hoạt <strong>GĐ 3 (Phân phối, rủi ro ≥ ${rules.block_stage3_max_risk ?? 60}đ)</strong> và cấm tuyệt đối <strong>GĐ 4 (Blacklist Đè giá)</strong>; bắt buộc <strong>RS chịu thị trường &gt; 0</strong>, <strong>R/R ≥ ${rules.min_expected_rr ?? 1.75}x</strong>, không dư trần.<br/>
+          • <strong>Xếp hạng ưu tiên (Tie-breaker):</strong> Điểm Wyckoff → RS chịu thị trường → R/R → Pre-Breakout → Thanh khoản.
         </div>
       </div>
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--rose);">2. Điều kiện Tự động BÁN (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; Cờ Pending Sell)</div>
+        <div class="paper-rule-title" style="color:var(--rose);">2. Điểm BÁN Kỷ luật Wyckoff (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; Cờ Pending Sell)</div>
         <div>
-          • <strong>Chốt lời 50% Target + Trailing 2 lớp:</strong> Đạt Target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>) bán <strong>${rules.partial_tp_pct ?? 50}%</strong>, dời SL về giá vốn và Trailing <strong>-${rules.trailing_drawdown_after_tp_pct ?? 6.5}%</strong>; khi mới đạt <strong>+6.5%</strong> khóa lãi <strong>+1.5%</strong>, Trailing <strong>-${rules.trailing_drawdown_pct ?? 6.0}%</strong>.<br/>
-          • <strong>Chốt đỉnh Phân phối Phần 3 (P3 Stock Exit):</strong> Nếu đang lãi <strong>≥ +${rules.part3_exit_min_profit_pct ?? 4}%</strong> mà xuất hiện <strong>P3 Phase C/D/E (Dist)</strong> (≥ 65đ hoặc SOW/UTAD) KÈM phiên đóng cửa yếu (&lt;45% biên, giảm ≥1% hoặc thủng MA20) → chốt bảo toàn lãi.<br/>
-          • <strong>Cắt lỗ, Cắt sớm T+5 &amp; Vô hiệu hóa tách bạch P1/P2:</strong> Thủng SL tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>; sau <strong>5 phiên</strong> chưa xanh +1% &amp; lỗ &gt; 3% dưới MA20 → cắt sớm. Lệnh P1 vô hiệu hóa nếu gãy nền/&lt;48đ; lệnh <strong>Phần 2</strong> chỉ vô hiệu hóa khi thất bại/phân phối P3 hoặc thủng <strong>MA50</strong> khi đang âm. Kẹt sàn gắn cờ <strong>Pending Sell</strong>.<br/>
-          • <strong>Cơ cấu 10–25p &amp; Đảo hàng an toàn (Safe Rotation):</strong> Nắm ≥ 10p lỗ &gt; 2.5% dưới MA20 hoặc ≥ ${rules.time_stop_bars ?? 25}p lãi &lt; +2%; chỉ đảo hàng sang mã ≥ 80đ vượt ≥ 7đ khi chắc chắn đủ tiền &amp; slot khớp lệnh.
+          • <strong>Chốt lời 50% Target + Trailing 2 lớp:</strong> Chạm Target (tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>) bán <strong>${rules.partial_tp_pct ?? 50}%</strong>, dời SL về giá vốn và Trailing <strong>-${rules.trailing_drawdown_after_tp_pct ?? 6.5}%</strong>; khi mới đạt <strong>+6.5%</strong> khóa lãi <strong>+1.5%</strong>, Trailing <strong>-${rules.trailing_drawdown_pct ?? 6.0}%</strong>.<br/>
+          • <strong>Bán Chốt đỉnh GĐ 3 (Phân phối):</strong> Khi đang lãi <strong>≥ +${rules.part3_exit_min_profit_pct ?? 4}%</strong> mà chuyển sang <strong>GĐ 3 • Phase C/D/E</strong> (UTAD/SOW/LPSY, rủi ro <strong>≥ ${rules.stage3_exit_min_risk ?? 65}đ</strong>) KÈM nến đóng cửa yếu (&lt;45% biên, giảm ≥1% hoặc thủng MA20) → chốt bảo toàn lãi.<br/>
+          • <strong>Cắt lỗ &amp; Vô hiệu hóa Cấu trúc (GĐ 4 / Gãy nền):</strong> Thủng SL tối đa <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>; cắt ngay nếu chuyển <strong>GĐ 4 (Đè giá ≥ ${rules.stage4_invalid_min_risk ?? 65}đ)</strong>, vị thế GĐ 1 gãy nền/&lt;48đ hoặc vị thế GĐ 2 thủng <strong>MA50</strong> lúc đang âm. Kẹt sàn gắn cờ <strong>Pending Sell</strong>.<br/>
+          • <strong>Cắt sớm T+5 &amp; Cơ cấu 10–25p (Safe Rotation):</strong> Sau 5p chưa xanh +1% &amp; lỗ &gt; 3% dưới MA20 → cắt sớm; nắm ≥ 10p lỗ &gt; 2.5% dưới MA20 hoặc ≥ ${rules.time_stop_bars ?? 25}p lãi &lt; +2% → cơ cấu sang mã ≥ 80đ vượt ≥ 7đ.
         </div>
       </div>
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro 3 Tầng (FastBear, Vĩ mô M9 &amp; Phân phối TT P3)</div>
+        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro 3 Tầng (FastBear • Phân phối TT • Vĩ mô M9)</div>
         <div>
-          • <strong>UPTREND / SIDEWAYS:</strong> UPTREND tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}% (mã P1 ≥ 80đ nâng <strong>1.5 suất</strong>; mã P2 tối đa <strong>1.0 suất</strong>; 70–78đ hoặc đã chốt 50% tính <strong>0.5 suất</strong>). SIDEWAYS tối đa <strong>${rules.max_positions_sideways ?? 3} slot</strong>.<br/>
+          • <strong>UPTREND / SIDEWAYS:</strong> UPTREND tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}% (mã GĐ 1 ≥ 80đ nâng <strong>1.5 suất</strong>; mã GĐ 2 tối đa <strong>1.0 suất</strong>; 70–78đ hoặc đã chốt 50% tính <strong>0.5 suất</strong>). SIDEWAYS tối đa <strong>${rules.max_positions_sideways ?? 3} slot</strong>.<br/>
           • <strong>Công tắc FastBear (0 slot):</strong> Khi VNI DOWNTREND hoặc VNI &lt; MA20 kèm giảm 5p &lt; -2% hoặc &lt; 35% mã &gt; MA20 → <strong>khóa 0 slot</strong> (ngừng mua mới).<br/>
-          • <strong>Phân phối Thị trường P3 (Today: ${p3MktTxt}):</strong> Khi VN-Index tích lũy <strong>≥ 6 phiên phân phối/20p</strong> → co tối đa <strong>${rules.part3_market_max_positions ?? 2} slot</strong> &amp; tạm dừng mua Phần 2.<br/>
+          • <strong>Cảnh báo Phân phối Thị trường (Today: ${p3MktTxt}):</strong> Khi VN-Index có <strong>≥ 6 phiên phân phối/20p</strong> → co tối đa <strong>${rules.part3_market_max_positions ?? 2} slot</strong> &amp; tạm dừng mua GĐ 2.<br/>
           • <strong>Bộ lọc Vĩ mô M9 (Today: ${m9Txt}):</strong> Khi ≥ 2/3 biến (USD/VND, DXY, Khối ngoại 5p ≤ -1.500 tỷ) xấu → siết còn <strong>${rules.macro_m9_max_positions ?? 1} slot</strong> &amp; tăng chuẩn mua <strong>+${rules.macro_m9_score_bonus ?? 4}đ</strong>. Lô tròn 100 cp, ≤ 5% ADTV20, phí 0.15%/0.25%.
         </div>
       </div>

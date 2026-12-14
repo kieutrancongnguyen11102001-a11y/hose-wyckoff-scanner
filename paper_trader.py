@@ -1,4 +1,4 @@
-"""Automated EOD Paper-Trading Simulator integrating Wyckoff V3-3 (Part 1, Part 2 Re-Accum, Part 3 Distribution)."""
+"""Automated EOD Paper-Trading Simulator integrating Wyckoff V4.0 (4 Stages x 5 Phases A-E)."""
 
 from __future__ import annotations
 
@@ -12,18 +12,38 @@ import pandas as pd
 
 from accumulation_detector import detect_accumulation_base
 from config import DEFAULT_CONFIG, ScannerConfig
+from cycle_and_phase_classifier import (
+    CYCLE_NUM_MAP,
+    CYCLE_STAGE_1,
+    CYCLE_STAGE_2,
+    CYCLE_STAGE_3,
+    CYCLE_STAGE_4,
+    _decide_raw_cycle,
+    _fast_causal_stage_bar,
+    _resolve_canonical_cycle_phase,
+)
 from data_cleaning import CleanedMarketData
 from indicator_engine import MarketContext, StockFeatureSeries, compute_market_context
 from macro_provider import build_macro_m9_map
 from phase_classifier import LABEL_E, classify_wyckoff_phase, is_bearish_invalid_wyckoff
 from risk_engine import RiskAssessment, evaluate_stock_risk
 from scoring_engine import StockScoreResult, score_stock_candidate
+from stage234_analyzers import analyze_stage2_markup, analyze_stage3_distribution, analyze_stage4_markdown
+from structure_detector import (
+    MultiStageStructures,
+    detect_distribution_box,
+    detect_reaccumulation_box,
+    detect_redistribution_box,
+)
 from wyckoff_v3 import build_market_distribution_map
+
+
+STRATEGY_VERSION = "V4-0"
 
 
 @dataclass
 class PaperTradingRules:
-    """Deterministic entry, exit, sizing, and HOSE execution rules for automated EOD paper trading (V3-3)."""
+    """Deterministic entry, exit, sizing, and HOSE execution rules for Wyckoff V4.0 (4 Stages x 5 Phases)."""
 
     initial_capital_vnd: float = 1_000_000_000.0  # 1 billion VND
     max_positions: int = 5
@@ -69,14 +89,18 @@ class PaperTradingRules:
     enable_macro_m9: bool = True
     macro_m9_max_positions: int = 1
     macro_m9_score_bonus: float = 4.0
-    # Wyckoff Part 2 (Re-Accumulation) & Part 3 (Distribution) controls (V3-3)
+    # Wyckoff 4-Stage (GĐ 1–4 × Phase A–E) Entry/Exit controls (V4.0)
     enable_part2_reaccum: bool = True
     part2_min_score: float = 72.0
     allow_part2_phase_c: bool = False
     part2_require_vni_above_ma20: bool = True
     part2_block_on_m9: bool = True
+    block_stage3_max_risk: float = 60.0
+    block_stage4_downtrend: bool = True
     enable_part3_stock_exit: bool = True
-    part3_exit_min_profit_pct: float = 2.0
+    part3_exit_min_profit_pct: float = 4.0
+    stage3_exit_min_risk: float = 65.0
+    stage4_invalid_min_risk: float = 65.0
     enable_part3_market_guard: bool = True
     part3_market_max_positions: int = 2
 
@@ -211,9 +235,17 @@ def _evaluate_buy_signal(
     rules: PaperTradingRules,
     score_bonus: float = 0.0,
     allow_part2_today: bool = False,
+    cycle_stage_num: int = 1,
+    dist_v4_risk: float = 0.0,
+    dist_v4_active: bool = False,
 ) -> Tuple[bool, str]:
-    """Check whether a candidate passes Wyckoff V3-3 quantitative buy filters."""
+    """Check whether a candidate passes Wyckoff V4.0 (4 Stages x Phase A-E) buy filters."""
     if risk.disqualified:
+        return False, ""
+
+    if rules.block_stage4_downtrend and cycle_stage_num == 4:
+        return False, ""
+    if dist_v4_risk >= rules.block_stage3_max_risk or (cycle_stage_num == 3 and dist_v4_active):
         return False, ""
 
     is_down = mkt_ctx.vnindex_regime == "DOWNTREND"
@@ -279,9 +311,9 @@ def _evaluate_buy_signal(
     if _is_eod_ceiling_locked(feat, idx):
         return False, ""
 
-    tag = "[P2 Tái tích lũy] " if is_part2 else ""
+    tag = "[GĐ 2 • Tái tích lũy] " if is_part2 else "[GĐ 1 • Tích lũy] "
     reason = (
-        f"{tag}Điểm {score.score_total:.1f} ({score.current_phase}), cách KC {dist_r:+.1f}%, "
+        f"{tag}Phase D • Điểm {score.score_total:.1f}, cách KC {dist_r:+.1f}%, "
         f"R/R {rr_val:.2f}x, RS chịu thị trường {risk.down_market_resilience:+.2f}%"
     )
     return True, reason
@@ -323,6 +355,43 @@ def _can_fill_candidate(
     return shares >= rules.lot_size and (shares * px_adj * 1000.0 * (1.0 + config.buy_fee_rate)) <= cash_avail
 
 
+def _eval_4stage_for_pos(
+    feat: StockFeatureSeries,
+    idx: int,
+    base: Any,
+    wy: Any,
+) -> Tuple[int, str, Any, Any]:
+    """Compute Stage 1-4 cycle stage, canonical Phase A-E, DistributionV4 & Markdown using precomputed Wyckoff/Base."""
+    st_4 = MultiStageStructures(
+        accum_base=base,
+        reaccum_box=detect_reaccumulation_box(feat, idx),
+        dist_box=detect_distribution_box(feat, idx),
+        redist_box=detect_redistribution_box(feat, idx),
+    )
+    p3_ev = getattr(wy, "part3_dist", None)
+    d3 = analyze_stage3_distribution(feat, idx, st_4, p3_dist_ev=p3_ev)
+    mk = analyze_stage2_markup(feat, idx, st_4, precomputed_dist_v4=d3)
+    md4 = analyze_stage4_markdown(feat, idx, st_4)
+    raw_cycle = _decide_raw_cycle(wy, base, mk, d3, md4)
+
+    high_vol = bool(feat.vol_ratio20[idx] >= 2.0)
+    prev1 = _fast_causal_stage_bar(feat, max(0, idx - 1))
+    prev2 = _fast_causal_stage_bar(feat, max(0, idx - 2))
+    votes = [prev2, prev1, raw_cycle]
+    if high_vol or votes.count(raw_cycle) >= 2 or prev1 == raw_cycle:
+        prim = raw_cycle
+    elif raw_cycle == CYCLE_STAGE_3 and d3.active and (d3.is_pre_breakdown or d3.risk_score >= 60.0):
+        prim = CYCLE_STAGE_3
+    else:
+        prim = prev1
+    if prim == CYCLE_STAGE_3 and d3.phase_e_substate == "E4_SPRING_CANCELLED" and mk.active:
+        prim = CYCLE_STAGE_2
+
+    st_num = CYCLE_NUM_MAP.get(prim, 1)
+    c_phase, _, _, _ = _resolve_canonical_cycle_phase(prim, wy, mk, d3, md4)
+    return st_num, c_phase, d3, md4
+
+
 def _step_day_portfolio(
     ledger: Dict[str, Any],
     date_str: str,
@@ -339,17 +408,34 @@ def _step_day_portfolio(
     if ledger.get("last_processed_date") and date_str <= str(ledger["last_processed_date"]):
         return ledger
 
+    open_positions: List[Dict[str, Any]] = list(ledger.get("open_positions", []))
+    held_init = {p["code"] for p in open_positions}
+
     if precomputed_day is not None:
         mkt_ctx, eval_map = precomputed_day
     else:
         mkt_ctx = compute_market_context(date_str, cleaned, features, listed_only=listed_only)
+        is_down_tmp = mkt_ctx.vnindex_regime == "DOWNTREND"
+        is_fb_tmp = is_down_tmp or (
+            mkt_ctx.vnindex_close < mkt_ctx.vnindex_ma20
+            and (
+                mkt_ctx.vnindex_ret_5d < rules.fast_bear_vni_ret_5d
+                or mkt_ctx.pct_above_ma20 < rules.fast_bear_breadth_ma20
+            )
+        )
+        scan_universe = not (is_fb_tmp and rules.max_positions_downtrend <= 0)
         eval_map = {}
         for code, feat in features.items():
+            if not scan_universe and code not in held_init:
+                continue
             meta = cleaned.stock_meta.get(code)
             if listed_only and (meta is None or not meta.is_listed):
                 continue
             idx = feat.date_to_idx.get(date_str)
             if idx is None or idx < 220:
+                continue
+            val20 = float(feat.val_ma20[idx]) if not np.isnan(feat.val_ma20[idx]) else 0.0
+            if val20 < 1.5e9 and code not in held_init:
                 continue
             base = detect_accumulation_base(feat, idx, config)
             wy = classify_wyckoff_phase(feat, base, idx)
@@ -360,12 +446,11 @@ def _step_day_portfolio(
             eval_map[code] = (feat, idx, base, wy, risk, sc)
 
     cash = float(ledger["cash_vnd"])
-    open_positions: List[Dict[str, Any]] = list(ledger.get("open_positions", []))
     closed_trades: List[Dict[str, Any]] = list(ledger.get("closed_trades", []))
     action_log: List[Dict[str, Any]] = list(ledger.get("action_log", []))
     cooldowns: Dict[str, int] = {k: max(0, int(v) - 1) for k, v in ledger.get("cooldowns", {}).items() if int(v) > 1}
 
-    # 1. Mark-to-market & evaluate SELL conditions on open positions
+    # 1. Mark-to-market & evaluate SELL conditions on open positions (4-Stage Wyckoff V4.0)
     surviving_positions: List[Dict[str, Any]] = []
     for pos in open_positions:
         code = pos["code"]
@@ -376,6 +461,8 @@ def _step_day_portfolio(
 
         feat, idx, base, wy, risk, sc = ev
         _reconcile_ex_date_adjustment(pos, feat)
+        st_num, c_phase, d3, md4 = _eval_4stage_for_pos(feat, idx, base, wy)
+        disp_phase = f"GĐ{st_num} • {c_phase}"
 
         cur_adj = float(feat.close[idx])
         cur_raw = float(feat.raw_close[idx])
@@ -384,7 +471,7 @@ def _step_day_portfolio(
         pos["current_adj_price"] = round(cur_adj, 2)
         pos["current_raw_price"] = round(cur_raw, 2)
         pos["current_score"] = sc.score_total
-        pos["current_phase"] = wy.current_phase
+        pos["current_phase"] = disp_phase
         pos["last_updated"] = date_str
 
         if cur_adj > float(pos["peak_adj_price"]):
@@ -414,7 +501,6 @@ def _step_day_portfolio(
             else rules.trailing_drawdown_pct
         )
 
-        part3 = getattr(wy, "part3_dist", None)
         ma20_now = float(feat.ma20[idx]) if not np.isnan(feat.ma20[idx]) else cur_adj
         ma50_now = float(feat.ma50[idx]) if not np.isnan(feat.ma50[idx]) else cur_adj
         is_dist_close_today = bool(
@@ -422,20 +508,21 @@ def _step_day_portfolio(
             or float(feat.ret[idx]) <= -0.010
             or cur_adj < ma20_now * 0.995
         )
-        part3_exit_hit = bool(
+        stage3_exit_hit = bool(
             rules.enable_part3_stock_exit
-            and part3 is not None
-            and (
-                part3.dist_phase in ("Phase D (Dist)", "Phase E (Dist)")
-                or (part3.dist_phase == "Phase C (Dist)" and part3.dist_score >= 65.0)
-            )
+            and d3.active
+            and d3.stage_phase in ("Phase C", "Phase D", "Phase E")
+            and d3.risk_score >= rules.stage3_exit_min_risk
             and is_dist_close_today
-            and (cur_gross_ret * 100.0) >= max(rules.part3_exit_min_profit_pct, 4.0)
+            and (cur_gross_ret * 100.0) >= rules.part3_exit_min_profit_pct
         )
 
-        is_part2_pos = str(pos.get("entry_phase") or "").endswith("(Re-Accum)")
+        entry_ph_str = str(pos.get("entry_phase") or "")
+        is_part2_pos = entry_ph_str.endswith("(Re-Accum)") or entry_ph_str.startswith("GĐ2")
+        gd4_invalid_hit = bool(st_num == 4 and md4.risk_score >= rules.stage4_invalid_min_risk)
         wyckoff_invalid_hit = bool(
-            is_bearish_invalid_wyckoff(wy)
+            gd4_invalid_hit
+            or is_bearish_invalid_wyckoff(wy)
             or (
                 is_part2_pos
                 and cur_adj < ma50_now * 0.99
@@ -456,13 +543,13 @@ def _step_day_portfolio(
                 full_exit_reason = f"CẮT LỖ KỶ LUẬT (Thủng {cur_adj:.2f} <= {pos['stop_price']:.2f})"
             elif pos["trailing_active"] and cur_adj <= float(pos["peak_adj_price"]) * (1.0 - trail_dd):
                 full_exit_reason = f"CHỐT LÃI TRAILING STOP (Chỉnh >{trail_dd*100:.1f}% từ đỉnh {pos['peak_adj_price']:.2f})"
-            elif part3_exit_hit:
-                assert part3 is not None
+            elif stage3_exit_hit:
                 full_exit_reason = (
-                    f"CHỐT ĐỈNH PHÂN PHỐI PHẦN 3 (Điểm PP={part3.dist_score:.0f}: {part3.signals[0] if part3.signals else 'Xả hàng'})"
+                    f"CHỐT ĐỈNH GĐ 3 PHÂN PHỐI ({d3.stage_phase}, rủi ro {d3.risk_score:.0f}/100)"
                 )
             elif wyckoff_invalid_hit and cur_gross_ret < rules.trailing_trigger_pct:
-                full_exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({wy.current_phase}, điểm tụt còn {sc.score_total:.1f})"
+                inv_tag = f"Chuyển GĐ 4 ({md4.stage_phase}, {md4.risk_score:.0f}đ)" if gd4_invalid_hit else f"{disp_phase}, điểm tụt còn {sc.score_total:.1f}"
+                full_exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({inv_tag})"
             elif (
                 pos["bars_held"] >= rules.fail_fast_bars
                 and (peak_ret * 100.0) < rules.fail_fast_max_peak_pct
@@ -529,7 +616,7 @@ def _step_day_portfolio(
                 action_log.append(asdict(TradeActionLog(
                     date=date_str, action="SELL", code=code, price=round(cur_adj, 2), raw_price=round(cur_raw, 2),
                     shares=half_shares, value_vnd=round(part_gross, 0), fee_vnd=round(part_fee, 0),
-                    score=sc.score_total, phase=wy.current_phase, reason=part_reason, pnl_pct=round(part_pnl_pct, 2),
+                    score=sc.score_total, phase=disp_phase, reason=part_reason, pnl_pct=round(part_pnl_pct, 2),
                 )))
 
                 pos["shares"] = rem_shares
@@ -569,7 +656,7 @@ def _step_day_portfolio(
             action_log.append(asdict(TradeActionLog(
                 date=date_str, action="SELL", code=code, price=round(cur_adj, 2), raw_price=round(cur_raw, 2),
                 shares=int(pos["shares"]), value_vnd=round(gross_val_vnd, 0), fee_vnd=round(exit_fee, 0),
-                score=sc.score_total, phase=wy.current_phase, reason=exit_reason, pnl_pct=round(net_pnl_pct, 2),
+                score=sc.score_total, phase=disp_phase, reason=exit_reason, pnl_pct=round(net_pnl_pct, 2),
             )))
             cooldowns[code] = rules.cooldown_bars
         else:
@@ -630,13 +717,23 @@ def _step_day_portfolio(
             if code in held_codes or code in cooldowns:
                 continue
             has_footprint = bool(wy.phase_d.sos_detected or wy.phase_d.lps_detected or wy.phase_c.spring_detected)
-            ok, reason = _evaluate_buy_signal(
+            ok_pre, _ = _evaluate_buy_signal(
                 feat, wy.phase_e.status, wy.is_pre_breakout, has_footprint, risk, sc, mkt_ctx, idx, rules,
                 score_bonus=macro_score_bonus,
                 allow_part2_today=allow_part2_today,
             )
-            if ok:
-                buy_candidates.append((sc.score_total, code, reason, feat, idx, base, wy, risk, sc))
+            if ok_pre:
+                st_num, _, d3, _ = _eval_4stage_for_pos(feat, idx, base, wy)
+                ok, reason = _evaluate_buy_signal(
+                    feat, wy.phase_e.status, wy.is_pre_breakout, has_footprint, risk, sc, mkt_ctx, idx, rules,
+                    score_bonus=macro_score_bonus,
+                    allow_part2_today=allow_part2_today,
+                    cycle_stage_num=st_num,
+                    dist_v4_risk=d3.risk_score,
+                    dist_v4_active=d3.active,
+                )
+                if ok:
+                    buy_candidates.append((sc.score_total, code, reason, feat, idx, base, wy, risk, sc))
 
         buy_candidates.sort(
             key=lambda x: (
@@ -673,7 +770,7 @@ def _step_day_portfolio(
         action_log.append(asdict(TradeActionLog(
             date=date_str, action="SELL", code=w_code, price=round(w_adj, 2), raw_price=round(w_raw, 2),
             shares=int(weak_pos["shares"]), value_vnd=round(w_gross, 0), fee_vnd=round(w_fee, 0),
-            score=w_sc.score_total, phase=w_wy.current_phase, reason=sell_reason, pnl_pct=round(w_pnl_pct, 2),
+            score=w_sc.score_total, phase=weak_pos.get("current_phase", w_wy.current_phase), reason=sell_reason, pnl_pct=round(w_pnl_pct, 2),
         )))
         cooldowns[w_code] = rules.cooldown_bars
         surviving_positions = [p for p in surviving_positions if p["code"] != w_code]
@@ -683,7 +780,7 @@ def _step_day_portfolio(
     did_sell_today = False
     if slots_free < 0.0 and surviving_positions:
         trigger_delev = False
-        reason_tag = "Vĩ mô M9" if m9_triggered else ("Phân phối TT P3" if mkt_part3_warning else ("FastBear" if is_fast_bear else mkt_ctx.vnindex_regime))
+        reason_tag = "Vĩ mô M9" if m9_triggered else ("Phân phối TT GĐ3" if mkt_part3_warning else ("FastBear" if is_fast_bear else mkt_ctx.vnindex_regime))
         if rules.explicit_deleverage_mode == "always" and max_pos_allowed > 0:
             trigger_delev = True
         elif rules.explicit_deleverage_mode == "fastbear":
@@ -781,15 +878,17 @@ def _step_day_portfolio(
             stop_px = max(risk.invalidation_price, px_adj * (1.0 - rules.max_stop_loss_pct))
             target_px = max(risk.target_low, px_adj * (1.0 + rules.min_target_pct))
 
+            is_s2_buy = sc.current_phase.endswith("(Re-Accum)")
+            entry_disp_phase = "GĐ2 • Phase D" if is_s2_buy else "GĐ1 • Phase D"
             surviving_positions.append(asdict(OpenPosition(
                 code=code, sector=sc.sector, entry_date=date_str,
                 entry_adj_price=round(px_adj, 2), entry_raw_price=round(px_raw, 2),
                 shares=shares, cost_basis_vnd=round(total_cost_vnd, 0), entry_fee_vnd=round(buy_fee, 0),
-                entry_score=sc.score_total, entry_phase=wy.current_phase, entry_reason=full_entry_reason,
+                entry_score=sc.score_total, entry_phase=entry_disp_phase, entry_reason=full_entry_reason,
                 stop_price=round(stop_px, 2), target_price=round(target_px, 2), peak_adj_price=round(px_adj, 2),
                 trailing_active=False, bars_held=0, earliest_sell_bar_left=rules.min_hold_bars_t_plus,
                 current_adj_price=round(px_adj, 2), current_raw_price=round(px_raw, 2),
-                current_score=sc.score_total, current_phase=wy.current_phase,
+                current_score=sc.score_total, current_phase=entry_disp_phase,
                 unrealized_pnl_vnd=round(-buy_fee, 0),
                 unrealized_pnl_pct=round((-buy_fee / total_cost_vnd) * 100.0, 2),
                 last_updated=date_str, slot_weight=alloc_slot,
@@ -797,7 +896,7 @@ def _step_day_portfolio(
             action_log.append(asdict(TradeActionLog(
                 date=date_str, action="BUY", code=code, price=round(px_adj, 2), raw_price=round(px_raw, 2),
                 shares=shares, value_vnd=round(gross_buy_vnd, 0), fee_vnd=round(buy_fee, 0),
-                score=sc.score_total, phase=wy.current_phase, reason=full_entry_reason, pnl_pct=None,
+                score=sc.score_total, phase=entry_disp_phase, reason=full_entry_reason, pnl_pct=None,
             )))
 
     # Append daily NAV snapshot
@@ -893,7 +992,7 @@ def summarize_paper_ledger(ledger: Dict[str, Any]) -> Dict[str, Any]:
 
 def _new_empty_ledger(start_date: str, rules: PaperTradingRules) -> Dict[str, Any]:
     return {
-        "strategy_version": "V3-3",
+        "strategy_version": STRATEGY_VERSION,
         "start_date": start_date,
         "last_processed_date": "",
         "initial_capital_vnd": rules.initial_capital_vnd,
@@ -929,7 +1028,7 @@ def update_live_paper_trading(
     existing_ledger = None
     if ledger_path.exists():
         loaded = json.loads(ledger_path.read_text(encoding="utf-8"))
-        if loaded.get("strategy_version") == "V3-3":
+        if loaded.get("strategy_version") == STRATEGY_VERSION:
             existing_ledger = loaded
 
     if existing_ledger is not None:
@@ -1023,7 +1122,7 @@ def build_paper_trading_payload(
 
     return {
         "rules": {
-            "strategy_version": "V3-3",
+            "strategy_version": STRATEGY_VERSION,
             "initial_capital_vnd": rules.initial_capital_vnd,
             "max_positions_normal": rules.max_positions,
             "max_positions_sideways": rules.max_positions_sideways,
@@ -1049,8 +1148,12 @@ def build_paper_trading_payload(
             "macro_m9_active_today": bool(latest_macro.get("m9_active", False)),
             "enable_part2_reaccum": rules.enable_part2_reaccum,
             "part2_min_score": rules.part2_min_score,
+            "block_stage3_max_risk": rules.block_stage3_max_risk,
+            "block_stage4_downtrend": rules.block_stage4_downtrend,
             "enable_part3_stock_exit": rules.enable_part3_stock_exit,
-            "part3_exit_min_profit_pct": max(rules.part3_exit_min_profit_pct, 4.0),
+            "part3_exit_min_profit_pct": rules.part3_exit_min_profit_pct,
+            "stage3_exit_min_risk": rules.stage3_exit_min_risk,
+            "stage4_invalid_min_risk": rules.stage4_invalid_min_risk,
             "enable_part3_market_guard": rules.enable_part3_market_guard,
             "part3_market_max_positions": rules.part3_market_max_positions,
             "market_part3_dist_days": int(latest_mkt_dist.get("dist_days_20", 0)),
