@@ -70,6 +70,10 @@ def export_static_site(
             "regimes": bt_summary.regime_table.to_dict("records"),
             "periods": bt_summary.period_table.to_dict("records"),
             "sensitivity": bt_summary.sensitivity_table.to_dict("records"),
+            "stage2_horizons": bt_summary.stage2_horizons.to_dict("records"),
+            "stage2_trailing": bt_summary.stage2_trailing_compare.to_dict("records"),
+            "stage3_dist": bt_summary.stage3_distribution_stats.to_dict("records"),
+            "stage4_markdown": bt_summary.stage4_markdown_stats.to_dict("records"),
             "equity_curves": svc._compute_equity_curves(bt_summary.trades_df),
             "params": {"target_pct": 0.07, "stop_pct": 0.05, "max_horizon": 20},
         }
@@ -105,6 +109,15 @@ def export_static_site(
         shutil.copy2(paper_trades_csv, out_dir / "data" / "paper_trades.csv")
     if paper_actions_csv.exists():
         shutil.copy2(paper_actions_csv, out_dir / "data" / "paper_actions.csv")
+    for slug, fn_prefix in [
+        ("stage2", "hose_stage2_top15"),
+        ("stage3", "hose_stage3_dist_top15"),
+        ("stage4_blacklist", "hose_stage4_blacklist_top15"),
+        ("stage4_watchlist", "hose_stage4_late_watchlist"),
+    ]:
+        p_extra = svc.config.output_dir / f"{fn_prefix}_{scan_date}.csv"
+        if p_extra.exists():
+            shutil.copy2(p_extra, out_dir / "data" / f"{slug}.csv")
 
     total_mb = sum(f.stat().st_size for f in out_dir.rglob("*") if f.is_file()) / (1024 * 1024)
     return {

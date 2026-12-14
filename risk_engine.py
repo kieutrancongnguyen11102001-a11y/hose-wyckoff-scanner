@@ -40,6 +40,12 @@ class RiskAssessment:
     top_risk_note: str
     market_context_penalty: float     # Points deducted if market headwind without resilience
     bot_capped_rr: float = 0.0        # R/R calculated using bot max -7.5% stop cap
+    trailing_stop_chandelier: float = 0.0
+    trailing_stop_ma20: float = 0.0
+    recommended_trailing_stop: float = 0.0
+    hose_stop_distance_pct: float = 0.0
+    hose_limit_trap_risk: bool = False
+    t_plus_trap_note: str = ""
 
 
 def evaluate_stock_risk(
@@ -258,6 +264,25 @@ def evaluate_stock_risk(
     risk_capped = max(c_now - capped_stop, c_now * 0.02)
     bot_capped_rr = round(max(0.0, target_mid - c_now) / risk_capped, 2)
 
+    # Stage 2 Trailing Stop (Chandelier Exit HH22 - 2.5*ATR vs MA20) & HOSE ±7%/T+2.5 trap diagnostics
+    hh22 = float(np.max(feat.high[max(0, idx - 21) : idx + 1]))
+    ts_chandelier = round(max(0.01, hh22 - 2.5 * atr_now), 2)
+    ma20_v = float(feat.ma20[idx]) if not np.isnan(feat.ma20[idx]) else c_now
+    ts_ma20 = round(max(0.01, ma20_v * 0.99), 2)
+    rec_ts = round(max(ts_chandelier, float(feat.ma50[idx]) * 0.985) if (not np.isnan(feat.ma50[idx]) and c_now > feat.ma50[idx]) else ts_chandelier, 2)
+    stop_dist_pct = round((c_now - invalidation) / max(c_now, 1e-9) * 100.0, 2)
+    fl_20 = int(feat.floor_days_20[idx]) if len(getattr(feat, "floor_days_20", [])) > idx else 0
+    zero_bid = bool(meta is not None and (getattr(meta, "ssi_bu_vol", 1.0) == 0.0 and getattr(meta, "ssi_sd_vol", 0.0) > 0.0))
+    limit_trap = bool(stop_dist_pct > 10.5 or fl_20 >= 1 or zero_bid)
+    trap_parts: List[str] = []
+    if stop_dist_pct > 10.5:
+        trap_parts.append(f"Khoảng cách SL {stop_dist_pct:.1f}% > 10.5% dễ kẹt 2 phiên sàn T+2.5")
+    if fl_20 >= 1:
+        trap_parts.append(f"Có {fl_20} phiên sàn gần ±7% trong 20p")
+    if zero_bid:
+        trap_parts.append("Trạng thái dư bán sàn / trắng bên mua phiên cuối")
+    t_plus_note = "; ".join(trap_parts) if trap_parts else "Rủi ro biên độ ±7% / kẹt T+2.5 ở mức kiểm soát"
+
     if expected_rr < 1.3 and not wyckoff.phase_e.status.startswith("E_"):
         warnings.append(f"Tỷ lệ Lợi nhuận/Rủi ro đến vùng mục tiêu còn thấp ({expected_rr:.2f}x)")
 
@@ -305,4 +330,10 @@ def evaluate_stock_risk(
         top_risk_note=top_risk,
         market_context_penalty=mkt_penalty,
         bot_capped_rr=bot_capped_rr,
+        trailing_stop_chandelier=ts_chandelier,
+        trailing_stop_ma20=ts_ma20,
+        recommended_trailing_stop=rec_ts,
+        hose_stop_distance_pct=stop_dist_pct,
+        hose_limit_trap_risk=limit_trap,
+        t_plus_trap_note=t_plus_note,
     )

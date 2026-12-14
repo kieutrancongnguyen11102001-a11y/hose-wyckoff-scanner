@@ -9,21 +9,22 @@ from typing import List, Optional
 
 import pandas as pd
 
-from accumulation_detector import detect_accumulation_base
+from accumulation_detector import detect_all_structures
 from backtesting import BacktestSummary, run_out_of_sample_backtest
 from config import DEFAULT_CONFIG, ScannerConfig
+from cycle_and_phase_classifier import classify_cycle_and_phase
 from data_cleaning import clean_market_data
 from data_provider import HOSEDataProvider
 from indicator_engine import build_feature_universe, compute_market_context
 from macro_provider import build_macro_m9_map
-from phase_classifier import LABEL_F, classify_wyckoff_phase, is_bearish_invalid_wyckoff
 from report_generator import (
     CandidateRecord,
     generate_markdown_report,
     save_daily_snapshots_and_diff,
+    select_stage_rankings,
 )
 from risk_engine import evaluate_stock_risk
-from scoring_engine import score_stock_candidate
+from scoring_engine import score_all_stages, score_stock_candidate
 from paper_trader import build_paper_trading_payload
 
 
@@ -54,40 +55,31 @@ def run_pipeline(
         if idx is None or idx < 220:
             continue
 
-        base = detect_accumulation_base(feat, idx, config)
-        wy = classify_wyckoff_phase(feat, base, idx)
+        structures = detect_all_structures(feat, idx, config)
+        cycle = classify_cycle_and_phase(feat, idx, structures=structures)
+        base = structures.accum_base
+        wy = cycle.wyckoff
         risk = evaluate_stock_risk(feat, meta, base, wy, market_ctx, idx, config, check_events_and_admin=True)
         score = score_stock_candidate(feat, meta, base, wy, risk, market_ctx, idx, config)
-        all_records.append(CandidateRecord(feat, meta, base, wy, risk, score, idx))
+        st_scores = score_all_stages(cycle, score)
+        all_records.append(CandidateRecord(feat, meta, base, wy, risk, score, idx, cycle_cls=cycle, stage_scores=st_scores))
 
-    # Filter and rank TOP 15 late-base (Part 1 Phase C/D) & Re-Accumulation (Part 2 Phase D) candidates
-    qualifying = [
-        rec
-        for rec in all_records
-        if not rec.risk.disqualified
-        and not is_bearish_invalid_wyckoff(rec.wyckoff)
-        and rec.wyckoff.stage_label != LABEL_F
-        and rec.wyckoff.current_phase != "Phase E (Re-Accum)"
-        and rec.score.score_total >= config.min_qualifying_score
-        and rec.wyckoff.phase_e.status != "E_CONFIRMED_EXTENDED"
-        and rec.score.proximity_to_resistance_pct >= -4.5
-    ]
-
-    qualifying.sort(
-        key=lambda r: (
-            r.wyckoff.is_pre_breakout,
-            r.risk.expected_rr >= 1.25,
-            r.score.score_total,
-        ),
-        reverse=True,
-    )
-    top15_records = qualifying[: config.top_n_output]
+    rankings = select_stage_rankings(all_records, config)
+    qualifying = rankings["stage1_qualifying"]
+    top15_records = rankings["stage1_top15"]
 
     all_records.sort(key=lambda r: (not r.risk.disqualified, r.wyckoff.is_pre_breakout, r.score.score_total), reverse=True)
     full_df = pd.DataFrame([r.to_flat_row() for r in all_records])
     top15_df = pd.DataFrame([r.to_top15_row() for r in top15_records])
 
-    snapshot_paths = save_daily_snapshots_and_diff(full_df, top15_df, scan_date, config)
+    stage_dfs = {
+        "stage2_top15": pd.DataFrame([r.to_stage2_top15_row() for r in rankings["stage2_top15"]]),
+        "stage3_dist_top15": pd.DataFrame([r.to_stage3_top15_row() for r in rankings["stage3_top15"]]),
+        "stage4_blacklist_top15": pd.DataFrame([r.to_stage4_top15_row() for r in rankings["stage4_blacklist_top15"]]),
+        "stage4_late_watchlist": pd.DataFrame([r.to_stage4_watchlist_row() for r in rankings["stage4_watchlist_top10"]]),
+    }
+
+    snapshot_paths = save_daily_snapshots_and_diff(full_df, top15_df, scan_date, config, stage_dfs=stage_dfs)
 
     bt_summary: Optional[BacktestSummary] = None
     if run_backtest:
@@ -104,6 +96,10 @@ def run_pipeline(
                     "regimes": bt_summary.regime_table.to_dict("records"),
                     "periods": bt_summary.period_table.to_dict("records"),
                     "sensitivity": bt_summary.sensitivity_table.to_dict("records"),
+                    "stage2_horizons": bt_summary.stage2_horizons.to_dict("records"),
+                    "stage2_trailing": bt_summary.stage2_trailing_compare.to_dict("records"),
+                    "stage3_dist": bt_summary.stage3_distribution_stats.to_dict("records"),
+                    "stage4_markdown": bt_summary.stage4_markdown_stats.to_dict("records"),
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -120,6 +116,7 @@ def run_pipeline(
         audit_info=bundle.audit_info,
         snapshot_paths=snapshot_paths,
         config=config,
+        stage_rankings=rankings,
     )
 
     vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= scan_date]
@@ -138,6 +135,11 @@ def run_pipeline(
         "evaluated_count": len(all_records),
         "qualifying_count": len(qualifying),
         "top15_codes": [r.score.code for r in top15_records],
+        "stage2_top15_codes": [r.score.code for r in rankings["stage2_top15"]],
+        "stage3_top15_codes": [r.score.code for r in rankings["stage3_top15"]],
+        "stage4_blacklist_codes": [r.score.code for r in rankings["stage4_blacklist_top15"]],
+        "stage4_watchlist_codes": [r.score.code for r in rankings["stage4_watchlist_top10"]],
+        "cycle_breadth": rankings["cycle_breadth"],
         "report_path": str(report_path),
         "snapshot_paths": snapshot_paths,
         "market_regime": market_ctx.vnindex_regime,

@@ -17,19 +17,24 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from accumulation_detector import detect_accumulation_base
+from accumulation_detector import detect_all_structures
 from backtesting import BacktestSummary, run_out_of_sample_backtest
 from chart_engine import build_wyckoff_chart_payload
 from config import DEFAULT_CONFIG, ScannerConfig
+from cycle_and_phase_classifier import CYCLE_STAGE_1, classify_cycle_and_phase
 from data_cleaning import CleanedMarketData, clean_market_data
 from data_provider import HOSEDataProvider, MarketDataBundle
 from indicator_engine import MarketContext, StockFeatureSeries, build_feature_universe, compute_market_context
 from macro_provider import build_macro_m9_map
-from phase_classifier import LABEL_F, classify_wyckoff_phase, is_bearish_invalid_wyckoff
 from paper_trader import build_paper_trading_payload
-from report_generator import CandidateRecord, generate_markdown_report, save_daily_snapshots_and_diff
+from report_generator import (
+    CandidateRecord,
+    generate_markdown_report,
+    save_daily_snapshots_and_diff,
+    select_stage_rankings,
+)
 from risk_engine import evaluate_stock_risk
-from scoring_engine import score_stock_candidate
+from scoring_engine import score_all_stages, score_stock_candidate
 from wyckoff_v3 import build_market_distribution_map
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -78,6 +83,7 @@ class ScannerService:
         self.records_by_code: Dict[str, CandidateRecord] = {}
         self.all_records: List[CandidateRecord] = []
         self.top15_records: List[CandidateRecord] = []
+        self.stage_rankings: Dict[str, Any] = {}
         self.backtest_payload: Optional[Dict[str, Any]] = None
         self.paper_trading_payload: Optional[Dict[str, Any]] = None
 
@@ -122,34 +128,19 @@ class ScannerService:
                 idx = feat.date_to_idx.get(scan_date)
                 if idx is None or idx < 220:
                     continue
-                base = detect_accumulation_base(feat, idx, self.config)
-                wy = classify_wyckoff_phase(feat, base, idx)
+                structures = detect_all_structures(feat, idx, self.config)
+                cycle = classify_cycle_and_phase(feat, idx, structures=structures)
+                base = structures.accum_base
+                wy = cycle.wyckoff
                 risk = evaluate_stock_risk(feat, meta, base, wy, market_ctx, idx, self.config, check_events_and_admin=True)
                 score = score_stock_candidate(feat, meta, base, wy, risk, market_ctx, idx, self.config)
-                rec = CandidateRecord(feat, meta, base, wy, risk, score, idx)
+                st_scores = score_all_stages(cycle, score)
+                rec = CandidateRecord(feat, meta, base, wy, risk, score, idx, cycle_cls=cycle, stage_scores=st_scores)
                 all_records.append(rec)
                 by_code[code] = rec
 
-            qualifying = [
-                rec
-                for rec in all_records
-                if not rec.risk.disqualified
-                and not is_bearish_invalid_wyckoff(rec.wyckoff)
-                and rec.wyckoff.stage_label != LABEL_F
-                and rec.wyckoff.current_phase != "Phase E (Re-Accum)"
-                and rec.score.score_total >= self.config.min_qualifying_score
-                and rec.wyckoff.phase_e.status != "E_CONFIRMED_EXTENDED"
-                and rec.score.proximity_to_resistance_pct >= -4.5
-            ]
-            qualifying.sort(
-                key=lambda r: (
-                    r.wyckoff.is_pre_breakout,
-                    r.risk.expected_rr >= 1.25,
-                    r.score.score_total,
-                ),
-                reverse=True,
-            )
-            top15 = qualifying[: self.config.top_n_output]
+            rankings = select_stage_rankings(all_records, self.config)
+            top15 = rankings["stage1_top15"]
             all_records.sort(
                 key=lambda r: (not r.risk.disqualified, r.wyckoff.is_pre_breakout, r.score.score_total),
                 reverse=True,
@@ -162,11 +153,18 @@ class ScannerService:
             self.records_by_code = by_code
             self.all_records = all_records
             self.top15_records = top15
+            self.stage_rankings = rankings
 
             # Save latest scan snapshots cleanly if not yet archived for today
             full_df = pd.DataFrame([r.to_flat_row() for r in all_records])
             top15_df = pd.DataFrame([r.to_top15_row() for r in top15])
-            snap_paths = save_daily_snapshots_and_diff(full_df, top15_df, scan_date, self.config)
+            stage_dfs = {
+                "stage2_top15": pd.DataFrame([r.to_stage2_top15_row() for r in rankings["stage2_top15"]]),
+                "stage3_dist_top15": pd.DataFrame([r.to_stage3_top15_row() for r in rankings["stage3_top15"]]),
+                "stage4_blacklist_top15": pd.DataFrame([r.to_stage4_top15_row() for r in rankings["stage4_blacklist_top15"]]),
+                "stage4_late_watchlist": pd.DataFrame([r.to_stage4_watchlist_row() for r in rankings["stage4_watchlist_top10"]]),
+            }
+            snap_paths = save_daily_snapshots_and_diff(full_df, top15_df, scan_date, self.config, stage_dfs=stage_dfs)
 
             # Load existing backtest summary & trades if present on disk
             self._load_cached_backtest(scan_date)
@@ -181,6 +179,7 @@ class ScannerService:
                     audit_info=bundle.audit_info,
                     snapshot_paths=snap_paths,
                     config=self.config,
+                    stage_rankings=rankings,
                 )
             self._ready_event.set()
 
@@ -244,6 +243,10 @@ class ScannerService:
                 "regimes": summary.regime_table.to_dict("records"),
                 "periods": summary.period_table.to_dict("records"),
                 "sensitivity": summary.sensitivity_table.to_dict("records"),
+                "stage2_horizons": summary.stage2_horizons.to_dict("records"),
+                "stage2_trailing": summary.stage2_trailing_compare.to_dict("records"),
+                "stage3_dist": summary.stage3_distribution_stats.to_dict("records"),
+                "stage4_markdown": summary.stage4_markdown_stats.to_dict("records"),
                 "equity_curves": self._compute_equity_curves(summary.trades_df),
                 "params": {
                     "target_pct": req.target_pct,
@@ -301,6 +304,17 @@ class ScannerService:
         row["spring_detected"] = rec.wyckoff.phase_c.spring_detected
         row["sos_detected"] = rec.wyckoff.phase_d.sos_detected
         row["lps_detected"] = rec.wyckoff.phase_d.lps_detected
+        if rec.cycle_cls is not None:
+            row["t_plus_trap_note"] = rec.risk.t_plus_trap_note
+            row["hose_limit_trap_risk"] = rec.risk.hose_limit_trap_risk
+            row["markdown_action_note"] = rec.cycle_cls.markdown.action_note
+            row["dist_action_group"] = rec.cycle_cls.distribution_v4.action_group
+            row["markup_action_group"] = rec.cycle_cls.markup.action_group
+            row["dist_next_support"] = rec.cycle_cls.distribution_v4.next_support_if_broken
+            row["dist_est_downside_pct"] = rec.cycle_cls.distribution_v4.est_downside_pct
+            row["markdown_invalidation"] = rec.cycle_cls.markdown.invalidation_price
+            row["markdown_threatened_low"] = rec.cycle_cls.markdown.threatened_low
+            row["markdown_bounce_trap_res"] = rec.cycle_cls.markdown.bounce_trap_resistance
         return row
 
     def get_overview(self) -> Dict[str, Any]:
@@ -404,6 +418,13 @@ class ScannerService:
                     "label_counts": label_counts,
                     "bucket_counts": bucket_counts,
                 },
+                "cycle_breadth": (self.stage_rankings or {}).get("cycle_breadth", {}),
+                "stage_lists": {
+                    "stage2_top15": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage2_top15", [])],
+                    "stage3_top15": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage3_top15", [])],
+                    "stage4_blacklist_top15": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage4_blacklist_top15", [])],
+                    "stage4_watchlist_top10": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage4_watchlist_top10", [])],
+                },
                 "sectors": sectors,
                 "vnindex_series": vni_series,
                 "top15": [self._serialize_summary_row(r, is_top15=True) for r in self.top15_records],
@@ -433,6 +454,7 @@ class ScannerService:
                 market_ctx=self.market_ctx,
                 idx=rec.idx,
                 lookback_bars=lookback_bars,
+                cycle_cls=rec.cycle_cls,
             )
 
 
@@ -476,6 +498,7 @@ def api_stocks(
     search: str = Query(default=""),
     sector: str = Query(default=""),
     phase: str = Query(default=""),
+    cycle: str = Query(default=""),
     bucket: str = Query(default=""),
     min_score: float = Query(default=0.0),
     include_disqualified: bool = Query(default=False),
@@ -490,6 +513,8 @@ def api_stocks(
         if q and q not in r["code"] and q not in str(r["company_name"]).upper():
             continue
         if sector and r["sector"] != sector:
+            continue
+        if cycle and r.get("primary_cycle", CYCLE_STAGE_1) != cycle:
             continue
         if phase and phase not in r["current_phase"]:
             continue
@@ -539,6 +564,14 @@ def api_export_csv(kind: str) -> FileResponse:
         path = service.config.output_dir / f"hose_top15_{d}.csv"
     elif kind == "full":
         path = service.config.output_dir / f"hose_full_scan_{d}.csv"
+    elif kind == "stage2":
+        path = service.config.output_dir / f"hose_stage2_top15_{d}.csv"
+    elif kind == "stage3":
+        path = service.config.output_dir / f"hose_stage3_dist_top15_{d}.csv"
+    elif kind == "stage4-blacklist":
+        path = service.config.output_dir / f"hose_stage4_blacklist_top15_{d}.csv"
+    elif kind == "stage4-watchlist":
+        path = service.config.output_dir / f"hose_stage4_late_watchlist_{d}.csv"
     elif kind == "paper-trades":
         path = service.config.base_dir / "paper_trading" / "live_trades.csv"
     elif kind == "paper-actions":

@@ -13,11 +13,20 @@ import pandas as pd
 from accumulation_detector import BaseStructure
 from backtesting import BacktestSummary
 from config import DEFAULT_CONFIG, ScannerConfig
+from cycle_and_phase_classifier import (
+    CYCLE_NAMES_VI,
+    CYCLE_STAGE_1,
+    CYCLE_STAGE_2,
+    CYCLE_STAGE_3,
+    CYCLE_STAGE_4,
+    CycleClassification,
+    LABEL_F,
+)
 from data_cleaning import CleanedMarketData, StockMetadata
 from indicator_engine import MarketContext, StockFeatureSeries
-from phase_classifier import LABEL_C, LABEL_D, LABEL_E, WyckoffClassification
+from phase_classifier import LABEL_C, LABEL_D, LABEL_E, WyckoffClassification, is_bearish_invalid_wyckoff
 from risk_engine import RiskAssessment
-from scoring_engine import StockScoreResult
+from scoring_engine import MultiStageScores, StockScoreResult
 
 
 @dataclass
@@ -31,6 +40,8 @@ class CandidateRecord:
     risk: RiskAssessment
     score: StockScoreResult
     idx: int
+    cycle_cls: Optional[CycleClassification] = None
+    stage_scores: Optional[MultiStageScores] = None
 
     def to_top15_row(self) -> Dict[str, Any]:
         """Serialize into the exact 20 required output columns."""
@@ -69,16 +80,24 @@ class CandidateRecord:
         }
 
     def to_flat_row(self) -> Dict[str, Any]:
-        """Serialize rich numeric columns for full CSV & daily delta comparison."""
+        """Serialize rich numeric columns for full CSV & daily delta comparison across 4 Stages."""
         re = getattr(self.wyckoff, "reaccum", None)
         p3 = getattr(self.wyckoff, "part3_dist", None)
         is_p2 = bool(self.wyckoff.current_phase.endswith("(Re-Accum)") and re is not None and re.found)
+        cc = self.cycle_cls
+        mk = cc.markup if cc is not None else None
+        d3 = cc.distribution_v4 if cc is not None else None
+        md4 = cc.markdown if cc is not None else None
         return {
             "code": self.score.code,
             "sector": self.score.sector,
             "date": self.score.date,
             "raw_close": self.score.raw_close,
             "adj_close": self.score.close,
+            "primary_cycle": cc.primary_cycle if cc is not None else CYCLE_STAGE_1,
+            "cycle_stage_num": cc.cycle_stage_num if cc is not None else 1,
+            "cycle_name_vi": cc.cycle_name_vi if cc is not None else CYCLE_NAMES_VI[CYCLE_STAGE_1],
+            "hysteresis_confirmed": cc.hysteresis_confirmed if cc is not None else True,
             "score_total": self.score.score_total,
             "score_base_20": self.score.score_base_structure,
             "score_sell_weak_20": self.score.score_selling_weakness,
@@ -97,6 +116,21 @@ class CandidateRecord:
             "part2_pattern": re.pattern_type if (re is not None and re.found) else "NONE",
             "part3_phase": p3.dist_phase if p3 is not None else "NONE",
             "part3_dist_score": p3.dist_score if p3 is not None else 0.0,
+            "stage2_markup_score": mk.score_total if mk is not None else 0.0,
+            "markup_state": mk.markup_state if mk is not None else "NONE",
+            "markup_label": mk.markup_label if mk is not None else "",
+            "is_continuation": mk.is_continuation if mk is not None else False,
+            "ext_ma20_pct": mk.ext_ma20_pct if mk is not None else 0.0,
+            "climax_risk": mk.climax_risk if mk is not None else 0.0,
+            "trailing_stop": mk.trailing_stop if mk is not None else self.risk.recommended_trailing_stop,
+            "stage3_dist_risk": d3.risk_score if d3 is not None else self.risk.distribution_risk_score,
+            "dist_v4_phase": d3.dist_phase if d3 is not None else "NONE",
+            "is_pre_breakdown": d3.is_pre_breakdown if d3 is not None else False,
+            "reaccum_overlap_pct": d3.reaccum_overlap_pct if d3 is not None else 0.0,
+            "stage4_markdown_risk": md4.risk_score if md4 is not None else 0.0,
+            "markdown_state": md4.markdown_state if md4 is not None else "NONE",
+            "stage4_exhaustion_score": md4.exhaustion_score if md4 is not None else 0.0,
+            "rs_rank_20d": float(self.feat.rs_rank_20d[self.idx]) if len(self.feat.rs_rank_20d) > self.idx else 50.0,
             "dist_to_resistance_pct": self.score.proximity_to_resistance_pct,
             "vol_ratio20": self.score.vol_ratio20,
             "adtv20_bn": self.score.adtv20_bn,
@@ -115,6 +149,110 @@ class CandidateRecord:
             "top_risk": self.risk.top_risk_note,
         }
 
+    def to_stage2_top15_row(self) -> Dict[str, Any]:
+        """Serialize Stage-2 Markup candidate into standardized 20-column table."""
+        assert self.cycle_cls is not None
+        mk = self.cycle_cls.markup
+        hl = "; ".join(mk.highlights[:2]) if mk.highlights else "Xu hướng tăng Stage 2"
+        miss = mk.missing_confirmations[0] if mk.missing_confirmations else "Đã sẵn sàng điểm tiếp diễn"
+        return {
+            "Mã cổ phiếu": self.score.code,
+            "Ngành": self.score.sector,
+            "Giá đóng cửa & Ngày": f"{self.score.raw_close:.2f} ({self.score.date})",
+            "Điểm Markup /100": mk.score_total,
+            "Trạng thái Markup": mk.markup_state,
+            "Nhãn phân loại": mk.markup_label,
+            "Mở rộng vs MA20 (%)": f"{mk.ext_ma20_pct:+.1f}%",
+            "Vùng hỗ trợ động": f"{mk.support_level:.2f}",
+            "Kháng cự tiếp diễn": f"{mk.resistance_level:.2f}",
+            "Cách KC tiếp diễn (%)": f"{mk.dist_to_resistance_pct:+.1f}%",
+            "KL / TB20 phiên": f"{self.score.vol_ratio20:.2f}x",
+            "Phiên phân phối (20p)": mk.dist_days_20,
+            "Climax Risk (/100)": mk.climax_risk,
+            "Mức Trailing Stop": f"{mk.trailing_stop:.2f} ({mk.trailing_method})",
+            "Dấu hiệu nổi bật": hl,
+            "Xác nhận còn thiếu": miss,
+            "Vùng mục tiêu": f"{mk.target_low:.2f} - {mk.target_high:.2f}",
+            "Điểm vô hiệu hóa": mk.invalidation_price,
+            "Tỷ lệ R/R": mk.expected_rr,
+            "Nhóm hành động": mk.action_group,
+        }
+
+    def to_stage3_top15_row(self) -> Dict[str, Any]:
+        """Serialize Stage-3 Distribution warning candidate into exact 20-column table."""
+        assert self.cycle_cls is not None
+        d3 = self.cycle_cls.distribution_v4
+        hl = "; ".join(d3.highlights[:2]) if d3.highlights else "Dấu hiệu cung bán vùng đỉnh"
+        miss = d3.missing_confirmations[0] if d3.missing_confirmations else "Đã có đủ bằng chứng gãy nền"
+        return {
+            "Mã": self.score.code,
+            "Ngành": self.score.sector,
+            "Giá & Ngày": f"{self.score.raw_close:.2f} ({self.score.date})",
+            "Điểm rủi ro /100": d3.risk_score,
+            "Phase phân phối": f"{d3.dist_phase} ({d3.phase_e_substate})" if d3.phase_e_substate != "NONE" else d3.dist_phase,
+            "Độ tin cậy": f"{d3.phase_confidence:.0f}% (Overlap P2: {d3.reaccum_overlap_pct:.0f}%)",
+            "Phiên đỉnh": d3.box_window,
+            "Hỗ trợ đáy hộp": round(d3.support_level, 2),
+            "Kháng cự đỉnh hộp": round(d3.resistance_level, 2),
+            "Cách đáy hộp (%)": f"{d3.dist_to_support_pct:+.1f}%",
+            "KL giảm/KL tăng": f"{d3.down_up_vol_ratio:.2f}x",
+            "Dấu hiệu phân phối": hl,
+            "Thiếu xác nhận gãy": miss,
+            "Kích hoạt gãy nền": d3.breakdown_trigger,
+            "Xác nhận Breakdown": d3.confirm_rule,
+            "Vô hiệu hóa PP": d3.invalidation_price,
+            "Hỗ trợ kế tiếp": d3.next_support_if_broken,
+            "Rủi ro giảm ước tính": f"{d3.est_downside_pct:.1f}%",
+            "Trạng thái RS": d3.rs_status,
+            "Hành động & Rủi ro": f"{d3.action_group}",
+        }
+
+    def to_stage4_top15_row(self) -> Dict[str, Any]:
+        """Serialize Stage-4 Blacklist Markdown stock into standardized 20-column table."""
+        assert self.cycle_cls is not None
+        md4 = self.cycle_cls.markdown
+        rk = float(self.feat.rs_rank_20d[self.idx]) if len(self.feat.rs_rank_20d) > self.idx else 50.0
+        hl = "; ".join(md4.highlights[:2]) if md4.highlights else "Xu hướng giảm chủ đạo"
+        miss = md4.missing_phase_a_signals[0] if md4.missing_phase_a_signals else "Chưa có dấu hiệu tạo đáy"
+        return {
+            "Mã": self.score.code,
+            "Ngành": self.score.sector,
+            "Giá & Ngày": f"{self.score.raw_close:.2f} ({self.score.date})",
+            "Điểm rủi ro giảm /100": md4.risk_score,
+            "Nhịp & Nhãn Markdown": f"{md4.markdown_state} [{md4.markdown_label}]",
+            "Dốc MA20 (5p%)": f"{md4.ma20_slope_5d:+.2f}%",
+            "Dốc MA50 (10p%)": f"{md4.ma50_slope_10d:+.2f}%",
+            "Phiên giảm >=4%/Sàn": f"{md4.heavy_down_days_30}p / {md4.floor_days_20} sàn",
+            "KC bẫy hồi (MA20)": md4.bounce_trap_resistance,
+            "Đáy đe dọa": md4.threatened_low,
+            "Cách đáy (%)": f"{md4.dist_to_low_pct:+.1f}%",
+            "KL hồi/giảm": f"{md4.up_down_vol_ratio:.2f}x",
+            "RS Percentile": f"{rk:.0f}%",
+            "Kiệt sức bán /100": md4.exhaustion_score,
+            "Dấu hiệu Tái PP": hl,
+            "Rủi ro thanh khoản": self.risk.t_plus_trap_note,
+            "Hủy kịch bản giảm": md4.invalidation_price,
+            "Lý do cấm bắt đáy": miss,
+            "Mức độ cảnh báo": md4.risk_band,
+            "Hành động": md4.action_note,
+        }
+
+    def to_stage4_watchlist_row(self) -> Dict[str, Any]:
+        """Serialize Stage-4 Late Markdown (Exhaustion >= 70) into Pre-Phase A Watchlist row."""
+        assert self.cycle_cls is not None
+        md4 = self.cycle_cls.markdown
+        return {
+            "Mã": self.score.code,
+            "Ngành": self.score.sector,
+            "Giá & Ngày": f"{self.score.raw_close:.2f} ({self.score.date})",
+            "Điểm Kiệt sức /100": md4.exhaustion_score,
+            "Điểm Rủi ro giảm /100": md4.risk_score,
+            "RSI(14)": round(float(self.feat.rsi14[self.idx]), 1),
+            "Đáy đe dọa": md4.threatened_low,
+            "Bằng chứng còn thiếu để vào GĐ1": "; ".join(md4.missing_phase_a_signals) or "Chờ AR + ST cạn cung",
+            "Quy tắc an toàn": "KHÔNG MUA SỚM — Chỉ theo dõi chuyển sang Phase A Tích lũy",
+        }
+
 
 def _df_to_markdown(df: pd.DataFrame) -> str:
     """Render DataFrame to clean GitHub-flavored markdown table without external tabulate quirks."""
@@ -130,11 +268,105 @@ def _df_to_markdown(df: pd.DataFrame) -> str:
     return "\n".join([header, sep, *rows])
 
 
+def select_stage_rankings(
+    all_records: List[CandidateRecord],
+    config: ScannerConfig = DEFAULT_CONFIG,
+) -> Dict[str, Any]:
+    """Single shared router selecting TOP 15 lists across all 4 Wyckoff Stages + Stage 4 Watchlist."""
+    # Stage 1 Accumulation (TOP 15)
+    s1_qual = [
+        rec
+        for rec in all_records
+        if not rec.risk.disqualified
+        and not is_bearish_invalid_wyckoff(rec.wyckoff)
+        and rec.wyckoff.stage_label != LABEL_F
+        and rec.wyckoff.current_phase != "Phase E (Re-Accum)"
+        and rec.score.score_total >= config.min_qualifying_score
+        and rec.wyckoff.phase_e.status != "E_CONFIRMED_EXTENDED"
+        and rec.score.proximity_to_resistance_pct >= -4.5
+    ]
+    s1_qual.sort(key=lambda r: (r.wyckoff.is_pre_breakout, r.risk.expected_rr >= 1.25, r.score.score_total), reverse=True)
+
+    # Stage 2 Markup & Continuation TOP 15
+    s2_cands = [
+        rec
+        for rec in all_records
+        if rec.cycle_cls is not None
+        and rec.risk.liquidity_ok
+        and (rec.cycle_cls.primary_cycle == CYCLE_STAGE_2 or rec.cycle_cls.markup.active)
+        and rec.cycle_cls.markup.score_total >= 55.0
+    ]
+    s2_cands.sort(key=lambda r: (r.cycle_cls.markup.is_continuation, r.cycle_cls.markup.score_total), reverse=True)  # type: ignore[union-attr]
+
+    # Stage 3 Distribution Risk TOP 15
+    s3_cands = [
+        rec
+        for rec in all_records
+        if rec.cycle_cls is not None
+        and rec.risk.liquidity_ok
+        and (rec.cycle_cls.distribution_v4.active or rec.cycle_cls.distribution_v4.risk_score >= 55.0)
+        and rec.cycle_cls.distribution_v4.risk_score >= 50.0
+    ]
+    s3_cands.sort(key=lambda r: (r.cycle_cls.distribution_v4.is_pre_breakdown, r.cycle_cls.distribution_v4.risk_score), reverse=True)  # type: ignore[union-attr]
+
+    # Stage 4 Markdown Blacklist TOP 15 & Late Markdown Watchlist TOP 10
+    s4_black = [
+        rec
+        for rec in all_records
+        if rec.cycle_cls is not None
+        and rec.risk.liquidity_ok
+        and (rec.cycle_cls.markdown.active or rec.cycle_cls.primary_cycle == CYCLE_STAGE_4)
+        and rec.cycle_cls.markdown.risk_score >= 55.0
+        and rec.cycle_cls.markdown.group_type != "LATE_MARKDOWN_WATCHLIST"
+    ]
+    s4_black.sort(key=lambda r: r.cycle_cls.markdown.risk_score, reverse=True)  # type: ignore[union-attr]
+
+    s4_watch = [
+        rec
+        for rec in all_records
+        if rec.cycle_cls is not None
+        and rec.risk.liquidity_ok
+        and rec.cycle_cls.markdown.active
+        and rec.cycle_cls.markdown.exhaustion_score >= 70.0
+    ]
+    s4_watch.sort(key=lambda r: r.cycle_cls.markdown.exhaustion_score, reverse=True)  # type: ignore[union-attr]
+
+    # Market Breadth by Cycle across all evaluated stocks
+    n_tot = max(1, len(all_records))
+    counts = {CYCLE_STAGE_1: 0, CYCLE_STAGE_2: 0, CYCLE_STAGE_3: 0, CYCLE_STAGE_4: 0}
+    for r in all_records:
+        pc = r.cycle_cls.primary_cycle if r.cycle_cls is not None else CYCLE_STAGE_1
+        counts[pc] = counts.get(pc, 0) + 1
+    breadth = {
+        "total": len(all_records),
+        "stage1_count": counts[CYCLE_STAGE_1],
+        "stage1_pct": round(counts[CYCLE_STAGE_1] / n_tot * 100.0, 1),
+        "stage2_count": counts[CYCLE_STAGE_2],
+        "stage2_pct": round(counts[CYCLE_STAGE_2] / n_tot * 100.0, 1),
+        "stage3_count": counts[CYCLE_STAGE_3],
+        "stage3_pct": round(counts[CYCLE_STAGE_3] / n_tot * 100.0, 1),
+        "stage4_count": counts[CYCLE_STAGE_4],
+        "stage4_pct": round(counts[CYCLE_STAGE_4] / n_tot * 100.0, 1),
+        "late_watchlist_count": len(s4_watch),
+    }
+
+    return {
+        "stage1_qualifying": s1_qual,
+        "stage1_top15": s1_qual[: config.top_n_output],
+        "stage2_top15": s2_cands[: config.top_n_output],
+        "stage3_top15": s3_cands[: config.top_n_output],
+        "stage4_blacklist_top15": s4_black[: config.top_n_output],
+        "stage4_watchlist_top10": s4_watch[:10],
+        "cycle_breadth": breadth,
+    }
+
+
 def save_daily_snapshots_and_diff(
     full_df: pd.DataFrame,
     top15_df: pd.DataFrame,
     scan_date: str,
     config: ScannerConfig = DEFAULT_CONFIG,
+    stage_dfs: Optional[Dict[str, pd.DataFrame]] = None,
 ) -> Dict[str, Any]:
     """Archive daily scan CSV/JSON and compare score deltas vs previous scan date."""
     config.output_dir.mkdir(parents=True, exist_ok=True)
@@ -168,12 +400,21 @@ def save_daily_snapshots_and_diff(
     full_df.to_csv(full_path, index=False, encoding="utf-8-sig")
     top15_df.to_csv(top15_path, index=False, encoding="utf-8-sig")
     full_df.to_csv(hist_csv, index=False, encoding="utf-8-sig")
+
+    extra_csvs: Dict[str, str] = {}
+    if stage_dfs:
+        for key, df_val in stage_dfs.items():
+            p_out = config.output_dir / f"hose_{key}_{scan_date}.csv"
+            df_val.to_csv(p_out, index=False, encoding="utf-8-sig")
+            extra_csvs[key] = str(p_out)
+
     hist_json.write_text(
         json.dumps(
             {
                 "scan_date": scan_date,
                 "top15": top15_df.to_dict("records"),
                 "summary_counts": full_df["stage_label"].value_counts().to_dict(),
+                "cycle_counts": full_df["primary_cycle"].value_counts().to_dict() if "primary_cycle" in full_df.columns else {},
             },
             ensure_ascii=False,
             indent=2,
@@ -185,6 +426,7 @@ def save_daily_snapshots_and_diff(
         "top15_csv": str(top15_path),
         "history_csv": str(hist_csv),
         "history_json": str(hist_json),
+        "extra_csvs": extra_csvs,
         **diff_info,
     }
 
@@ -254,6 +496,41 @@ def _build_top5_deep_dive(rec: CandidateRecord, rank: int, market_ctx: MarketCon
     return "\n".join(lines)
 
 
+def _build_stage3_top5_deep_dive(rec: CandidateRecord, rank: int) -> str:
+    """Deep-dive risk warning analysis for TOP 5 Stage-3 Distribution stocks."""
+    assert rec.cycle_cls is not None
+    d3 = rec.cycle_cls.distribution_v4
+    return "\n".join([
+        f"### #{rank}. {rec.score.code} — {rec.meta.company_name} ({rec.score.sector})",
+        f"- **Rủi ro Phân phối:** `{d3.risk_score}/100` | **{d3.dist_phase}** (`{d3.dist_label}`) | Overlap Tái tích lũy: `{d3.reaccum_overlap_pct:.0f}%` | Hành động: **{d3.action_group}**",
+        f"- **Cấu trúc điểm rủi ro:** Bối cảnh & hộp lỏng `{d3.score_context_20}/20` • Áp lực cung `{d3.score_supply_20}/20` • Mất cân đối KL `{d3.score_vol_imb_15}/15` • Đỉnh thấp dần `{d3.score_lh_press_15}/15` • RS yếu `{d3.score_rs_10}/10` • UTAD/SOW `{d3.score_utad_sow_10}/10` • Dòng tiền & thanh khoản `{d3.score_flow_liq_10}/10`",
+        f"- **Mốc kỹ thuật vùng đỉnh:** Hộp `{d3.box_window}`p (`{d3.support_level:.2f} - {d3.resistance_level:.2f}`), cách đáy hộp `{d3.dist_to_support_pct:+.1f}%`, tỷ lệ KL giảm/tăng `{d3.down_up_vol_ratio:.2f}x`. Kích hoạt gãy nền `< {d3.breakdown_trigger:.2f}` (mục tiêu rủi ro `{d3.next_support_if_broken:.2f}`, ước tính `{d3.est_downside_pct:.1f}%`). Vô hiệu hóa phân phối nếu vượt `{d3.invalidation_price:.2f}` kèm cầu bền vững.",
+    ])
+
+
+def _build_stage4_top5_deep_dive(rec: CandidateRecord, rank: int) -> str:
+    """Deep-dive bull-trap & falling-knife warning analysis for TOP 5 Stage-4 Blacklist stocks."""
+    assert rec.cycle_cls is not None
+    md4 = rec.cycle_cls.markdown
+    return "\n".join([
+        f"### #{rank}. {rec.score.code} — {rec.meta.company_name} ({rec.score.sector})",
+        f"- **Điểm Rủi ro Đè giá:** `{md4.risk_score}/100` | **Kiệt sức bán:** `{md4.exhaustion_score}/100` | `{md4.markdown_state}` (`{md4.markdown_label}`) | **{md4.action_note}**",
+        f"- **Vì sao là bẫy hồi / cấm bắt đáy:** Dốc MA20 `{md4.ma20_slope_5d:+.2f}%`, MA50 `{md4.ma50_slope_10d:+.2f}%`; có `{md4.heavy_down_days_30}` phiên giảm `>=4%` trong 30p (`{md4.floor_days_20}` phiên sàn); tỷ lệ KL hồi/giảm chỉ `{md4.up_down_vol_ratio:.2f}x`. Kháng cự bẫy hồi quanh `{md4.bounce_trap_resistance:.2f}`, đáy đang đe dọa `{md4.threatened_low:.2f}`. Chỉ hủy kịch bản giảm khi vượt bền vững trên `{md4.invalidation_price:.2f}`.",
+    ])
+
+
+def _build_stage2_top5_deep_dive(rec: CandidateRecord, rank: int) -> str:
+    """Deep-dive continuation / re-accumulation / trailing analysis for TOP 5 Stage-2 Markup stocks."""
+    assert rec.cycle_cls is not None
+    mk = rec.cycle_cls.markup
+    return "\n".join([
+        f"### #{rank}. {rec.score.code} — {rec.meta.company_name} ({rec.score.sector})",
+        f"- **Điểm Markup:** `{mk.score_total}/100` | `{mk.markup_state}` (`{mk.markup_label}`) | Hành động: **{mk.action_group}**",
+        f"- **Cấu trúc điểm Markup:** Xu hướng HH/HL & MA `{mk.score_trend_20}/20` • Chất lượng nền/chỉnh `{mk.score_quality_20}/20` • KL cung cầu `{mk.score_volume_15}/15` • Độ mở rộng MA20 `{mk.score_extension_15}/15` • RS Percentile `{mk.score_rs_15}/15` • Thanh khoản & R/R `{mk.score_liq_rr_15}/15`",
+        f"- **Kế hoạch tiếp diễn:** Mở rộng MA20 `{mk.ext_ma20_pct:+.1f}%`, Climax Risk `{mk.climax_risk:.0f}/100`, Trailing Stop `{mk.trailing_stop:.2f}` (`{mk.trailing_method}`), Hỗ trợ `{mk.support_level:.2f}` / KC tiếp diễn `{mk.resistance_level:.2f}` (cách `{mk.dist_to_resistance_pct:+.1f}%`), SL `{mk.invalidation_price:.2f}`, Mục tiêu `{mk.target_low:.2f} - {mk.target_high:.2f}` (`R/R {mk.expected_rr:.2f}x`).",
+    ])
+
+
 def generate_markdown_report(
     records: List[CandidateRecord],
     top15_records: List[CandidateRecord],
@@ -263,6 +540,7 @@ def generate_markdown_report(
     audit_info: Dict[str, Any],
     snapshot_paths: Dict[str, Any],
     config: ScannerConfig = DEFAULT_CONFIG,
+    stage_rankings: Optional[Dict[str, Any]] = None,
 ) -> Path:
     """Write comprehensive HOSE Wyckoff scan & backtest report in Markdown."""
     scan_date = cleaned.latest_date
@@ -322,6 +600,26 @@ def generate_markdown_report(
     md.append(_df_to_markdown(sec_df))
     md.append("")
 
+    rankings = stage_rankings or select_stage_rankings(records, config)
+    breadth = rankings.get("cycle_breadth", {})
+    s2_top15 = rankings.get("stage2_top15", [])
+    s3_top15 = rankings.get("stage3_top15", [])
+    s4_black = rankings.get("stage4_blacklist_top15", [])
+    s4_watch = rankings.get("stage4_watchlist_top10", [])
+
+    # Market Breadth by Cycle across all 4 Wyckoff Stages
+    md.append("### Phân bổ Chu kỳ 4 Giai đoạn toàn sàn HOSE (Market Breadth by Cycle)")
+    if breadth:
+        b_df = pd.DataFrame([
+            {"Giai đoạn Chu kỳ Wyckoff": "GĐ 1 — Tích lũy (Accumulation)", "Số mã": breadth.get("stage1_count", 0), "Tỷ trọng (%)": f"{breadth.get('stage1_pct', 0.0):.1f}%"},
+            {"Giai đoạn Chu kỳ Wyckoff": "GĐ 2 — Đẩy giá & Tái tích lũy (Markup)", "Số mã": breadth.get("stage2_count", 0), "Tỷ trọng (%)": f"{breadth.get('stage2_pct', 0.0):.1f}%"},
+            {"Giai đoạn Chu kỳ Wyckoff": "GĐ 3 — Phân phối (Distribution)", "Số mã": breadth.get("stage3_count", 0), "Tỷ trọng (%)": f"{breadth.get('stage3_pct', 0.0):.1f}%"},
+            {"Giai đoạn Chu kỳ Wyckoff": "GĐ 4 — Đè giá & Tái phân phối (Markdown)", "Số mã": breadth.get("stage4_count", 0), "Tỷ trọng (%)": f"{breadth.get('stage4_pct', 0.0):.1f}%"},
+        ])
+        md.append(_df_to_markdown(b_df))
+        md.append(f"- Watchlist cuối Đè giá kiệt sức (`Exhaustion >= 70`, chờ Phase A GĐ1): `{breadth.get('late_watchlist_count', 0)}` mã.")
+    md.append("")
+
     # Distribution of labels
     md.append("### Phân bổ nhãn tích lũy trên toàn sàn HOSE")
     if not label_counts.empty:
@@ -329,8 +627,39 @@ def generate_markdown_report(
         md.append(_df_to_markdown(lbl_df))
     md.append("")
 
-    # 3. TOP 15 Table
-    md.append(f"## 3. Bảng kết quả TOP {len(top15_records)} cổ phiếu đáng chú ý nhất ({scan_date})")
+    # ===== STEP 5 RISK-FIRST WARNING SECTIONS (STAGE 3 DISTRIBUTION + STAGE 4 BLACKLIST) =====
+    md.append(f"## 3A. CẢNH BÁO RỦI RO — Giai đoạn 3 Phân phối (TOP {len(s3_top15)})")
+    if s3_top15:
+        md.append(_df_to_markdown(pd.DataFrame([r.to_stage3_top15_row() for r in s3_top15])))
+        md.append("")
+        md.append("### Phân tích sâu TOP 5 rủi ro Phân phối cao nhất")
+        for rk, r in enumerate(s3_top15[:5], start=1):
+            md.append(_build_stage3_top5_deep_dive(r, rk))
+    else:
+        md.append(f"_Không có mã thanh khoản đạt ngưỡng cảnh báo Phân phối trong phiên {scan_date}._")
+    md.append("")
+
+    md.append(f"## 3B. BLACKLIST / TRÁNH BẪY HỒI — Giai đoạn 4 Đè giá (TOP {len(s4_black)})")
+    if s4_black:
+        md.append(_df_to_markdown(pd.DataFrame([r.to_stage4_top15_row() for r in s4_black])))
+        md.append("")
+        md.append("### Phân tích sâu TOP 5 bẫy hồi kỹ thuật nguy hiểm nhất")
+        for rk, r in enumerate(s4_black[:5], start=1):
+            md.append(_build_stage4_top5_deep_dive(r, rk))
+    else:
+        md.append(f"_Không có mã nào vào danh sách Blacklist Đè giá nghiêm ngặt phiên {scan_date}._")
+    md.append("")
+
+    md.append(f"## 3C. WATCHLIST CHUYỂN GIAO — Cuối Đè giá Kiệt sức (TOP {len(s4_watch)})")
+    if s4_watch:
+        md.append("> **Nguyên tắc an toàn Nhịp 4:** Tuyệt đối không bắt đáy/mua sớm khi chưa có AR và ST cạn cung xác nhận chuyển sang GĐ 1.")
+        md.append(_df_to_markdown(pd.DataFrame([r.to_stage4_watchlist_row() for r in s4_watch])))
+    else:
+        md.append(f"_Chưa có mã đạt điểm Kiệt sức >= 70/100 phiên {scan_date}._")
+    md.append("")
+
+    # ===== OPPORTUNITY SECTIONS (STAGE 1 ACCUMULATION + STAGE 2 MARKUP) =====
+    md.append(f"## 4A. CƠ HỘI GĐ 1 — TOP {len(top15_records)} Tích lũy cuối nền ({scan_date})")
     if top15_df.empty:
         md.append("_Không có cổ phiếu nào vượt qua ngưỡng sàng lọc định lượng và quản trị rủi ro tại phiên hiện tại._")
     else:
@@ -357,14 +686,25 @@ def generate_markdown_report(
             md.append(f"- **{b_name} ({len(cands)} mã):** {items}")
     md.append("")
 
-    # 5. TOP 5 Deep Dive
-    md.append("## 5. Phân tích chi tiết TOP 5 ứng viên hàng đầu")
+    # 5. TOP 5 Deep Dive (Stage 1 + Stage 2)
+    md.append("## 5. Phân tích chi tiết TOP 5 ứng viên Tích lũy (GĐ 1)")
     if not top15_records:
         md.append("_Không có ứng viên đạt ngưỡng phân tích TOP 5._")
     else:
         for rk, rec in enumerate(top15_records[: config.top_n_deep_dive], start=1):
             md.append(_build_top5_deep_dive(rec, rk, market_ctx))
             md.append("")
+
+    md.append(f"## 5B. CƠ HỘI GĐ 2 — TOP {len(s2_top15)} Đẩy giá & Tái tích lũy ({scan_date})")
+    if s2_top15:
+        md.append(_df_to_markdown(pd.DataFrame([r.to_stage2_top15_row() for r in s2_top15])))
+        md.append("")
+        md.append("### Phân tích sâu TOP 5 ứng viên tiếp diễn / tái tích lũy GĐ 2")
+        for rk, r in enumerate(s2_top15[:5], start=1):
+            md.append(_build_stage2_top5_deep_dive(r, rk))
+    else:
+        md.append(f"_Chưa có mã đạt chuẩn Đẩy giá / Tái tích lũy phiên {scan_date}._")
+    md.append("")
 
     # 6. Backtest & Validation
     md.append("## 6. Kiểm định lịch sử Out-of-Sample & Mô phỏng thực tế HOSE")
@@ -391,6 +731,20 @@ def generate_markdown_report(
         md.append("### 6.5 Phân tích độ nhạy theo ngưỡng Mục tiêu / Dừng lỗ")
         md.append(_df_to_markdown(backtest_summary.sensitivity_table))
         md.append("")
+        if not backtest_summary.stage2_horizons.empty:
+            md.append("### 6.7 Kiểm định Giai đoạn 2 — Đẩy giá / Tái tích lũy (10, 20, 40 phiên & Trailing Stop)")
+            md.append(_df_to_markdown(backtest_summary.stage2_horizons))
+            md.append("")
+            md.append(_df_to_markdown(backtest_summary.stage2_trailing_compare))
+            md.append("")
+        if not backtest_summary.stage3_distribution_stats.empty:
+            md.append("### 6.8 Kiểm định Giai đoạn 3 — Cảnh báo Phân phối (True Positive / False Positive / Avoided Drawdown)")
+            md.append(_df_to_markdown(backtest_summary.stage3_distribution_stats))
+            md.append("")
+        if not backtest_summary.stage4_markdown_stats.empty:
+            md.append("### 6.9 Kiểm định Giai đoạn 4 — Blacklist Đè giá & Chuyển pha Watchlist Kiệt sức")
+            md.append(_df_to_markdown(backtest_summary.stage4_markdown_stats))
+            md.append("")
         md.append("### 6.6 Kết luận thực nghiệm & Cảnh báo mô hình")
         md.append("- **So sánh với nhóm đối chứng:** Nhóm điểm cao (`ALL_QUALIFIED_65+`) vượt trội nhóm đối chứng (`CONTROL_<50`) về tỷ lệ thắng, tỷ lệ chạm mục tiêu ở cả khung 5/10/20 phiên, lợi nhuận kỳ vọng ròng và mức sụt giảm vốn tối đa (đặc biệt rõ nét trong tập Out-of-Sample).")
         md.append("- **Thực tế chi phí & tính chọn lọc:** Khi giao dịch cơ học toàn bộ tín hiệu (bao gồm giai đoạn thị trường đi ngang/giảm và gánh `0.80%` chi phí phí+thuế+trượt giá mỗi vòng), kỳ vọng ròng trung bình của toàn nhóm chưa đủ dương ổn định (`Profit Factor < 1.0` ở chế độ cơ học toàn phần), chứng minh **không thể mua máy móc mọi mã đạt điểm cao mà cần lọc kỹ điều kiện xác nhận breakout/LPS và quản trị rủi ro theo bối cảnh thị trường**.")

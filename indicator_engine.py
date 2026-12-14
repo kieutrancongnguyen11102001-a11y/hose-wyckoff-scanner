@@ -64,6 +64,22 @@ class StockFeatureSeries:
     rs_ret_60: np.ndarray
     foreign_net_val: np.ndarray
     prop_net_val: np.ndarray
+    # Unified 4-Stage derived indicators (strictly causal)
+    ma20_slope_5d: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    ma20_slope_10d: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    ma50_slope_10d: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    ma100_slope_10d: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    ext_ma20_pct: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    ext_ma50_pct: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    clv: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    dist_day_flag: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    dist_days_20: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    ceil_days_20: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    floor_days_20: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    rs_slope_10d: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    rs_rank_20d: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    rs_rank_60d: np.ndarray = field(default_factory=lambda: np.array([], dtype=np.float64))
+    ex_event_flag: np.ndarray = field(default_factory=lambda: np.array([], dtype=bool))
 
 
 @dataclass
@@ -103,6 +119,8 @@ class MarketContext:
     pct_above_ma200: float
     sector_stats: Dict[str, SectorStat] = field(default_factory=dict)
     regime_note: str = ""
+    cycle_breadth: Dict[str, int] = field(default_factory=dict)
+    cycle_pct: Dict[str, float] = field(default_factory=dict)
 
 
 def _wilder_rma(values: np.ndarray, period: int) -> np.ndarray:
@@ -245,6 +263,36 @@ def compute_stock_features(
 
     foreign_net = df["foreign_net_val"].to_numpy(dtype=np.float64) if "foreign_net_val" in df.columns else np.zeros_like(c)
     prop_net = df["prop_net_val"].to_numpy(dtype=np.float64) if "prop_net_val" in df.columns else np.zeros_like(c)
+    ex_event = df["is_ex_div_or_split"].to_numpy(dtype=bool) if "is_ex_div_or_split" in df.columns else np.zeros(len(c), dtype=bool)
+
+    # Derived 4-stage metrics (causal MA slopes, extension %, CLV, HOSE events, RS slope)
+    s_ma20 = pd.Series(ma20)
+    s_ma50 = pd.Series(ma50)
+    s_ma100 = pd.Series(ma100)
+    ma20_slope_5d = ((s_ma20 / s_ma20.shift(5) - 1.0) * 100.0).fillna(0.0).to_numpy(dtype=np.float64)
+    ma20_slope_10d = ((s_ma20 / s_ma20.shift(10) - 1.0) * 100.0).fillna(0.0).to_numpy(dtype=np.float64)
+    ma50_slope_10d = ((s_ma50 / s_ma50.shift(10) - 1.0) * 100.0).fillna(0.0).to_numpy(dtype=np.float64)
+    ma100_slope_10d = ((s_ma100 / s_ma100.shift(10) - 1.0) * 100.0).fillna(0.0).to_numpy(dtype=np.float64)
+
+    ext_ma20_pct = np.where((~np.isnan(ma20)) & (ma20 > 1e-9), (c / ma20 - 1.0) * 100.0, 0.0)
+    ext_ma50_pct = np.where((~np.isnan(ma50)) & (ma50 > 1e-9), (c / ma50 - 1.0) * 100.0, 0.0)
+
+    prev_vol = s_vol.shift(1).fillna(0.0).to_numpy(dtype=np.float64)
+    dist_day_flag = np.where(
+        (ret <= -0.015) & (vol > prev_vol) & (~np.isnan(vol_ma20)) & (vol > vol_ma20) & (~ex_event),
+        1.0,
+        0.0,
+    )
+    dist_days_20 = pd.Series(dist_day_flag).rolling(20, min_periods=1).sum().to_numpy(dtype=np.float64)
+
+    is_ceil_hit = ((ret >= 0.064) | ((~np.isnan(ceil_p)) & (ceil_p > 0) & (rc >= ceil_p * 0.995))) & (vol > 0)
+    is_floor_hit = ((ret <= -0.064) | ((~np.isnan(floor_p)) & (floor_p > 0) & (rc <= floor_p * 1.005))) & (~ex_event)
+    ceil_days_20 = pd.Series(is_ceil_hit.astype(np.float64)).rolling(20, min_periods=1).sum().to_numpy(dtype=np.float64)
+    floor_days_20 = pd.Series(is_floor_hit.astype(np.float64)).rolling(20, min_periods=1).sum().to_numpy(dtype=np.float64)
+
+    rs_slope_10d = ((s_rs / s_rs.shift(10) - 1.0) * 100.0).fillna(0.0).to_numpy(dtype=np.float64)
+    rs_rank_20d = np.clip(50.0 + np.nan_to_num(rs_ret_20, nan=0.0) * 250.0, 1.0, 99.0)
+    rs_rank_60d = np.clip(50.0 + np.nan_to_num(rs_ret_60, nan=0.0) * 150.0, 1.0, 99.0)
 
     return StockFeatureSeries(
         code=code,
@@ -296,13 +344,28 @@ def compute_stock_features(
         rs_ret_60=rs_ret_60,
         foreign_net_val=foreign_net,
         prop_net_val=prop_net,
+        ma20_slope_5d=ma20_slope_5d,
+        ma20_slope_10d=ma20_slope_10d,
+        ma50_slope_10d=ma50_slope_10d,
+        ma100_slope_10d=ma100_slope_10d,
+        ext_ma20_pct=ext_ma20_pct,
+        ext_ma50_pct=ext_ma50_pct,
+        clv=close_pos,
+        dist_day_flag=dist_day_flag,
+        dist_days_20=dist_days_20,
+        ceil_days_20=ceil_days_20,
+        floor_days_20=floor_days_20,
+        rs_slope_10d=rs_slope_10d,
+        rs_rank_20d=rs_rank_20d,
+        rs_rank_60d=rs_rank_60d,
+        ex_event_flag=ex_event,
     )
 
 
 def build_feature_universe(
     cleaned: CleanedMarketData,
 ) -> Dict[str, StockFeatureSeries]:
-    """Build causal feature series for all cleaned HOSE tickers."""
+    """Build causal feature series for all cleaned HOSE tickers including daily RS percentile ranks."""
     vni = cleaned.vnindex_df.copy()
     vni["ret"] = vni["close"].pct_change().fillna(0.0)
     vni_map_close = dict(zip(vni["date"].astype(str), vni["close"].astype(float)))
@@ -311,6 +374,26 @@ def build_feature_universe(
     features: Dict[str, StockFeatureSeries] = {}
     for code, df in cleaned.stock_frames.items():
         features[code] = compute_stock_features(code, df, vni_map_close, vni_map_ret)
+
+    # Compute causal cross-sectional RS Rank percentiles (0-100) per trading date (zero look-ahead)
+    if len(features) >= 5:
+        r20_cols: Dict[str, pd.Series] = {}
+        r60_cols: Dict[str, pd.Series] = {}
+        for code, feat in features.items():
+            meta = cleaned.stock_meta.get(code)
+            if meta is not None and not meta.is_listed:
+                continue
+            r20_cols[code] = pd.Series(feat.rs_ret_20, index=feat.dates)
+            r60_cols[code] = pd.Series(feat.rs_ret_60, index=feat.dates)
+        if len(r20_cols) >= 5:
+            df_r20 = pd.DataFrame(r20_cols).rank(axis=1, pct=True) * 100.0
+            df_r60 = pd.DataFrame(r60_cols).rank(axis=1, pct=True) * 100.0
+            for code in r20_cols:
+                feat = features[code]
+                s20 = df_r20[code].reindex(feat.dates).to_numpy(dtype=np.float64)
+                s60 = df_r60[code].reindex(feat.dates).to_numpy(dtype=np.float64)
+                feat.rs_rank_20d = np.where(np.isnan(s20), feat.rs_rank_20d, np.round(s20, 1))
+                feat.rs_rank_60d = np.where(np.isnan(s60), feat.rs_rank_60d, np.round(s60, 1))
     return features
 
 

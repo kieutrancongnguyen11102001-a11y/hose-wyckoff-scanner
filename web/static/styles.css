@@ -445,7 +445,59 @@ tbody tr.selected-row {
 .badge-phase-P2-C { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
 .badge-phase-P3-warn { background: rgba(249, 115, 22, 0.18); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.35); }
 .badge-phase-P3 { background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.42); }
+.badge-phase-S2 { background: rgba(6, 182, 212, 0.18); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.38); }
+.badge-phase-S4 { background: rgba(190, 18, 60, 0.22); color: #fb7185; border: 1px solid rgba(190, 18, 60, 0.45); }
+.badge-phase-S4-ex { background: rgba(168, 85, 247, 0.20); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.42); }
 .badge-phase-Fail, .badge-phase-Undef { background: rgba(100,116,139,0.2); color: var(--text-secondary); }
+
+.cycle-breadth-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+.cycle-breadth-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+}
+.cycle-bar-track {
+  display: flex;
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #0b111b;
+  margin-bottom: 8px;
+}
+.cycle-seg-1 { background: #10b981; }
+.cycle-seg-2 { background: #06b6d4; }
+.cycle-seg-3 { background: #f97316; }
+.cycle-seg-4 { background: #e11d48; }
+.cycle-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.cycle-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 11.5px;
+}
+.cycle-pill-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
 
 .score-pill {
   display: inline-block;

@@ -63,6 +63,13 @@ function fmtSign(v, dec = 2, suffix = "%") {
   return `${n >= 0 ? "+" : ""}${n.toFixed(dec)}${suffix}`;
 }
 
+function cycleBadgeInfo(cycleKey) {
+  if (cycleKey === "STAGE_2_MARKUP") return { text: "GĐ 2: Đẩy giá & Tái TL", cls: "badge-phase-S2" };
+  if (cycleKey === "STAGE_3_DISTRIBUTION") return { text: "GĐ 3: Phân phối", cls: "badge-phase-P3" };
+  if (cycleKey === "STAGE_4_MARKDOWN") return { text: "GĐ 4: Đè giá", cls: "badge-phase-S4" };
+  return { text: "GĐ 1: Tích lũy", cls: "badge-phase-D" };
+}
+
 function phaseBadgeClass(phase) {
   if (!phase) return "badge-phase-Undef";
   if (phase.includes("(Dist)")) {
@@ -75,6 +82,8 @@ function phaseBadgeClass(phase) {
     if (phase.includes("Phase E")) return "badge-phase-E";
     return "badge-phase-P2";
   }
+  if (phase.includes("NHIP_4_EXHAUSTION") || phase.includes("MD-E")) return "badge-phase-S4-ex";
+  if (phase.includes("NHIP_")) return "badge-phase-S4";
   if (phase.includes("Failed") || phase === "Breakdown") return "badge-phase-Fail";
   if (phase.includes("D")) return "badge-phase-D";
   if (phase.includes("C")) return "badge-phase-C";
@@ -379,7 +388,12 @@ function drawPhaseOverlay() {
 
       // Top phase pill banner (full name if wide, short letter code if compact)
       if (segW >= 20 && seg.phase !== "Pre-Base") {
-        const shortName = seg.phase.replace("P2 Phase ", "R.").replace("P3 Phase ", "PP.").replace("Phase ", "P.");
+        const shortName = seg.phase
+          .replace("P2 Phase ", "R.")
+          .replace("P3 Phase ", "PP.")
+          .replace("S4 ", "G4.")
+          .replace("S2 ", "G2.")
+          .replace("Phase ", "P.");
         const labelText = segW >= 78 ? seg.phase.toUpperCase() : shortName.toUpperCase();
         ctx.font = '700 10.5px "JetBrains Mono", sans-serif';
         const textW = ctx.measureText(labelText).width;
@@ -462,6 +476,12 @@ function renderStockChartAndDetails(detail) {
 
   // Header hero
   document.getElementById("det-code").textContent = detail.code;
+  const cycBadgeEl = document.getElementById("det-cycle-badge");
+  if (cycBadgeEl) {
+    const cyInfo = cycleBadgeInfo(detail.cycle && detail.cycle.primary_cycle);
+    cycBadgeEl.textContent = cyInfo.text;
+    cycBadgeEl.className = `badge ${cyInfo.cls}`;
+  }
   const pBadge = document.getElementById("det-phase-badge");
   pBadge.textContent = `${detail.wyckoff.current_phase} (${detail.wyckoff.phase_confidence}%)`;
   pBadge.className = `badge ${phaseBadgeClass(detail.wyckoff.current_phase)}`;
@@ -571,7 +591,7 @@ function renderStockChartAndDetails(detail) {
   }, 60);
 
   const partMode = (detail.wyckoff && detail.wyckoff.part_mode) || "PART1";
-  const basePrefix = partMode === "PART2" ? "Hộp Tái tích lũy (Phần 2)" : (partMode === "PART3" ? "Vùng Phân phối (Phần 3)" : "Nền");
+  const basePrefix = partMode === "PART2" ? "Hộp Tái tích lũy (GĐ2)" : (partMode === "PART3" ? "Vùng Phân phối (GĐ3)" : (partMode === "PART4" ? "Vùng Đè giá (GĐ4)" : "Nền Tích lũy (GĐ1)"));
   document.getElementById("det-base-meta").textContent = detail.levels.base_found
     ? `${basePrefix} ${detail.levels.base_window} phiên (${detail.levels.base_start_date}..${detail.levels.base_end_date}) • Biên độ ${detail.levels.base_width_pct}% • Chứa giá ${detail.levels.containment_pct}%`
     : "Chưa hình thành nền tích lũy rõ ràng";
@@ -625,6 +645,15 @@ function renderStockChartAndDetails(detail) {
   const sm = detail.summary;
   document.getElementById("det-ssi-bu").textContent =
     sm.ssi_bu_ratio_latest !== null ? `Mua chủ động ${sm.ssi_bu_ratio_latest}% (phiên cuối)` : "Chỉ có OHLCV";
+  const cy = detail.cycle || {};
+  const extraFlowHtml = cy.primary_cycle
+    ? `
+      <span class="k">Mở rộng MA20 / Climax Risk</span><span class="v mono">${fmtSign(cy.markup && cy.markup.ext_ma20_pct, 1)} • ${cy.markup ? cy.markup.climax_risk : "--"}/100</span>
+      <span class="k">Trailing Stop (Chandelier/MA20)</span><span class="v mono" style="color:var(--cyan);">${cy.trailing_stop || "--"} (${cy.trailing_ma20 || "--"})</span>
+      <span class="k">Rủi ro GĐ3 / GĐ4 / Kiệt sức</span><span class="v mono">${cy.distribution_v4 ? cy.distribution_v4.score : "--"} / ${cy.markdown ? cy.markdown.risk_score : "--"} / ${cy.markdown ? cy.markdown.exhaustion_score : "--"}</span>
+      <span class="k">Cơ chế chuyển pha (Hysteresis)</span><span class="v" style="font-size:11px;">${cy.transition_note || "--"}</span>
+    `
+    : "";
   document.getElementById("metrics-flow-kv").innerHTML = `
     <span class="k">MA20 / MA50 / MA200</span><span class="v mono">${sm.ma20} / ${sm.ma50} / ${sm.ma200 ?? "N/A"}</span>
     <span class="k">RSI(14) / ATR(14)</span><span class="v mono">${sm.rsi14} / ${sm.atr14} (${sm.atr_pct}%)</span>
@@ -633,6 +662,7 @@ function renderStockChartAndDetails(detail) {
     <span class="k">Khối ngoại ròng 20p</span><span class="v mono ${sm.foreign_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.foreign_net_20d_bn, 2, " tỷ")}</span>
     <span class="k">Tự doanh ròng 20p</span><span class="v mono ${sm.prop_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.prop_net_20d_bn, 2, " tỷ")}</span>
     <span class="k">Sức chịu phiên VNI giảm</span><span class="v mono ${sm.down_mkt_resilience >= 0 ? "pos" : "neg"}">${fmtSign(sm.down_mkt_resilience, 2, "%/p")}</span>
+    ${extraFlowHtml}
   `;
 
   // Phase A-E Evidence Checklists (adapts dynamically to Part 1 / Part 2 / Part 3)
@@ -641,9 +671,11 @@ function renderStockChartAndDetails(detail) {
   const modeNow = pd.part_mode || "PART1";
   if (cardsHeadingEl) {
     if (modeNow === "PART2") {
-      cardsHeadingEl.textContent = "Đánh giá chi tiết Phần 2 — Tái tích lũy trên đà tăng (P2 Phase A → P2 Phase E)";
+      cardsHeadingEl.textContent = "Đánh giá chi tiết Giai đoạn 2 — Đẩy giá & Tái tích lũy (P2 Phase A → P2 Phase E)";
     } else if (modeNow === "PART3") {
-      cardsHeadingEl.textContent = "Đánh giá chi tiết Phần 3 — Phân phối vùng đỉnh (P3 Phase A → P3 Phase E)";
+      cardsHeadingEl.textContent = "Đánh giá chi tiết Giai đoạn 3 — Phân phối vùng đỉnh (P3 Phase A → P3 Phase E)";
+    } else if (modeNow === "PART4") {
+      cardsHeadingEl.textContent = "Đánh giá chi tiết Giai đoạn 4 — Đè giá, Tái phân phối & Kiệt sức cung";
     } else {
       cardsHeadingEl.textContent = "Đánh giá bằng chứng chi tiết từng Phase Wyckoff Phần 1 (Phase A → Phase E)";
     }
@@ -688,6 +720,25 @@ function renderStockChartAndDetails(detail) {
         </div>
         <div class="ev-item"><span class="ev-icon ${p3e.broken_support ? "ev-ok" : "ev-no"}">${p3e.broken_support ? "!" : "•"}</span><div><strong>Thủng hỗ trợ AR (${p3e.ar_support}):</strong> ${p3e.broken_support ? "Đã xác nhận gãy" : "Chưa thủng hẳn"}</div></div>
         <div class="ev-item"><span class="ev-icon ev-ok">•</span><div><strong>Điểm phân phối P3:</strong> ${fmtNum(p3e.dist_score, 1)}/100</div></div>
+      </div>
+    `;
+  } else if (modeNow === "PART4" && pd.part4) {
+    const p4 = pd.part4;
+    const st = p4.state;
+    phaseDefs = [
+      { key: "n1", name: "Nhịp 1 — Khởi đầu Đè giá", match: "NHIP_1_EARLY", data: { confirmed: st === "NHIP_1_EARLY", items: [{ label: "Gãy nền / MA lớn KL cao", ok: st === "NHIP_1_EARLY", detail: `Trạng thái hiện tại: ${st}` }] } },
+      { key: "n2", name: "Nhịp 2 — Đè giá kéo dài (LH/LL)", match: "NHIP_2_SUSTAINED", data: { confirmed: st === "NHIP_2_SUSTAINED", items: [{ label: "Cấu trúc đỉnh/đáy thấp dần", ok: st === "NHIP_2_SUSTAINED", detail: `Điểm Rủi ro giảm: ${p4.risk_score}/100` }] } },
+      { key: "n3", name: "Nhịp 3 — Bẫy Tái phân phối", match: "NHIP_3_REDIST", data: { confirmed: st === "NHIP_3_REDIST", items: [{ label: "Bẫy hồi yếu dưới MA20/MA50", ok: st === "NHIP_3_REDIST", detail: "Tuyệt đối cấm bắt đáy" }] } },
+      { key: "n4", name: "Nhịp 4 — Kiệt sức cung", match: "NHIP_4_EXHAUSTION", data: { confirmed: st === "NHIP_4_EXHAUSTION", items: [{ label: "Điểm Kiệt sức (Exhaustion)", ok: p4.exhaustion_score >= 70, detail: `${p4.exhaustion_score}/100 (>=70 chuyển Watchlist)` }] } },
+    ];
+    peCard = `
+      <div class="phase-box active-phase">
+        <div class="phase-box-head">
+          <span>Chuyển giao Phase A (GĐ 1)</span>
+          <span class="badge ${p4.group_type === "LATE_MARKDOWN_WATCHLIST" ? "badge-phase-S4-ex" : "badge-phase-S4"}">${p4.group_type === "LATE_MARKDOWN_WATCHLIST" ? "WATCHLIST CHUYỂN PHA" : "BLACKLIST CẤM BẮT ĐÁY"}</span>
+        </div>
+        <div class="ev-item"><span class="ev-icon ev-no">!</span><div><strong>Khuyến nghị:</strong> ${p4.action_note}</div></div>
+        ${(p4.missing || []).map((m) => `<div class="ev-item"><span class="ev-icon ev-no">•</span><div>${m}</div></div>`).join("")}
       </div>
     `;
   } else {
@@ -793,14 +844,23 @@ async function selectStock(code, opts = {}) {
 function getFilteredStocks() {
   if (!state.overview) return [];
   const mode = state.filterMode;
+  const cyc = (document.getElementById("filter-cycle") && document.getElementById("filter-cycle").value) || "";
   const sec = document.getElementById("filter-sector").value;
   const ph = document.getElementById("filter-phase").value;
   const minSc = Number(document.getElementById("filter-min-score").value || 0);
   const q = document.getElementById("filter-search").value.trim().toUpperCase();
 
-  let baseList = mode === "TOP15" ? state.overview.top15 : state.overview.all_stocks;
+  const sl = state.overview.stage_lists || {};
+  let baseList = state.overview.all_stocks;
+  if (mode === "TOP15" && !cyc) baseList = state.overview.top15;
+  else if (mode === "STAGE2_TOP15") baseList = sl.stage2_top15 || [];
+  else if (mode === "STAGE3_TOP15") baseList = sl.stage3_top15 || [];
+  else if (mode === "STAGE4_BLACKLIST") baseList = sl.stage4_blacklist_top15 || [];
+  else if (mode === "STAGE4_WATCHLIST") baseList = sl.stage4_watchlist_top10 || [];
+
+  const isStageList = ["TOP15", "STAGE2_TOP15", "STAGE3_TOP15", "STAGE4_BLACKLIST", "STAGE4_WATCHLIST", "ALL_RAW", "PART3_DIST"].includes(mode) || Boolean(cyc);
   return baseList.filter((r) => {
-    if (mode !== "ALL_RAW" && mode !== "TOP15" && mode !== "PART3_DIST" && r.disqualified) return false;
+    if (!isStageList && r.disqualified) return false;
     if (mode === "PRE_BREAKOUT" && !r.is_pre_breakout) return false;
     if (mode === "PART2_REACCUM" && !String(r.current_phase).includes("(Re-Accum)")) return false;
     if (mode === "PART3_DIST" && !String(r.current_phase).includes("(Dist)") && String(r.part3_phase || "NONE") === "NONE") return false;
@@ -808,12 +868,38 @@ function getFilteredStocks() {
     if (mode === "WAIT_BO" && r.action_bucket !== "Mã chỉ nên mua khi vượt kháng cự có xác nhận" && r.action_bucket !== "Tái tích lũy P2 Phase C — Đang test cung/MA20 (Chờ bật tăng)") return false;
     if (mode === "WAIT_LPS" && r.action_bucket !== "Mã chờ kiểm tra lại hỗ trợ") return false;
     if (mode === "EXTENDED" && r.action_bucket !== "Mã đã tăng quá xa và không còn điểm vào hấp dẫn" && r.action_bucket !== "Tái tích lũy P2 Phase E — Đã vượt xa điểm mua") return false;
+    if (cyc && r.primary_cycle !== cyc) return false;
     if (sec && r.sector !== sec) return false;
     if (ph && !String(r.current_phase).includes(ph)) return false;
-    if (Number(r.score_total) < minSc) return false;
+    const scVal = mode === "STAGE2_TOP15" ? Number(r.stage2_markup_score || r.score_total) : (mode === "STAGE3_TOP15" ? Number(r.stage3_dist_risk || 0) : (mode === "STAGE4_BLACKLIST" ? Number(r.stage4_markdown_risk || 0) : (mode === "STAGE4_WATCHLIST" ? Number(r.stage4_exhaustion_score || 0) : Number(r.score_total))));
+    if (scVal < minSc) return false;
     if (q && !r.code.includes(q) && !String(r.company_name || "").toUpperCase().includes(q)) return false;
     return true;
   });
+}
+
+function resolveRowDisplay(r, mode) {
+  let score = r.score_total;
+  let phase = r.current_phase;
+  let action = r.action_bucket;
+  if (mode === "STAGE2_TOP15") {
+    score = r.stage2_markup_score ?? r.score_total;
+    phase = r.markup_state || r.current_phase;
+    action = r.markup_action_group || r.action_bucket;
+  } else if (mode === "STAGE3_TOP15") {
+    score = r.stage3_dist_risk ?? r.distribution_risk;
+    phase = r.dist_v4_phase || r.current_phase;
+    action = r.dist_action_group || r.action_bucket;
+  } else if (mode === "STAGE4_BLACKLIST") {
+    score = r.stage4_markdown_risk ?? 0;
+    phase = r.markdown_state || r.current_phase;
+    action = r.markdown_action_note || r.action_bucket;
+  } else if (mode === "STAGE4_WATCHLIST") {
+    score = r.stage4_exhaustion_score ?? 0;
+    phase = r.markdown_state || "NHIP_4_EXHAUSTION";
+    action = r.markdown_action_note || "Chờ Phase A (CẤM MUA)";
+  }
+  return { score, phase, action };
 }
 
 function renderScreenerTable() {
@@ -830,23 +916,25 @@ function renderScreenerTable() {
     return;
   }
 
+  const mode = state.filterMode;
   tbody.innerHTML = rows
     .map((r) => {
       const sel = r.code === state.currentCode ? "selected-row" : "";
       const chgCls = r.pct_change_1d >= 0 ? "pos" : "neg";
       const preTag = r.is_pre_breakout ? `<span style="color:var(--emerald);font-size:10px;">●</span> ` : "";
+      const d = resolveRowDisplay(r, mode);
       return `
         <tr data-code="${r.code}" class="${sel}">
           <td class="mono"><strong>${preTag}${r.code}</strong></td>
           <td class="mono">${fmtNum(r.raw_close)}</td>
           <td class="mono ${chgCls}">${fmtSign(r.pct_change_1d, 1)}</td>
-          <td><span class="score-pill mono ${scoreClass(r.score_total)}">${fmtNum(r.score_total, 1)}</span></td>
-          <td><span class="badge ${phaseBadgeClass(r.current_phase)}">${r.current_phase}</span></td>
+          <td><span class="score-pill mono ${scoreClass(d.score)}">${fmtNum(d.score, 1)}</span></td>
+          <td><span class="badge ${phaseBadgeClass(d.phase)}">${d.phase}</span></td>
           <td class="mono">${r.base_window}p</td>
           <td class="mono">${fmtSign(r.dist_to_resistance_pct, 1)}</td>
           <td class="mono">${fmtNum(r.vol_ratio20, 2)}x</td>
           <td class="mono">${fmtNum(r.expected_rr, 2)}</td>
-          <td style="font-size:11px;color:var(--text-secondary);max-width:190px;overflow:hidden;text-overflow:ellipsis;">${r.action_bucket}</td>
+          <td style="font-size:11px;color:var(--text-secondary);max-width:190px;overflow:hidden;text-overflow:ellipsis;">${d.action}</td>
         </tr>
       `;
     })
@@ -864,17 +952,18 @@ function renderScreenerTable() {
         const preBadge = r.is_pre_breakout
           ? `<span class="badge" style="background:var(--emerald-soft);color:var(--emerald);font-size:10px;">PRE-BO</span>`
           : "";
+        const d = resolveRowDisplay(r, mode);
         return `
           <div class="m-stock-card ${sel}" data-code="${r.code}">
             <div class="m-card-top">
               <div class="m-card-left">
                 <span class="m-card-code mono">${r.code}</span>
-                <span class="badge ${phaseBadgeClass(r.current_phase)}">${r.current_phase}</span>
+                <span class="badge ${phaseBadgeClass(d.phase)}">${d.phase}</span>
                 ${preBadge}
               </div>
               <div class="m-card-right">
                 <div class="m-card-price mono">${fmtNum(r.raw_close)} <span class="${chgCls}" style="font-size:11px;">(${fmtSign(r.pct_change_1d, 1)})</span></div>
-                <span class="score-pill mono ${scoreClass(r.score_total)}">${fmtNum(r.score_total, 1)}</span>
+                <span class="score-pill mono ${scoreClass(d.score)}">${fmtNum(d.score, 1)}</span>
               </div>
             </div>
             <div class="m-card-meta">
@@ -885,7 +974,7 @@ function renderScreenerTable() {
               <span class="mono">R/R ${fmtNum(r.expected_rr, 2)}</span>
             </div>
             <div class="m-card-foot">
-              <span style="color:var(--text-secondary);">${r.action_bucket}</span>
+              <span style="color:var(--text-secondary);">${d.action}</span>
               <span style="color:var(--cyan);font-weight:600;white-space:nowrap;">Xem biểu đồ →</span>
             </div>
           </div>
@@ -936,6 +1025,40 @@ function renderOverview(ov) {
     (st.bucket_counts["Tái tích lũy P2 Phase D — Đủ điều kiện mua Uptrend"] || 0);
   document.getElementById("kpi-disq").textContent = st.disqualified_count;
 
+  const cb = ov.cycle_breadth || {};
+  const cbWrap = document.getElementById("cycle-breadth-bar");
+  if (cbWrap && cb.total) {
+    cbWrap.innerHTML = `
+      <div class="cycle-breadth-head">
+        <strong>Độ rộng Chu kỳ 4 Giai đoạn HOSE (${cb.total} mã)</strong>
+        <span style="color:var(--text-muted);">Nhấn vào từng Giai đoạn để lọc nhanh danh sách bên dưới</span>
+      </div>
+      <div class="cycle-bar-track">
+        <div class="cycle-seg-1" style="width:${cb.stage1_pct || 0}%" title="GĐ 1 Tích lũy: ${cb.stage1_pct}%"></div>
+        <div class="cycle-seg-2" style="width:${cb.stage2_pct || 0}%" title="GĐ 2 Đẩy giá: ${cb.stage2_pct}%"></div>
+        <div class="cycle-seg-3" style="width:${cb.stage3_pct || 0}%" title="GĐ 3 Phân phối: ${cb.stage3_pct}%"></div>
+        <div class="cycle-seg-4" style="width:${cb.stage4_pct || 0}%" title="GĐ 4 Đè giá: ${cb.stage4_pct}%"></div>
+      </div>
+      <div class="cycle-pills">
+        <button class="cycle-pill-btn" data-cyc="STAGE_1_ACCUMULATION" data-chip="TOP15"><span class="legend-dot" style="background:#10b981;"></span>GĐ 1 Tích lũy: <strong class="mono">${cb.stage1_count}</strong> (${cb.stage1_pct}%)</button>
+        <button class="cycle-pill-btn" data-cyc="STAGE_2_MARKUP" data-chip="STAGE2_TOP15"><span class="legend-dot" style="background:#06b6d4;"></span>GĐ 2 Đẩy giá &amp; Tái TL: <strong class="mono">${cb.stage2_count}</strong> (${cb.stage2_pct}%)</button>
+        <button class="cycle-pill-btn" data-cyc="STAGE_3_DISTRIBUTION" data-chip="STAGE3_TOP15"><span class="legend-dot" style="background:#f97316;"></span>GĐ 3 Phân phối: <strong class="mono">${cb.stage3_count}</strong> (${cb.stage3_pct}%)</button>
+        <button class="cycle-pill-btn" data-cyc="STAGE_4_MARKDOWN" data-chip="STAGE4_BLACKLIST"><span class="legend-dot" style="background:#e11d48;"></span>GĐ 4 Đè giá: <strong class="mono">${cb.stage4_count}</strong> (${cb.stage4_pct}%)</button>
+        <button class="cycle-pill-btn" data-cyc="" data-chip="STAGE4_WATCHLIST"><span class="legend-dot" style="background:#a855f7;"></span>Kiệt sức Watchlist: <strong class="mono">${cb.late_watchlist_count || 0}</strong> mã</button>
+      </div>
+    `;
+    cbWrap.querySelectorAll(".cycle-pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const chipMode = btn.dataset.chip || "TOP15";
+        document.querySelectorAll("#bucket-chips .chip").forEach((x) => x.classList.toggle("active", x.dataset.mode === chipMode));
+        state.filterMode = chipMode;
+        const fc = document.getElementById("filter-cycle");
+        if (fc) fc.value = "";
+        renderScreenerTable();
+      });
+    });
+  }
+
   // Populate sector select & datalist
   const secSelect = document.getElementById("filter-sector");
   const curSec = secSelect.value;
@@ -970,6 +1093,26 @@ function renderMarketTab() {
     <div class="kpi-card"><div class="kpi-label">Mã &gt; MA20 / MA50 / MA200</div><div class="kpi-value mono">${ctx.pct_above_ma20}% / ${ctx.pct_above_ma50}% / ${ctx.pct_above_ma200}%</div><div class="kpi-sub">Trần: ${ctx.ceiling_stocks} • Sàn: ${ctx.floor_stocks} • Vĩ mô M9: ${ctx.macro_m9_active ? "BẬT" : "Ổn định"}</div></div>
     <div class="kpi-card"><div class="kpi-label">Phân bổ Wyckoff P1 / P2 / P3</div><div class="kpi-value mono pos">${lc["C. Tích lũy cuối nền — đang tiến gần điểm bứt phá"] || 0} P1 • ${p2Count} P2</div><div class="kpi-sub">Phân phối P3 (C/D/E): ${p3DistCount} mã • E (P1 gãy): ${lc["E. Breakout thất bại hoặc nền tích lũy bị phá vỡ"] || 0}</div></div>
   `;
+
+  const cb = state.overview.cycle_breadth || {};
+  const mktCbEl = document.getElementById("mkt-cycle-breadth-box");
+  if (mktCbEl && cb.total) {
+    mktCbEl.innerHTML = `
+      <div class="cycle-bar-track" style="height:12px;margin-bottom:10px;">
+        <div class="cycle-seg-1" style="width:${cb.stage1_pct}%"></div>
+        <div class="cycle-seg-2" style="width:${cb.stage2_pct}%"></div>
+        <div class="cycle-seg-3" style="width:${cb.stage3_pct}%"></div>
+        <div class="cycle-seg-4" style="width:${cb.stage4_pct}%"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;font-size:12px;">
+        <div><strong style="color:#10b981;">GĐ 1 Tích lũy:</strong> <span class="mono">${cb.stage1_count} mã (${cb.stage1_pct}%)</span></div>
+        <div><strong style="color:#06b6d4;">GĐ 2 Đẩy giá &amp; Tái TL:</strong> <span class="mono">${cb.stage2_count} mã (${cb.stage2_pct}%)</span></div>
+        <div><strong style="color:#f97316;">GĐ 3 Phân phối:</strong> <span class="mono">${cb.stage3_count} mã (${cb.stage3_pct}%)</span></div>
+        <div><strong style="color:#e11d48;">GĐ 4 Đè giá (Blacklist):</strong> <span class="mono">${cb.stage4_count} mã (${cb.stage4_pct}%)</span></div>
+        <div><strong style="color:#c084fc;">Watchlist Kiệt sức:</strong> <span class="mono">${cb.late_watchlist_count || 0} mã (chờ Phase A)</span></div>
+      </div>
+    `;
+  }
 
   // Render VN-Index chart once or update
   const vniEl = document.getElementById("vni-chart");
@@ -1108,6 +1251,52 @@ function renderBacktest(bt) {
       "MaxDD%": r.max_drawdown_pct,
     }))
   );
+  renderSimpleTable(
+    "bt-s2-horizon-table",
+    (bt.stage2_horizons || []).map((r) => ({
+      "Khung": r.horizon,
+      "Mục tiêu": r.target,
+      "Lệnh": r.trades,
+      "Chạm Target%": r.target_hit_rate_pct,
+      "Thắng%": r.win_rate_pct,
+      "TB ròng%": r.avg_net_ret_pct,
+      "PF": r.profit_factor,
+    }))
+  );
+  renderSimpleTable(
+    "bt-s2-trailing-table",
+    (bt.stage2_trailing || []).map((r) => ({
+      "Quy tắc Trailing": r.rule,
+      "Lệnh": r.trades,
+      "Thắng%": r.win_rate_pct,
+      "TB ròng%": r.avg_net_ret_pct,
+      "PF": r.profit_factor,
+      "Trả lại lãi TB%": r.avg_profit_giveback_pct,
+    }))
+  );
+  renderSimpleTable(
+    "bt-s3-dist-table",
+    (bt.stage3_dist || []).map((r) => ({
+      "Nhóm Cảnh báo": r.group,
+      "Tín hiệu": r.signals,
+      "Đúng (-10%)%": r.true_pos_10pct_pct,
+      "Đúng (-15%)%": r.true_pos_15pct_pct,
+      "Cảnh báo giả%": r.false_pos_break_pct,
+      "Giảm sâu TB 30p%": r.avg_max_drop_30d_pct,
+      "DD tránh được%": r.avg_avoided_dd_pct,
+    }))
+  );
+  renderSimpleTable(
+    "bt-s4-md-table",
+    (bt.stage4_markdown || []).map((r) => ({
+      "Nhóm Giai đoạn 4": r.group,
+      "Tín hiệu": r.signals,
+      "Phá đáy 10p%": r.lower_low_10d_pct,
+      "Phá đáy 20p%": r.lower_low_20d_pct,
+      "Bắt đáy mù TB%": r.blind_catch_avg_ret_pct,
+      "Ổn định 30-60p%": r.stabilize_30_60d_pct,
+    }))
+  );
 }
 
 async function loadBacktestData() {
@@ -1136,8 +1325,9 @@ function wireEvents() {
     });
   });
 
-  ["filter-sector", "filter-phase", "filter-min-score", "filter-search"].forEach((id) => {
-    document.getElementById(id).addEventListener("input", renderScreenerTable);
+  ["filter-cycle", "filter-sector", "filter-phase", "filter-min-score", "filter-search"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("input", renderScreenerTable);
   });
 
   // Chart toggles & lookback

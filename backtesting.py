@@ -12,9 +12,17 @@ from accumulation_detector import detect_accumulation_base
 from config import DEFAULT_CONFIG, ScannerConfig
 from data_cleaning import CleanedMarketData
 from indicator_engine import MarketContext, StockFeatureSeries, compute_market_context
+from cycle_and_phase_classifier import (
+    CYCLE_STAGE_2,
+    CYCLE_STAGE_3,
+    CYCLE_STAGE_4,
+    classify_cycle_and_phase,
+)
 from phase_classifier import classify_wyckoff_phase
 from risk_engine import evaluate_stock_risk
 from scoring_engine import score_stock_candidate
+from stage234_analyzers import LABEL_M_A, LABEL_M_B, LABEL_M_C
+from structure_detector import detect_all_structures
 
 
 @dataclass
@@ -52,6 +60,10 @@ class BacktestSummary:
     sensitivity_table: pd.DataFrame
     unfilled_stats: Dict[str, Any]
     trades_df: pd.DataFrame
+    stage2_horizons: pd.DataFrame = field(default_factory=pd.DataFrame)
+    stage2_trailing_compare: pd.DataFrame = field(default_factory=pd.DataFrame)
+    stage3_distribution_stats: pd.DataFrame = field(default_factory=pd.DataFrame)
+    stage4_markdown_stats: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 def _is_ceiling_locked(feat: StockFeatureSeries, bar_idx: int) -> bool:
@@ -265,6 +277,126 @@ def _summarize_trades(df: pd.DataFrame) -> Dict[str, Any]:
     }
 
 
+def _simulate_trailing_exit(
+    feat: StockFeatureSeries,
+    sig_idx: int,
+    rule_kind: str,  # "MA20" | "MA50" | "CHANDELIER"
+    config: ScannerConfig,
+    max_bars: int = 40,
+    hard_stop_pct: float = 0.075,
+) -> Optional[Tuple[float, float]]:
+    """Simulate a single Stage-2 trade exiting by Trailing Stop (MA20, MA50, or Chandelier HH22-2.5*ATR) under T+2.5.
+
+    Returns (net_ret_pct, profit_giveback_pct) or None if unfilled / insufficient forward bars.
+    """
+    entry_idx = sig_idx + 1
+    if entry_idx + 15 >= len(feat.close) or _is_ceiling_locked(feat, entry_idx):
+        return None
+    entry_px = float(feat.open[entry_idx]) * (1.0 + config.slippage_per_side)
+    if entry_px <= 0:
+        return None
+
+    hard_stop = entry_px * (1.0 - hard_stop_pct)
+    earliest_sell = entry_idx + 3
+    end_idx = min(len(feat.close) - 1, entry_idx + max_bars - 1)
+    peak_px = entry_px
+    pending_sell = False
+    exit_px = float(feat.close[end_idx])
+
+    for k in range(entry_idx, end_idx + 1):
+        c_k = float(feat.close[k])
+        h_k = float(feat.high[k])
+        l_k = float(feat.low[k])
+        o_k = float(feat.open[k])
+        if h_k > peak_px:
+            peak_px = h_k
+
+        atr_k = float(feat.atr14[k]) if not np.isnan(feat.atr14[k]) else c_k * 0.025
+        hh22 = float(np.max(feat.high[max(0, k - 21) : k + 1]))
+        chand_stop = hh22 - 2.5 * atr_k
+        ma20_k = float(feat.ma20[k]) if not np.isnan(feat.ma20[k]) else c_k
+        ma50_k = float(feat.ma50[k]) if not np.isnan(feat.ma50[k]) else c_k
+
+        if k < earliest_sell:
+            if l_k <= hard_stop:
+                pending_sell = True
+            continue
+
+        if pending_sell:
+            if _is_floor_locked(feat, k):
+                continue
+            exit_px = o_k
+            break
+
+        if l_k <= hard_stop or o_k <= hard_stop:
+            if _is_floor_locked(feat, k):
+                pending_sell = True
+                continue
+            exit_px = min(o_k, hard_stop) if o_k <= hard_stop else hard_stop
+            break
+
+        trigger_trail = False
+        if rule_kind == "MA20" and c_k < ma20_k:
+            trigger_trail = True
+        elif rule_kind == "MA50" and c_k < ma50_k:
+            trigger_trail = True
+        elif rule_kind == "CHANDELIER" and c_k <= chand_stop:
+            trigger_trail = True
+
+        if trigger_trail:
+            if _is_floor_locked(feat, k):
+                pending_sell = True
+                continue
+            exit_px = c_k
+            break
+
+    exit_px_net = exit_px * (1.0 - config.slippage_per_side)
+    net_ret = ((exit_px_net * (1.0 - config.sell_fee_rate - config.sell_tax_rate)) / (entry_px * (1.0 + config.buy_fee_rate)) - 1.0) * 100.0
+    peak_ret = (peak_px / entry_px - 1.0) * 100.0
+    giveback = max(0.0, peak_ret - net_ret)
+    return float(net_ret), float(giveback)
+
+
+def _evaluate_stage3_signal(
+    feat: StockFeatureSeries,
+    sig_idx: int,
+    box_resistance: float,
+    config: ScannerConfig,
+) -> Optional[Dict[str, float]]:
+    """Measure Stage-3 Distribution warning outcome: True Positive (-10%/-15% in 15-30d), False Positive (+10% in 20d), Avoided DD."""
+    entry_idx = sig_idx + 1
+    if entry_idx + 30 >= len(feat.close):
+        return None
+    ref_close = float(feat.close[sig_idx])
+    if ref_close <= 0:
+        return None
+
+    low_15 = float(np.min(feat.low[entry_idx : entry_idx + 15]))
+    low_30 = float(np.min(feat.low[entry_idx : entry_idx + 30]))
+    high_20 = float(np.max(feat.high[entry_idx : entry_idx + 20]))
+    end_30_close = float(feat.close[entry_idx + 29])
+
+    max_drop_15 = (low_15 / ref_close - 1.0) * 100.0
+    max_drop_30 = (low_30 / ref_close - 1.0) * 100.0
+    max_gain_20 = (high_20 / ref_close - 1.0) * 100.0
+    ret_30 = (end_30_close / ref_close - 1.0) * 100.0
+
+    tp_10 = 1.0 if (max_drop_30 <= -10.0) else 0.0
+    tp_15 = 1.0 if (max_drop_30 <= -15.0) else 0.0
+    fp_break = 1.0 if (max_gain_20 >= 10.0 and max(feat.close[entry_idx : entry_idx + 20]) > box_resistance * 1.01) else 0.0
+    # Avoided drawdown if cutting position at sig+1 open vs holding 30d trough
+    avoided_dd = max(0.0, -max_drop_30 - (config.sell_fee_rate + config.sell_tax_rate + config.slippage_per_side) * 100.0)
+    return {
+        "tp_10": tp_10,
+        "tp_15": tp_15,
+        "fp_break": fp_break,
+        "max_drop_15": max_drop_15,
+        "max_drop_30": max_drop_30,
+        "ret_30": ret_30,
+        "avoided_dd": avoided_dd,
+    }
+
+
 def run_out_of_sample_backtest(
     cleaned: CleanedMarketData,
     features: Dict[str, StockFeatureSeries],
@@ -274,19 +406,20 @@ def run_out_of_sample_backtest(
     primary_stop: float = 0.05,
     max_horizon: int = 20,
 ) -> BacktestSummary:
-    """Run causal walk-forward backtest across HOSE universe with OOS split & sensitivity grid."""
+    """Run causal walk-forward backtest across all 4 Wyckoff Stages with HOSE OOS splits."""
     vni_dates = cleaned.vnindex_df["date"].astype(str).tolist()
     if len(vni_dates) < 280:
         raise RuntimeError("Insufficient VN-Index history for out-of-sample backtest.")
 
-    # Start after bar 250 so MA200 + 200d high/low + 120d base are warm; stop 22 bars before end
     eval_indices = list(range(250, len(vni_dates) - max_horizon - 2, rebalance_step))
     split_idx = eval_indices[len(eval_indices) // 2]
     split_date = vni_dates[split_idx]
 
-    # Collect raw candidate snapshots at each rebalance date once (fast reuse for sensitivity grid!)
     snapshots: List[Tuple[str, str, str, StockFeatureSeries, int, float, str]] = []
-    # (sig_date, period, regime, feat, stock_idx, score, group_tag)
+    stage2_snaps: List[Tuple[StockFeatureSeries, int, float, str]] = []
+    stage3_snaps: List[Tuple[StockFeatureSeries, int, float, float]] = []
+    stage4_blacklist_snaps: List[Tuple[StockFeatureSeries, int, float]] = []
+    stage4_watch_snaps: List[Tuple[StockFeatureSeries, int, float]] = []
 
     for v_idx in eval_indices:
         sig_date = vni_dates[v_idx]
@@ -296,46 +429,73 @@ def run_out_of_sample_backtest(
 
         high_cands: List[Tuple[StockFeatureSeries, int, float, str]] = []
         ctrl_cands: List[Tuple[StockFeatureSeries, int, float, str]] = []
+        s2_day: List[Tuple[StockFeatureSeries, int, float, str]] = []
+        s3_day: List[Tuple[StockFeatureSeries, int, float, float]] = []
+        s4_bl_day: List[Tuple[StockFeatureSeries, int, float]] = []
+        s4_w_day: List[Tuple[StockFeatureSeries, int, float]] = []
 
         for code, feat in features.items():
             s_idx = feat.date_to_idx.get(sig_date)
             if s_idx is None or s_idx < 220:
                 continue
-            # Require minimum liquidity before evaluating
             if np.isnan(feat.val_ma20[s_idx]) or feat.val_ma20[s_idx] < config.min_adtv20_vnd:
                 continue
             if feat.zero_vol_20[s_idx] > config.max_zero_vol_days_20:
                 continue
 
             meta = cleaned.stock_meta.get(code)
-            base = detect_accumulation_base(feat, s_idx, config)
-            wy = classify_wyckoff_phase(feat, base, s_idx)
+            structures = detect_all_structures(feat, s_idx, config)
+            cycle = classify_cycle_and_phase(feat, s_idx, structures=structures)
+            base = structures.accum_base
+            wy = cycle.wyckoff
             risk = evaluate_stock_risk(
                 feat, meta, base, wy, mkt_ctx, s_idx, config, check_events_and_admin=False
             )
             sc = score_stock_candidate(feat, meta, base, wy, risk, mkt_ctx, s_idx, config)
 
+            # Stage 1 Accumulation candidates vs control
             if not risk.disqualified and wy.is_pre_breakout and sc.score_total >= 65.0:
                 tag = "HIGH_80+" if sc.score_total >= 80.0 else "PRE_BO_65_79"
                 high_cands.append((feat, s_idx, sc.score_total, tag))
             elif not risk.disqualified and sc.score_total < 50.0:
                 ctrl_cands.append((feat, s_idx, sc.score_total, "CONTROL_<50"))
 
-        # Cap top 5 high-score candidates per date to mimic realistic portfolio capacity
+            # Stage 2 Markup continuation signals
+            mk = cycle.markup
+            if mk.active and mk.score_total >= 65.0 and mk.markup_label in (LABEL_M_A, LABEL_M_B, LABEL_M_C):
+                s2_day.append((feat, s_idx, mk.score_total, mk.markup_label))
+
+            # Stage 3 Distribution warning signals
+            d3 = cycle.distribution_v4
+            if (d3.active or cycle.primary_cycle == CYCLE_STAGE_3) and d3.risk_score >= 65.0:
+                s3_day.append((feat, s_idx, d3.risk_score, d3.resistance_level))
+
+            # Stage 4 Blacklist vs Late Markdown Watchlist
+            md4 = cycle.markdown
+            if (md4.active or cycle.primary_cycle == CYCLE_STAGE_4) and md4.risk_score >= 70.0:
+                s4_bl_day.append((feat, s_idx, md4.risk_score))
+            if md4.active and md4.exhaustion_score >= 70.0:
+                s4_w_day.append((feat, s_idx, md4.exhaustion_score))
+
         high_cands.sort(key=lambda x: x[2], reverse=True)
         for feat, s_idx, score, tag in high_cands[:5]:
             snapshots.append((sig_date, period, regime, feat, s_idx, score, tag))
-            if tag == "HIGH_80+":
-                snapshots.append((sig_date, period, regime, feat, s_idx, score, "ALL_QUALIFIED_65+"))
-            else:
-                snapshots.append((sig_date, period, regime, feat, s_idx, score, "ALL_QUALIFIED_65+"))
+            snapshots.append((sig_date, period, regime, feat, s_idx, score, "ALL_QUALIFIED_65+"))
 
-        # Deterministic evenly spaced control sample up to 5 per date on same dates/regimes
         if ctrl_cands:
             ctrl_cands.sort(key=lambda x: x[0].code)
             step_c = max(1, len(ctrl_cands) // 5)
             for feat, s_idx, score, tag in ctrl_cands[::step_c][:5]:
                 snapshots.append((sig_date, period, regime, feat, s_idx, score, tag))
+
+        s2_day.sort(key=lambda x: x[2], reverse=True)
+        stage2_snaps.extend(s2_day[:5])
+        s3_day.sort(key=lambda x: x[2], reverse=True)
+        stage3_snaps.extend(s3_day[:5])
+        s4_bl_day.sort(key=lambda x: x[2], reverse=True)
+        stage4_blacklist_snaps.extend(s4_bl_day[:5])
+        s4_w_day.sort(key=lambda x: x[2], reverse=True)
+        stage4_watch_snaps.extend(s4_w_day[:5])
 
     # Run primary target/stop simulation
     trades: List[SimulatedTrade] = []
@@ -429,6 +589,120 @@ def run_out_of_sample_backtest(
             })
     sensitivity_table = pd.DataFrame(sens_rows)
 
+    # 6. Stage 2 Markup 10/20/40d +10%/+15% Targets & Trailing Stop Comparison
+    s2_horizon_rows = []
+    for h_len in (10, 20, 40):
+        for tgt_pct, tgt_lbl in [(0.10, "+10%"), (0.15, "+15%")]:
+            sub_t = []
+            for feat, s_idx, score, lbl in stage2_snaps:
+                tr, _ = _simulate_single_trade(
+                    feat, s_idx, lbl, "MARKUP", "OUT_OF_SAMPLE", score,
+                    target_pct=tgt_pct, stop_pct=0.07, max_horizon=h_len, config=config,
+                )
+                if tr is not None:
+                    sub_t.append(tr.__dict__)
+            sdf = pd.DataFrame(sub_t)
+            sm = _summarize_trades(sdf)
+            s2_horizon_rows.append({
+                "horizon": f"{h_len} phiên",
+                "target": tgt_lbl,
+                "trades": sm["trades"],
+                "target_hit_rate_pct": sm["target_hit_rate_pct"],
+                "win_rate_pct": sm["win_rate_pct"],
+                "avg_net_ret_pct": sm["avg_net_ret_pct"],
+                "profit_factor": sm["profit_factor"],
+            })
+    stage2_horizons = pd.DataFrame(s2_horizon_rows)
+
+    s2_trail_rows = []
+    for rk, r_label in [("MA20", "Đóng cửa < MA20"), ("MA50", "Đóng cửa < MA50"), ("CHANDELIER", "Chandelier (HH22 - 2.5*ATR)")]:
+        res_list = [r for feat, s_idx, _, _ in stage2_snaps if (r := _simulate_trailing_exit(feat, s_idx, rk, config)) is not None]
+        if res_list:
+            rets = np.array([x[0] for x in res_list], dtype=np.float64)
+            gbs = np.array([x[1] for x in res_list], dtype=np.float64)
+            gw = float(np.sum(rets[rets > 0]))
+            gl = float(np.abs(np.sum(rets[rets <= 0])))
+            s2_trail_rows.append({
+                "rule": r_label,
+                "trades": len(res_list),
+                "win_rate_pct": round(float(np.mean(rets > 0) * 100.0), 1),
+                "avg_net_ret_pct": round(float(np.mean(rets)), 2),
+                "profit_factor": round(gw / gl if gl > 1e-9 else (99.0 if gw > 0 else 0.0), 2),
+                "avg_profit_giveback_pct": round(float(np.mean(gbs)), 2),
+            })
+    stage2_trailing_compare = pd.DataFrame(s2_trail_rows)
+
+    # 7. Stage 3 Distribution Verification (True Positive >=10%/15% drop in 15-30d, False Positive, Avoided Drawdown)
+    s3_rows = []
+    for min_r_sc, grp_lbl in [(65.0, "Cảnh báo Phân phối >=65đ"), (80.0, "Cảnh báo Đỏ Phân phối >=80đ")]:
+        evals = [
+            ev
+            for feat, s_idx, r_sc, res_px in stage3_snaps
+            if r_sc >= min_r_sc and (ev := _evaluate_stage3_signal(feat, s_idx, res_px, config)) is not None
+        ]
+        if evals:
+            edf = pd.DataFrame(evals)
+            s3_rows.append({
+                "group": grp_lbl,
+                "signals": len(edf),
+                "true_pos_10pct_pct": round(float(edf["tp_10"].mean() * 100.0), 1),
+                "true_pos_15pct_pct": round(float(edf["tp_15"].mean() * 100.0), 1),
+                "false_pos_break_pct": round(float(edf["fp_break"].mean() * 100.0), 1),
+                "avg_max_drop_30d_pct": round(float(edf["max_drop_30"].mean()), 2),
+                "avg_avoided_dd_pct": round(float(edf["avoided_dd"].mean()), 2),
+            })
+    stage3_distribution_stats = pd.DataFrame(s3_rows)
+
+    # 8. Stage 4 Markdown Blacklist Lower-Low Continuation & Late-Markdown Exhaustion Transition
+    s4_rows = []
+    for min_md, grp_lbl in [(70.0, "Blacklist Đè giá >=70đ"), (80.0, "Blacklist Nghiêm ngặt >=80đ")]:
+        ll10, ll20, blind_rets = [], [], []
+        for feat, s_idx, md_sc in stage4_blacklist_snaps:
+            if md_sc < min_md or s_idx + 21 >= len(feat.close):
+                continue
+            ref_low = float(feat.low[s_idx])
+            ll10.append(1.0 if float(np.min(feat.low[s_idx + 1 : s_idx + 11])) < ref_low else 0.0)
+            ll20.append(1.0 if float(np.min(feat.low[s_idx + 1 : s_idx + 21])) < ref_low else 0.0)
+            tr, _ = _simulate_single_trade(
+                feat, s_idx, "BLACKLIST", "MARKDOWN", "OUT_OF_SAMPLE", md_sc,
+                target_pct=0.07, stop_pct=0.07, max_horizon=20, config=config,
+            )
+            if tr is not None:
+                blind_rets.append(tr.net_ret_pct)
+        if ll10:
+            s4_rows.append({
+                "group": grp_lbl,
+                "signals": len(ll10),
+                "lower_low_10d_pct": round(float(np.mean(ll10) * 100.0), 1),
+                "lower_low_20d_pct": round(float(np.mean(ll20) * 100.0), 1),
+                "blind_catch_avg_ret_pct": round(float(np.mean(blind_rets)) if blind_rets else 0.0, 2),
+                "stabilize_30_60d_pct": None,
+            })
+
+    if stage4_watch_snaps:
+        stab_ok = []
+        for feat, s_idx, _ex_sc in stage4_watch_snaps:
+            if s_idx + 45 >= len(feat.close):
+                continue
+            end_w = min(len(feat.close), s_idx + 60)
+            sig_low = float(feat.low[s_idx])
+            fwd_min = float(np.min(feat.low[s_idx + 1 : end_w]))
+            fwd_close = float(feat.close[end_w - 1])
+            ma20_end = float(feat.ma20[end_w - 1]) if not np.isnan(feat.ma20[end_w - 1]) else fwd_close
+            no_deep_new_low = fwd_min >= sig_low * 0.90
+            base_stabilized = fwd_close >= sig_low * 1.02 or fwd_close >= ma20_end * 0.99
+            stab_ok.append(1.0 if (no_deep_new_low and base_stabilized) else 0.0)
+        if stab_ok:
+            s4_rows.append({
+                "group": "Watchlist Kiệt sức >=70đ (chuyển Phase A)",
+                "signals": len(stab_ok),
+                "lower_low_10d_pct": None,
+                "lower_low_20d_pct": None,
+                "blind_catch_avg_ret_pct": None,
+                "stabilize_30_60d_pct": round(float(np.mean(stab_ok) * 100.0), 1),
+            })
+    stage4_markdown_stats = pd.DataFrame(s4_rows)
+
     return BacktestSummary(
         overall_table=overall_table,
         horizon_table=horizon_table,
@@ -437,4 +711,8 @@ def run_out_of_sample_backtest(
         sensitivity_table=sensitivity_table,
         unfilled_stats={**unfilled_counts, "split_date": split_date},
         trades_df=trades_df,
+        stage2_horizons=stage2_horizons,
+        stage2_trailing_compare=stage2_trailing_compare,
+        stage3_distribution_stats=stage3_distribution_stats,
+        stage4_markdown_stats=stage4_markdown_stats,
     )

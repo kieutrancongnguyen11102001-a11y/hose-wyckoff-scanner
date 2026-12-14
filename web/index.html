@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>HOSE Wyckoff Quant Terminal — Phân tích Tích lũy Phase A–E</title>
+  <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
   <link rel="stylesheet" href="./static/styles.css" />
   <script src="./static/lightweight-charts.js"></script>
 </head>
@@ -103,6 +103,8 @@
         </div>
       </div>
 
+      <div class="cycle-breadth-card" id="cycle-breadth-bar"></div>
+
       <div class="workspace-split" id="workspace-split">
         <!-- LEFT: SCREENER LIST -->
         <div class="panel" id="screener-panel">
@@ -114,6 +116,10 @@
           <div class="filter-bar">
             <div class="chip-row" id="bucket-chips">
               <button class="chip active" data-mode="TOP15">TOP 15 Ưu tiên</button>
+              <button class="chip" data-mode="STAGE2_TOP15">GĐ 2: Đẩy giá &amp; Tái tích lũy (TOP 15)</button>
+              <button class="chip" data-mode="STAGE3_TOP15">GĐ 3: Cảnh báo Phân phối (TOP 15)</button>
+              <button class="chip" data-mode="STAGE4_BLACKLIST">GĐ 4: Blacklist Đè giá (TOP 15)</button>
+              <button class="chip" data-mode="STAGE4_WATCHLIST">GĐ 4: Watchlist Kiệt sức</button>
               <button class="chip" data-mode="PRE_BREAKOUT">Nhóm PRE-BREAKOUT</button>
               <button class="chip" data-mode="PART2_REACCUM">Tái tích lũy (P2)</button>
               <button class="chip" data-mode="PART3_DIST">Phân phối đỉnh (P3)</button>
@@ -125,6 +131,13 @@
               <button class="chip" data-mode="ALL_RAW">Toàn sàn (kể cả loại)</button>
             </div>
             <div class="select-row">
+              <select id="filter-cycle">
+                <option value="">Tất cả 4 Giai đoạn</option>
+                <option value="STAGE_1_ACCUMULATION">GĐ 1 — Tích lũy</option>
+                <option value="STAGE_2_MARKUP">GĐ 2 — Đẩy giá &amp; Tái tích lũy</option>
+                <option value="STAGE_3_DISTRIBUTION">GĐ 3 — Phân phối</option>
+                <option value="STAGE_4_MARKDOWN">GĐ 4 — Đè giá &amp; Tái phân phối</option>
+              </select>
               <select id="filter-sector">
                 <option value="">Tất cả ngành (ICB L2)</option>
               </select>
@@ -190,6 +203,7 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <button class="btn mobile-back-btn" id="btn-mobile-back" type="button">← Danh sách</button>
                 <span class="hero-code mono" id="det-code">--</span>
+                <span id="det-cycle-badge" class="badge">--</span>
                 <span id="det-phase-badge" class="badge">--</span>
                 <span id="det-prebo-badge" class="badge" style="display:none;background:var(--emerald-soft);color:var(--emerald);">PRE-BREAKOUT</span>
                 <span id="det-admin-badge" class="badge" style="display:none;"></span>
@@ -256,6 +270,7 @@
             <span class="legend-item"><span class="legend-dot" style="background:#10b981;"></span>Phase D: Cầu thắng thế / P2 Bật tăng</span>
             <span class="legend-item"><span class="legend-dot" style="background:#06b6d4;"></span>Phase E: Thoát nền</span>
             <span class="legend-item"><span class="legend-dot" style="background:#f97316;"></span>P3: Phân phối (BC/Churn/UTAD/SOW)</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#a855f7;"></span>GĐ4: Đè giá / Kiệt sức</span>
             <span class="legend-item" style="margin-left:auto;color:var(--text-muted);" id="det-base-meta">--</span>
           </div>
 
@@ -301,6 +316,10 @@
     <!-- TAB 3: MARKET CONTEXT & SECTORS -->
     <section class="tab-pane" id="tab-market">
       <div class="kpi-grid" id="mkt-kpis"></div>
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-header"><div class="panel-title">Độ rộng Chu kỳ 4 Giai đoạn toàn sàn HOSE (Market Breadth by Cycle)</div></div>
+        <div class="panel-body" id="mkt-cycle-breadth-box"></div>
+      </div>
       <div class="workspace-split market-split">
         <div class="panel">
           <div class="panel-header">
@@ -382,6 +401,22 @@
         <div class="panel" style="grid-column: 1 / -1;">
           <div class="panel-header"><div class="panel-title">Phân tích Độ nhạy Tham số (+5%/-4%, +7%/-5%, +10%/-6%, +12%/-7%)</div></div>
           <div class="table-wrap"><table id="bt-sens-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">GĐ 2 Đẩy giá — Tỷ lệ đạt +10% / +15% theo 10, 20, 40 phiên</div></div>
+          <div class="table-wrap"><table id="bt-s2-horizon-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">GĐ 2 Đẩy giá — So sánh 3 quy tắc Trailing Stop (MA20 / MA50 / Chandelier)</div></div>
+          <div class="table-wrap"><table id="bt-s2-trailing-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">GĐ 3 Phân phối — Kiểm định Cảnh báo Đúng / Giả &amp; Drawdown tránh được</div></div>
+          <div class="table-wrap"><table id="bt-s3-dist-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">GĐ 4 Đè giá — Tỷ lệ phá đáy Blacklist &amp; Chuyển pha Watchlist Kiệt sức</div></div>
+          <div class="table-wrap"><table id="bt-s4-md-table"></table></div>
         </div>
       </div>
     </section>

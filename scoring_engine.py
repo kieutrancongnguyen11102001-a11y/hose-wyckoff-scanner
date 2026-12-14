@@ -54,6 +54,31 @@ class StockScoreResult:
     ssi_bu_ratio_latest: float
 
 
+@dataclass
+class MultiStageScores:
+    """Four independent Wyckoff Stage scorers + Stage-4 Exhaustion Score (0-100)."""
+
+    stage1_accum_score: float
+    stage2_markup_score: float
+    stage3_dist_risk_score: float
+    stage4_markdown_risk_score: float
+    stage4_exhaustion_score: float
+
+
+def score_all_stages(
+    cycle_cls: "CycleClassification",  # type: ignore[name-defined]
+    accum_score: StockScoreResult,
+) -> MultiStageScores:
+    """Assemble the 4 independent stage scores and mandatory Stage-4 Exhaustion Score."""
+    return MultiStageScores(
+        stage1_accum_score=accum_score.score_total,
+        stage2_markup_score=cycle_cls.markup.score_total,
+        stage3_dist_risk_score=cycle_cls.distribution_v4.risk_score,
+        stage4_markdown_risk_score=cycle_cls.markdown.risk_score,
+        stage4_exhaustion_score=cycle_cls.markdown.exhaustion_score,
+    )
+
+
 def _clip(val: float, lo: float, hi: float) -> float:
     return float(max(lo, min(hi, val)))
 

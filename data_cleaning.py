@@ -99,8 +99,12 @@ def _clean_ohlcv_df(df: pd.DataFrame) -> pd.DataFrame:
     for vcol in ["nmVolume", "nmValue", "ptVolume", "ptValue"]:
         df[vcol] = df[vcol].fillna(0.0).clip(lower=0.0)
 
-    # Recompute exact adjusted daily return strictly from adClose
+    # Recompute exact adjusted daily return strictly from adClose and flag ex-dividend/split jumps
     df["ad_ret"] = df["adClose"].pct_change().fillna(0.0)
+    raw_ret = df["close"].pct_change().fillna(0.0)
+    adj_ratio = (df["adClose"] / df["close"].replace(0.0, np.nan)).ffill().fillna(1.0)
+    adj_ratio_shift = adj_ratio.pct_change().fillna(0.0).abs()
+    df["is_ex_div_or_split"] = ((raw_ret <= -0.072) & (df["ad_ret"] >= -0.03)) | (adj_ratio_shift >= 0.045)
     return df
 
 
@@ -142,6 +146,7 @@ def clean_market_data(
             ssi_map[str(row["code"])] = row
 
     events_map: Dict[str, List[str]] = {}
+    historical_event_dates: Dict[str, set[str]] = {}
     if not bundle.events_df.empty and "code" in bundle.events_df.columns:
         for row in bundle.events_df.to_dict("records"):
             eff = str(row.get("effectiveDate") or "")
@@ -151,9 +156,10 @@ def clean_market_data(
                 eff_dt = dt.date.fromisoformat(eff[:10])
             except ValueError:
                 continue
+            code = str(row["code"]).upper()
+            historical_event_dates.setdefault(code, set()).add(eff[:10])
             delta_days = (eff_dt - ref_dt).days
             if -2 <= delta_days <= config.upcoming_event_lookahead_days:
-                code = str(row["code"]).upper()
                 etype = str(row.get("typeDesc") or row.get("type") or "Sự kiện")
                 note = str(row.get("note") or "").strip()
                 label = f"{eff}: {etype}" + (f" ({note[:60]})" if note else "")
@@ -277,6 +283,9 @@ def clean_market_data(
 
         flow_cols = [c for c in cleaned.columns if c.startswith(("foreign_", "prop_"))]
         cleaned[flow_cols] = cleaned[flow_cols].fillna(0.0)
+        ex_dates = historical_event_dates.get(code_str)
+        if ex_dates:
+            cleaned["is_ex_div_or_split"] = cleaned["is_ex_div_or_split"] | cleaned["date"].astype(str).str[:10].isin(ex_dates)
         stock_frames[code_str] = cleaned
 
         if code_str not in meta_rows:

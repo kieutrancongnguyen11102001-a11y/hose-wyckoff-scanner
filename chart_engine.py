@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from accumulation_detector import BaseStructure
+from cycle_and_phase_classifier import CYCLE_STAGE_4, CycleClassification
 from data_cleaning import StockMetadata
 from indicator_engine import MarketContext, StockFeatureSeries
 from phase_classifier import WyckoffClassification
@@ -16,25 +17,33 @@ from scoring_engine import StockScoreResult
 
 PHASE_COLORS = {
     "Pre-Base": {"bg": "rgba(148, 163, 184, 0.06)", "border": "#64748b", "label": "Xu hướng trước nền"},
-    # Part 1 Accumulation
+    # Stage 1 Accumulation
     "Phase A": {"bg": "rgba(244, 63, 94, 0.11)", "border": "#f43f5e", "label": "Phase A: Chặn đà giảm"},
     "Phase B": {"bg": "rgba(59, 130, 246, 0.10)", "border": "#3b82f6", "label": "Phase B: Xây nền tích lũy"},
     "Phase C": {"bg": "rgba(245, 158, 11, 0.13)", "border": "#f59e0b", "label": "Phase C: Kiểm tra cung"},
     "Phase D": {"bg": "rgba(16, 185, 129, 0.14)", "border": "#10b981", "label": "Phase D: Cầu chiếm ưu thế"},
     "Phase E": {"bg": "rgba(6, 182, 212, 0.15)", "border": "#06b6d4", "label": "Phase E: Đã thoát nền"},
     "Phase E (Failed)": {"bg": "rgba(239, 68, 68, 0.16)", "border": "#ef4444", "label": "Breakout thất bại"},
-    # Part 2 Re-accumulation (Markup)
+    # Stage 2 Re-accumulation & Markup
     "P2 Phase A": {"bg": "rgba(244, 63, 94, 0.09)", "border": "#fb7185", "label": "P2 Phase A: Chặn nhịp chỉnh"},
     "P2 Phase B": {"bg": "rgba(59, 130, 246, 0.10)", "border": "#60a5fa", "label": "P2 Phase B: Hộp tái tích lũy"},
     "P2 Phase C": {"bg": "rgba(245, 158, 11, 0.12)", "border": "#fbbf24", "label": "P2 Phase C: Test cung / MA20"},
     "P2 Phase D": {"bg": "rgba(20, 184, 166, 0.16)", "border": "#14b8a6", "label": "P2 Phase D: Bật tăng tiếp diễn"},
     "P2 Phase E": {"bg": "rgba(6, 182, 212, 0.14)", "border": "#22d3ee", "label": "P2 Phase E: Thoát hộp tái tích lũy"},
-    # Part 3 Distribution (Top)
+    "S2 BUEC": {"bg": "rgba(16, 185, 129, 0.12)", "border": "#34d399", "label": "GĐ2 Nhịp 1: Backup / BUEC"},
+    "S2 Markup": {"bg": "rgba(6, 182, 212, 0.10)", "border": "#06b6d4", "label": "GĐ2 Nhịp 2: Đẩy giá bền vững"},
+    "S2 Climax": {"bg": "rgba(245, 158, 11, 0.15)", "border": "#f59e0b", "label": "GĐ2 Nhịp 4: Tăng quá mở rộng"},
+    # Stage 3 Distribution (Top)
     "P3 Phase A": {"bg": "rgba(251, 146, 60, 0.10)", "border": "#fb923c", "label": "P3 Phase A: Buying Climax (BC)"},
     "P3 Phase B": {"bg": "rgba(249, 115, 22, 0.12)", "border": "#f97316", "label": "P3 Phase B: Churning vùng đỉnh"},
     "P3 Phase C": {"bg": "rgba(239, 68, 68, 0.14)", "border": "#f87171", "label": "P3 Phase C: Bẫy UTAD"},
     "P3 Phase D": {"bg": "rgba(220, 38, 38, 0.17)", "border": "#ef4444", "label": "P3 Phase D: SOW / LPSY xả mạnh"},
     "P3 Phase E": {"bg": "rgba(190, 18, 60, 0.20)", "border": "#e11d48", "label": "P3 Phase E: Phân phối xong (Markdown)"},
+    # Stage 4 Markdown & Exhaustion
+    "S4 Early": {"bg": "rgba(239, 68, 68, 0.14)", "border": "#ef4444", "label": "GĐ4 Nhịp 1: Khởi đầu Đè giá"},
+    "S4 Downtrend": {"bg": "rgba(190, 18, 60, 0.15)", "border": "#e11d48", "label": "GĐ4 Nhịp 2: Đè giá kéo dài (LH/LL)"},
+    "S4 Re-Dist": {"bg": "rgba(249, 115, 22, 0.14)", "border": "#f97316", "label": "GĐ4 Nhịp 3: Bẫy Tái phân phối"},
+    "S4 Exhaustion": {"bg": "rgba(168, 85, 247, 0.14)", "border": "#a855f7", "label": "GĐ4 Nhịp 4: Kiệt sức cung (Chờ Phase A)"},
 }
 
 
@@ -72,13 +81,21 @@ def build_wyckoff_chart_payload(
     market_ctx: MarketContext,
     idx: int,
     lookback_bars: int = 260,
+    cycle_cls: Optional[CycleClassification] = None,
 ) -> Dict[str, Any]:
-    """Build OHLCV, MA, RS, flows, phase segments (Part 1/2/3), and Wyckoff event markers for charting."""
+    """Build OHLCV, MA, RS, flows, phase segments (Stages 1-4), and Wyckoff event markers for charting."""
     reaccum = getattr(wyckoff, "reaccum", None)
     part3 = getattr(wyckoff, "part3_dist", None)
     is_p2_active = bool(wyckoff.current_phase.endswith("(Re-Accum)") and reaccum is not None and reaccum.found)
     is_p3_active = bool(wyckoff.current_phase.endswith("(Dist)") and part3 is not None and part3.dist_phase != "NONE")
-    part_mode = "PART3" if is_p3_active else ("PART2" if is_p2_active else "PART1")
+    is_s4_active = bool(
+        cycle_cls is not None
+        and cycle_cls.primary_cycle == CYCLE_STAGE_4
+        and cycle_cls.markdown.active
+        and not is_p2_active
+        and not is_p3_active
+    )
+    part_mode = "PART3" if is_p3_active else ("PART2" if is_p2_active else ("PART4" if is_s4_active else "PART1"))
 
     start_view = max(0, idx - lookback_bars + 1)
     if base.found and not is_p2_active:
@@ -239,6 +256,29 @@ def build_wyckoff_chart_payload(
                 "text": "P2 DEMAND" if p2_ph == "Phase D (Re-Accum)" else reaccum.reaccum_substatus.replace("E_REACCUM_", "P2 "),
                 "price": round(float(feat.high[idx]), 2),
             })
+
+    elif part_mode == "PART4":
+        assert cycle_cls is not None
+        md4 = cycle_cls.markdown
+        s4_start = max(start_view, idx - 35)
+        if s4_start > start_view:
+            _add_segment(phase_segments, feat, "Pre-Base", start_view, s4_start - 1)
+        st_map = {
+            "NHIP_1_EARLY": "S4 Early",
+            "NHIP_2_SUSTAINED": "S4 Downtrend",
+            "NHIP_3_REDIST": "S4 Re-Dist",
+            "NHIP_4_EXHAUSTION": "S4 Exhaustion",
+        }
+        seg_key = st_map.get(md4.markdown_state, "S4 Downtrend")
+        _add_segment(phase_segments, feat, seg_key, s4_start, idx)
+        _put_marker({
+            "time": str(feat.dates[idx]),
+            "position": "belowBar" if md4.markdown_state == "NHIP_4_EXHAUSTION" else "aboveBar",
+            "color": "#a855f7" if md4.markdown_state == "NHIP_4_EXHAUSTION" else "#ef4444",
+            "shape": "arrowUp" if md4.markdown_state == "NHIP_4_EXHAUSTION" else "arrowDown",
+            "text": "KIET SUC?" if md4.markdown_state == "NHIP_4_EXHAUSTION" else ("BAY HOI" if md4.markdown_state == "NHIP_3_REDIST" else "MARKDOWN"),
+            "price": round(float(feat.low[idx] if md4.markdown_state == "NHIP_4_EXHAUSTION" else feat.high[idx]), 2),
+        })
 
     elif base.found:
         b_start = max(start_view, base.start_idx)
@@ -595,6 +635,15 @@ def build_wyckoff_chart_payload(
         },
         "part2": p2_cards,
         "part3": p3_cards,
+        "part4": {
+            "state": cycle_cls.markdown.markdown_state,
+            "label": cycle_cls.markdown.markdown_label,
+            "risk_score": cycle_cls.markdown.risk_score,
+            "exhaustion_score": cycle_cls.markdown.exhaustion_score,
+            "group_type": cycle_cls.markdown.group_type,
+            "action_note": cycle_cls.markdown.action_note,
+            "missing": cycle_cls.markdown.missing_phase_a_signals,
+        } if cycle_cls is not None else None,
     }
 
     ma20_val = round(float(feat.ma20[idx]), 2) if not np.isnan(feat.ma20[idx]) else score.close
@@ -628,6 +677,19 @@ def build_wyckoff_chart_payload(
         lv_res_lo, lv_res_hi = round(lv_res * 0.99, 2), round(lv_res * 1.01, 2)
         lv_pos_pct = round(((score.close - lv_sup) / max(lv_res - lv_sup, 0.01)) * 100.0, 1)
         lv_contain = 75.0
+    elif is_s4_active and cycle_cls is not None:
+        md4 = cycle_cls.markdown
+        lv_found = True
+        lv_window = 30
+        lv_start = str(feat.dates[max(0, idx - 29)])
+        lv_end = str(feat.dates[idx])
+        lv_sup = round(md4.threatened_low, 2)
+        lv_res = round(md4.bounce_trap_resistance, 2)
+        lv_width = round((lv_res - lv_sup) / max(lv_sup, 0.01) * 100.0, 2)
+        lv_sup_lo, lv_sup_hi = round(lv_sup * 0.99, 2), round(lv_sup * 1.01, 2)
+        lv_res_lo, lv_res_hi = round(lv_res * 0.99, 2), round(lv_res * 1.01, 2)
+        lv_pos_pct = round(((score.close - lv_sup) / max(lv_res - lv_sup, 0.01)) * 100.0, 1)
+        lv_contain = 70.0
     else:
         lv_found = base.found
         lv_window = base.window_size
@@ -646,6 +708,13 @@ def build_wyckoff_chart_payload(
             "bull": f"Phủ nhận phân phối nếu cầu hấp thụ mạnh và đóng cửa vượt dứt khoát đỉnh {lv_res:.2f} với KL >= 1.5x TB20 ({risk.avg_vol20*1.5:,.0f} cp) mà không bị bán ngược.",
             "neutral": f"Tiếp tục dao động phân phối giữa vùng hỗ trợ AR {lv_sup:.2f} và kháng cự đỉnh {lv_res:.2f}; cảnh giác với các nhịp kéo hồi khối lượng thấp (LPSY).",
             "bear": f"Xác nhận bước vào pha giảm (Markdown) nếu giá đóng cửa thủng hỗ trợ AR {lv_sup:.2f} hoặc MA50 ({ma50_val:.2f}) kèm KL bán tăng vọt — ưu tiên bảo vệ lợi nhuận / đứng ngoài.",
+        }
+    elif part_mode == "PART4" and cycle_cls is not None:
+        md4 = cycle_cls.markdown
+        scenarios = {
+            "bull": f"Hủy kịch bản Đè giá chỉ khi vượt và giữ vững trên {md4.invalidation_price:.2f} (MA50) kèm thanh khoản mở rộng; nếu kiệt sức ({md4.exhaustion_score:.0f}đ) cần chờ AR + ST sang Phase A GĐ1.",
+            "neutral": f"Hồi kỹ thuật yếu về kháng cự bẫy {md4.bounce_trap_resistance:.2f} với KL < TB20 — tuyệt đối không mua đuổi nhịp hồi Tái phân phối.",
+            "bear": f"Thủng đáy đe dọa {md4.threatened_low:.2f} kích hoạt đợt đè giá mới (Điểm rủi ro {md4.risk_score:.0f}/100) — tiếp tục duy trì trong Blacklist đứng ngoài.",
         }
     elif part_mode == "PART2" and reaccum is not None:
         scenarios = {
@@ -713,6 +782,60 @@ def build_wyckoff_chart_payload(
             "part2_phase": reaccum.reaccum_phase if (reaccum is not None and reaccum.found) else "NONE",
             "part3_phase": part3.dist_phase if part3 is not None else "NONE",
         },
+        "cycle": {
+            "primary_cycle": cycle_cls.primary_cycle,
+            "cycle_stage_num": cycle_cls.cycle_stage_num,
+            "cycle_name_vi": cycle_cls.cycle_name_vi,
+            "hysteresis_confirmed": cycle_cls.hysteresis_confirmed,
+            "transition_note": cycle_cls.transition_note,
+            "trailing_stop": risk.recommended_trailing_stop,
+            "trailing_chandelier": risk.trailing_stop_chandelier,
+            "trailing_ma20": risk.trailing_stop_ma20,
+            "hose_stop_distance_pct": risk.hose_stop_distance_pct,
+            "hose_limit_trap_risk": risk.hose_limit_trap_risk,
+            "t_plus_trap_note": risk.t_plus_trap_note,
+            "markup": {
+                "score": cycle_cls.markup.score_total,
+                "state": cycle_cls.markup.markup_state,
+                "label": cycle_cls.markup.markup_label,
+                "action_group": cycle_cls.markup.action_group,
+                "is_continuation": cycle_cls.markup.is_continuation,
+                "ext_ma20_pct": cycle_cls.markup.ext_ma20_pct,
+                "ext_ma50_pct": cycle_cls.markup.ext_ma50_pct,
+                "climax_risk": cycle_cls.markup.climax_risk,
+                "hh_hl_count": cycle_cls.markup.hh_hl_count,
+                "trailing_stop": cycle_cls.markup.trailing_stop,
+                "trailing_method": cycle_cls.markup.trailing_method,
+                "highlights": cycle_cls.markup.highlights,
+                "false_flags": cycle_cls.markup.false_signal_flags,
+            },
+            "distribution_v4": {
+                "score": cycle_cls.distribution_v4.risk_score,
+                "phase": cycle_cls.distribution_v4.dist_phase,
+                "substate": cycle_cls.distribution_v4.phase_e_substate,
+                "label": cycle_cls.distribution_v4.dist_label,
+                "action_group": cycle_cls.distribution_v4.action_group,
+                "is_pre_breakdown": cycle_cls.distribution_v4.is_pre_breakdown,
+                "reaccum_overlap_pct": cycle_cls.distribution_v4.reaccum_overlap_pct,
+                "breakdown_trigger": cycle_cls.distribution_v4.breakdown_trigger,
+                "invalidation_price": cycle_cls.distribution_v4.invalidation_price,
+                "next_support": cycle_cls.distribution_v4.next_support_if_broken,
+                "est_downside_pct": cycle_cls.distribution_v4.est_downside_pct,
+            },
+            "markdown": {
+                "risk_score": cycle_cls.markdown.risk_score,
+                "exhaustion_score": cycle_cls.markdown.exhaustion_score,
+                "state": cycle_cls.markdown.markdown_state,
+                "label": cycle_cls.markdown.markdown_label,
+                "group_type": cycle_cls.markdown.group_type,
+                "action_note": cycle_cls.markdown.action_note,
+                "invalidation_price": cycle_cls.markdown.invalidation_price,
+                "threatened_low": cycle_cls.markdown.threatened_low,
+                "bounce_trap_resistance": cycle_cls.markdown.bounce_trap_resistance,
+                "missing_phase_a": cycle_cls.markdown.missing_phase_a_signals,
+                "highlights": cycle_cls.markdown.highlights,
+            },
+        } if cycle_cls is not None else None,
         "levels": {
             "base_found": lv_found,
             "base_window": lv_window,
