@@ -51,7 +51,11 @@ jobs:
 
       - name: Run daily HOSE Wyckoff scan & OOS backtest
         run: |
-          python run_scanner.py
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python run_scanner.py --refresh
+          else
+            python run_scanner.py
+          fi
 
       - name: Export static web bundle to ./site
         run: |
