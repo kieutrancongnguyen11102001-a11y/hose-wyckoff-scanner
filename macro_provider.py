@@ -59,8 +59,20 @@ def _latest_row(df: pd.DataFrame, target_date: str, strict_before: bool) -> Opti
     return sub.iloc[-1]
 
 
+def _safe_fetch_yahoo(symbol: str, start_ts: int, end_ts: int) -> pd.DataFrame:
+    try:
+        df = _fetch_yahoo_close_df(symbol, start_ts, end_ts)
+        if not df.empty:
+            df["ma20"] = df["close"].rolling(20, min_periods=5).mean()
+            df["ret_5d"] = (df["close"] / df["close"].shift(5) - 1.0) * 100.0
+            df["ret_20d"] = (df["close"] / df["close"].shift(20) - 1.0) * 100.0
+        return df
+    except Exception:
+        return pd.DataFrame(columns=["date", "close"])
+
+
 def build_macro_m9_map(vni_dates: List[str], cache_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
-    """Build strictly causal daily macro map for Method M9 (USD/VND + DXY + Foreign 5d net flow).
+    """Build strictly causal daily macro map (M9: USD/VND + DXY + Foreign 5d net flow, plus US10Y, VIX, Brent).
 
     Falls back to cached macro_daily.json (or empty dict) if network is unavailable.
     """
@@ -81,15 +93,15 @@ def build_macro_m9_map(vni_dates: List[str], cache_dir: Optional[Path] = None) -
         start_ts = int(first_dt.replace(tzinfo=datetime.timezone.utc).timestamp())
         end_ts = int(last_dt.replace(tzinfo=datetime.timezone.utc).timestamp())
 
-        usdvnd = _fetch_yahoo_close_df("VND=X", start_ts, end_ts)
-        dxy = _fetch_yahoo_close_df("DX-Y.NYB", start_ts, end_ts)
-        foreign = _fetch_vndirect_foreign_df(size=max(450, len(vni_dates) + 60))
-
-        for df in (usdvnd, dxy):
-            if not df.empty:
-                df["ma20"] = df["close"].rolling(20, min_periods=5).mean()
-                df["ret_5d"] = (df["close"] / df["close"].shift(5) - 1.0) * 100.0
-                df["ret_20d"] = (df["close"] / df["close"].shift(20) - 1.0) * 100.0
+        usdvnd = _safe_fetch_yahoo("VND=X", start_ts, end_ts)
+        dxy = _safe_fetch_yahoo("DX-Y.NYB", start_ts, end_ts)
+        us10y = _safe_fetch_yahoo("^TNX", start_ts, end_ts)
+        vix = _safe_fetch_yahoo("^VIX", start_ts, end_ts)
+        brent = _safe_fetch_yahoo("BZ=F", start_ts, end_ts)
+        try:
+            foreign = _fetch_vndirect_foreign_df(size=max(450, len(vni_dates) + 60))
+        except Exception:
+            foreign = pd.DataFrame(columns=["date", "net_bil"])
 
         if not foreign.empty:
             foreign["net_5d_bil"] = foreign["net_bil"].rolling(5, min_periods=1).sum()
@@ -98,6 +110,9 @@ def build_macro_m9_map(vni_dates: List[str], cache_dir: Optional[Path] = None) -
         for d in vni_dates:
             r_fx = _latest_row(usdvnd, d, strict_before=False)
             r_dxy = _latest_row(dxy, d, strict_before=True)
+            r_tnx = _latest_row(us10y, d, strict_before=True)
+            r_vix = _latest_row(vix, d, strict_before=True)
+            r_brent = _latest_row(brent, d, strict_before=True)
             r_for = _latest_row(foreign, d, strict_before=False)
 
             fx_val = float(r_fx["close"]) if r_fx is not None else 0.0
@@ -107,6 +122,10 @@ def build_macro_m9_map(vni_dates: List[str], cache_dir: Optional[Path] = None) -
             dxy_val = float(r_dxy["close"]) if r_dxy is not None else 0.0
             dxy_ma20 = float(r_dxy["ma20"]) if r_dxy is not None and pd.notna(r_dxy["ma20"]) else 0.0
             dxy_ret5 = float(r_dxy["ret_5d"]) if r_dxy is not None and pd.notna(r_dxy["ret_5d"]) else 0.0
+
+            us10y_val = float(r_tnx["close"]) if r_tnx is not None else 0.0
+            vix_val = float(r_vix["close"]) if r_vix is not None else 0.0
+            brent_val = float(r_brent["close"]) if r_brent is not None else 0.0
 
             for_net1d = float(r_for["net_bil"]) if r_for is not None else 0.0
             for_net5d = float(r_for["net_5d_bil"]) if r_for is not None else 0.0
@@ -123,6 +142,9 @@ def build_macro_m9_map(vni_dates: List[str], cache_dir: Optional[Path] = None) -
                 "dxy": round(dxy_val, 2),
                 "dxy_ma20": round(dxy_ma20, 2),
                 "dxy_ret5d": round(dxy_ret5, 2),
+                "us10y": round(us10y_val, 2),
+                "vix": round(vix_val, 2),
+                "brent": round(brent_val, 2),
                 "for_net1d_bil": round(for_net1d, 1),
                 "for_net5d_bil": round(for_net5d, 1),
                 "fx_hot": fx_hot,

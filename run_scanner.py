@@ -15,6 +15,7 @@ from config import DEFAULT_CONFIG, ScannerConfig
 from data_cleaning import clean_market_data
 from data_provider import HOSEDataProvider
 from indicator_engine import build_feature_universe, compute_market_context
+from macro_provider import build_macro_m9_map
 from phase_classifier import LABEL_E, LABEL_F, classify_wyckoff_phase
 from report_generator import (
     CandidateRecord,
@@ -119,11 +120,15 @@ def run_pipeline(
         config=config,
     )
 
+    vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= scan_date]
+    macro_by_date = build_macro_m9_map(vni_dates, cache_dir=config.cache_dir)
+
     paper_payload = build_paper_trading_payload(
         cleaned,
         features,
         config=config,
         force_recompute_shadow=True,
+        macro_by_date=macro_by_date,
     )
 
     return {
@@ -134,6 +139,7 @@ def run_pipeline(
         "report_path": str(report_path),
         "snapshot_paths": snapshot_paths,
         "market_regime": market_ctx.vnindex_regime,
+        "macro_latest": macro_by_date.get(scan_date, {}),
         "paper_live_summary": paper_payload["live"]["summary"],
     }
 

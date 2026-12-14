@@ -4,8 +4,8 @@ on:
   push:
     branches: ["main", "master"]
   schedule:
-    # 08:30 UTC = 15:30 ICT (Monday-Friday after HOSE closes and EOD data settles)
-    - cron: "30 8 * * 1-5"
+    # 08:42 UTC = 15:42 ICT backup cron (off-peak minute; primary trigger via external cron -> workflow_dispatch at 15:37 ICT)
+    - cron: "42 8 * * 1-5"
   workflow_dispatch:
 
 permissions:

@@ -884,10 +884,13 @@ def build_paper_trading_payload(
     rules: PaperTradingRules = DEFAULT_PAPER_RULES,
     ledger_dir: Optional[Path] = None,
     force_recompute_shadow: bool = False,
+    macro_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Return unified persistent paper trading payload (90-session seeded + daily forward EOD)."""
     del force_recompute_shadow
-    live_ledger = update_live_paper_trading(cleaned, features, config, rules, ledger_dir=ledger_dir)
+    live_ledger = update_live_paper_trading(
+        cleaned, features, config, rules, ledger_dir=ledger_dir, macro_by_date=macro_by_date
+    )
 
     return {
         "rules": {
