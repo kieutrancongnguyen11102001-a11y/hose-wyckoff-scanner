@@ -1403,10 +1403,11 @@ function renderPaperTrading(payload) {
         </div>
       </div>
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro &amp; Công tắc FastBear 0 Slot</div>
+        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro, FastBear &amp; Vĩ mô M9</div>
         <div>
           • <strong>UPTREND:</strong> Tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}%/slot (mã <strong>≥ 80đ</strong> nâng lên <strong>1.5 slot</strong>). <strong>SIDEWAYS:</strong> Tối đa <strong>${rules.max_positions_sideways ?? 3} slot</strong>.<br/>
           • <strong>Công tắc FastBear (0 slot):</strong> Khi VNI DOWNTREND hoặc <strong>VNI &lt; MA20</strong> (giảm 5p &lt; -2% hoặc &lt; 35% mã trên MA20) → <strong>khóa 0 slot</strong> (ngừng mua mới, rút dần về 100% tiền mặt).<br/>
+          • <strong>Bộ lọc Vĩ mô M9 (USD/VND + DXY + Khối ngoại):</strong> Khi <strong>≥ 2/3 biến</strong> cùng xấu (USD/VND &gt; MA20 &amp; +0.3%/20p; DXY &gt; MA20 &amp; +0.3%/5p; Khối ngoại bán ròng 5p ≤ -1.500 tỷ) → siết còn <strong>tối đa ${rules.macro_m9_max_positions ?? 1} slot</strong> &amp; nâng chuẩn mua lên <strong>≥ ${(rules.min_score_normal ?? 70) + (rules.macro_m9_score_bonus ?? 4)} điểm</strong>.<br/>
           • Mã 70–78đ hoặc đã chốt 50% Target tính <strong>0.5 slot</strong>; lô tròn 100 cp, ≤ 5% ADTV20, trừ <strong>0.15%</strong> mua &amp; <strong>0.25%</strong> bán.
         </div>
       </div>

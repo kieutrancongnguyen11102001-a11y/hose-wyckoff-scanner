@@ -554,3 +554,42 @@ def test_rr_175_and_positive_resilience_required_always():
         sc, mkt_up, idx, DEFAULT_PAPER_RULES,
     )
     assert ok is True
+
+
+def test_macro_m9_score_bonus_blocks_borderline_signal():
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext
+    from paper_trader import _evaluate_buy_signal
+
+    idx = 5
+    n = 10
+    feat = SimpleNamespace(
+        vol_ratio20=np.full(n, 1.5),
+        close_pos=np.full(n, 0.7),
+        raw_close=np.full(n, 20.0),
+        ceiling=np.full(n, 21.4),
+        high=np.full(n, 20.1),
+        low=np.full(n, 19.8),
+        volume=np.full(n, 500_000.0),
+    )
+    mkt_up = MarketContext(
+        date="2026-10-15", vnindex_close=1300.0, vnindex_ma20=1280.0, vnindex_ma50=1250.0,
+        vnindex_ma200=1200.0, vnindex_ret_5d=1.2, vnindex_ret_20d=3.0, vnindex_ret_60d=6.0,
+        vnindex_regime="UPTREND", vn30_close=1350.0, vn30_ret_20d=3.2,
+        advances=200, declines=100, no_change=50, ceiling_stocks=6, floor_stocks=0,
+        pct_above_ma20=70.0, pct_above_ma50=75.0, pct_above_ma200=80.0, sector_stats={},
+    )
+    sc_72 = SimpleNamespace(score_total=72.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
+    sc_75 = SimpleNamespace(score_total=75.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
+    risk = SimpleNamespace(disqualified=False, down_market_resilience=0.5, expected_rr=2.0)
+
+    # Without M9 bonus: 72 passes (>=70)
+    ok_no_m9, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_72, mkt_up, idx, DEFAULT_PAPER_RULES, score_bonus=0.0)
+    assert ok_no_m9 is True
+
+    # With M9 +4 bonus: 72 fails (<74), 75 passes (>=74)
+    ok_72_m9, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_72, mkt_up, idx, DEFAULT_PAPER_RULES, score_bonus=4.0)
+    ok_75_m9, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_75, mkt_up, idx, DEFAULT_PAPER_RULES, score_bonus=4.0)
+    assert ok_72_m9 is False
+    assert ok_75_m9 is True
+

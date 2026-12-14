@@ -14,6 +14,7 @@ from accumulation_detector import detect_accumulation_base
 from config import DEFAULT_CONFIG, ScannerConfig
 from data_cleaning import CleanedMarketData
 from indicator_engine import MarketContext, StockFeatureSeries, compute_market_context
+from macro_provider import build_macro_m9_map
 from phase_classifier import LABEL_E, classify_wyckoff_phase
 from risk_engine import RiskAssessment, evaluate_stock_risk
 from scoring_engine import StockScoreResult, score_stock_candidate
@@ -59,6 +60,9 @@ class PaperTradingRules:
     move_stop_to_breakeven_after_tp: bool = True  # Raise stop to entry price after 50% partial TP
     rotation_min_new_score: float = 80.0          # Allow rotating weak slot when a >= 80 candidate appears
     rotation_score_gap: float = 7.0               # New candidate must outscore held laggard by >= 7 pts
+    enable_macro_m9: bool = True                  # Method M9: cap to 1 slot & +4 score when >=2/3 VN macro stressors active
+    macro_m9_max_positions: int = 1
+    macro_m9_score_bonus: float = 4.0
 
 
 DEFAULT_PAPER_RULES = PaperTradingRules()
@@ -167,6 +171,7 @@ def _evaluate_buy_signal(
     mkt_ctx: MarketContext,
     idx: int,
     rules: PaperTradingRules,
+    score_bonus: float = 0.0,
 ) -> Tuple[bool, str]:
     """Check whether ticker satisfies strict automated EOD entry criteria."""
     if risk.disqualified:
@@ -180,7 +185,7 @@ def _evaluate_buy_signal(
         return False, ""
 
     is_down = mkt_ctx.vnindex_regime == "DOWNTREND"
-    min_sc = rules.min_score_downtrend if is_down else rules.min_score_normal
+    min_sc = (rules.min_score_downtrend if is_down else rules.min_score_normal) + score_bonus
     if score.score_total < min_sc:
         return False, ""
     if risk.down_market_resilience <= 0.0 and (is_down or rules.require_pos_resilience_always):
@@ -219,6 +224,7 @@ def _step_day_portfolio(
     config: ScannerConfig,
     rules: PaperTradingRules,
     listed_only: bool = True,
+    macro_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Advance paper-trading ledger by exactly one trading session (EOD close pricing)."""
     if ledger.get("last_processed_date") and date_str <= str(ledger["last_processed_date"]):
@@ -486,6 +492,13 @@ def _step_day_portfolio(
         max_pos_allowed = rules.max_positions_sideways
     else:
         max_pos_allowed = rules.max_positions
+
+    macro_score_bonus = 0.0
+    macro_info = (macro_by_date or {}).get(date_str)
+    if rules.enable_macro_m9 and macro_info and macro_info.get("m9_active") and max_pos_allowed > 0:
+        max_pos_allowed = min(max_pos_allowed, rules.macro_m9_max_positions)
+        macro_score_bonus = rules.macro_m9_score_bonus
+
     pos_weight = rules.max_weight_downtrend if (is_down_regime or is_fast_bear) else rules.max_weight_normal
     held_codes = {p["code"] for p in surviving_positions}
     used_slots = sum(
@@ -510,6 +523,7 @@ def _step_day_portfolio(
                 mkt_ctx,
                 idx,
                 rules,
+                score_bonus=macro_score_bonus,
             )
             if ok:
                 buy_candidates.append((sc.score_total, code, reason, feat, idx, base, wy, risk, sc))
@@ -792,6 +806,7 @@ def update_live_paper_trading(
     ledger_dir: Optional[Path] = None,
     seed_lookback_sessions: int = 90,
     seed_start_date: Optional[str] = "2026-01-01",
+    macro_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Load persistent unified paper ledger, seed from start of 2026 (or trailing 90 sessions) on init, and advance."""
     base_dir = ledger_dir or (config.base_dir / "paper_trading")
@@ -815,8 +830,13 @@ def update_live_paper_trading(
         ledger = _new_empty_ledger(start_date=sim_dates[0], rules=rules)
         pending_dates = sim_dates
 
+    if rules.enable_macro_m9 and macro_by_date is None and pending_dates:
+        macro_by_date = build_macro_m9_map(vni_dates, cache_dir=config.cache_dir)
+
     for d_str in pending_dates:
-        ledger = _step_day_portfolio(ledger, d_str, cleaned, features, config, rules, listed_only=True)
+        ledger = _step_day_portfolio(
+            ledger, d_str, cleaned, features, config, rules, listed_only=True, macro_by_date=macro_by_date
+        )
 
     ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
     trade_cols = [
@@ -888,6 +908,9 @@ def build_paper_trading_payload(
             "time_stop_bars": rules.time_stop_bars,
             "t_plus_min_hold_bars": rules.min_hold_bars_t_plus,
             "partial_tp_pct": round(rules.partial_tp_ratio * 100, 0),
+            "enable_macro_m9": rules.enable_macro_m9,
+            "macro_m9_max_positions": rules.macro_m9_max_positions,
+            "macro_m9_score_bonus": rules.macro_m9_score_bonus,
         },
         "live": {
             "summary": summarize_paper_ledger(live_ledger),
