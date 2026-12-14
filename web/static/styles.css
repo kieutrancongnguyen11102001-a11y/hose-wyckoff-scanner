@@ -369,6 +369,38 @@ body {
 .chip:hover { color: var(--text-primary); border-color: var(--border-strong); }
 .chip.active { background: var(--cyan-soft); color: var(--cyan); border-color: var(--cyan); font-weight: 600; }
 
+.filter-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.chk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.chk-pill:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.chk-pill input { accent-color: var(--cyan); cursor: pointer; }
+
 .select-row {
   display: flex;
   flex-wrap: wrap;
@@ -448,6 +480,10 @@ tbody tr.selected-row {
 .badge-phase-S2 { background: rgba(6, 182, 212, 0.18); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.38); }
 .badge-phase-S4 { background: rgba(190, 18, 60, 0.22); color: #fb7185; border: 1px solid rgba(190, 18, 60, 0.45); }
 .badge-phase-S4-ex { background: rgba(168, 85, 247, 0.20); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.42); }
+.badge-gd-1 { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+.badge-gd-2 { background: rgba(6, 182, 212, 0.16); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.35); }
+.badge-gd-3 { background: rgba(249, 115, 22, 0.16); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.35); }
+.badge-gd-4 { background: rgba(225, 29, 72, 0.18); color: #fb7185; border: 1px solid rgba(225, 29, 72, 0.38); }
 .badge-phase-Fail, .badge-phase-Undef { background: rgba(100,116,139,0.2); color: var(--text-secondary); }
 
 .cycle-breadth-card {
@@ -498,6 +534,7 @@ tbody tr.selected-row {
   font-size: 11.5px;
 }
 .cycle-pill-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.cycle-pill-btn.active { background: var(--cyan-soft); color: var(--cyan); border-color: var(--cyan); font-weight: 600; }
 
 .score-pill {
   display: inline-block;

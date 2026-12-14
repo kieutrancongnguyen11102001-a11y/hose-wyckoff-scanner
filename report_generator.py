@@ -97,6 +97,9 @@ class CandidateRecord:
             "primary_cycle": cc.primary_cycle if cc is not None else CYCLE_STAGE_1,
             "cycle_stage_num": cc.cycle_stage_num if cc is not None else 1,
             "cycle_name_vi": cc.cycle_name_vi if cc is not None else CYCLE_NAMES_VI[CYCLE_STAGE_1],
+            "cycle_phase": cc.cycle_phase if cc is not None else self.wyckoff.current_phase,
+            "cycle_score": (self.score.score_total if (cc is None or cc.cycle_stage_num == 1) else cc.cycle_score),
+            "cycle_action": cc.cycle_action if cc is not None else self.score.action_bucket,
             "hysteresis_confirmed": cc.hysteresis_confirmed if cc is not None else True,
             "score_total": self.score.score_total,
             "score_base_20": self.score.score_base_structure,
@@ -160,8 +163,8 @@ class CandidateRecord:
             "Ngành": self.score.sector,
             "Giá đóng cửa & Ngày": f"{self.score.raw_close:.2f} ({self.score.date})",
             "Điểm Markup /100": mk.score_total,
-            "Trạng thái Markup": mk.markup_state,
-            "Nhãn phân loại": mk.markup_label,
+            "Phase (A-E)": mk.stage_phase,
+            "Mô tả Phase": mk.stage_phase_desc,
             "Mở rộng vs MA20 (%)": f"{mk.ext_ma20_pct:+.1f}%",
             "Vùng hỗ trợ động": f"{mk.support_level:.2f}",
             "Kháng cự tiếp diễn": f"{mk.resistance_level:.2f}",
@@ -189,8 +192,8 @@ class CandidateRecord:
             "Ngành": self.score.sector,
             "Giá & Ngày": f"{self.score.raw_close:.2f} ({self.score.date})",
             "Điểm rủi ro /100": d3.risk_score,
-            "Phase phân phối": f"{d3.dist_phase} ({d3.phase_e_substate})" if d3.phase_e_substate != "NONE" else d3.dist_phase,
-            "Độ tin cậy": f"{d3.phase_confidence:.0f}% (Overlap P2: {d3.reaccum_overlap_pct:.0f}%)",
+            "Phase (A-E)": d3.stage_phase,
+            "Độ tin cậy": f"{d3.phase_confidence:.0f}% ({d3.stage_phase_desc})",
             "Phiên đỉnh": d3.box_window,
             "Hỗ trợ đáy hộp": round(d3.support_level, 2),
             "Kháng cự đỉnh hộp": round(d3.resistance_level, 2),
@@ -219,7 +222,7 @@ class CandidateRecord:
             "Ngành": self.score.sector,
             "Giá & Ngày": f"{self.score.raw_close:.2f} ({self.score.date})",
             "Điểm rủi ro giảm /100": md4.risk_score,
-            "Nhịp & Nhãn Markdown": f"{md4.markdown_state} [{md4.markdown_label}]",
+            "Phase (A-E)": f"{md4.stage_phase} — {md4.stage_phase_desc}",
             "Dốc MA20 (5p%)": f"{md4.ma20_slope_5d:+.2f}%",
             "Dốc MA50 (10p%)": f"{md4.ma50_slope_10d:+.2f}%",
             "Phiên giảm >=4%/Sàn": f"{md4.heavy_down_days_30}p / {md4.floor_days_20} sàn",
@@ -273,11 +276,12 @@ def select_stage_rankings(
     config: ScannerConfig = DEFAULT_CONFIG,
 ) -> Dict[str, Any]:
     """Single shared router selecting TOP 15 lists across all 4 Wyckoff Stages + Stage 4 Watchlist."""
-    # Stage 1 Accumulation (TOP 15)
+    # Stage 1 Accumulation (TOP 15 — strictly Stage 1 stocks for 100% Stage consistency)
     s1_qual = [
         rec
         for rec in all_records
         if not rec.risk.disqualified
+        and (rec.cycle_cls is None or rec.cycle_cls.primary_cycle == CYCLE_STAGE_1)
         and not is_bearish_invalid_wyckoff(rec.wyckoff)
         and rec.wyckoff.stage_label != LABEL_F
         and rec.wyckoff.current_phase != "Phase E (Re-Accum)"
@@ -287,35 +291,35 @@ def select_stage_rankings(
     ]
     s1_qual.sort(key=lambda r: (r.wyckoff.is_pre_breakout, r.risk.expected_rr >= 1.25, r.score.score_total), reverse=True)
 
-    # Stage 2 Markup & Continuation TOP 15
+    # Stage 2 Markup & Continuation TOP 15 (strictly Stage 2 stocks for 100% Stage consistency)
     s2_cands = [
         rec
         for rec in all_records
         if rec.cycle_cls is not None
         and rec.risk.liquidity_ok
-        and (rec.cycle_cls.primary_cycle == CYCLE_STAGE_2 or rec.cycle_cls.markup.active)
+        and rec.cycle_cls.primary_cycle == CYCLE_STAGE_2
         and rec.cycle_cls.markup.score_total >= 55.0
     ]
     s2_cands.sort(key=lambda r: (r.cycle_cls.markup.is_continuation, r.cycle_cls.markup.score_total), reverse=True)  # type: ignore[union-attr]
 
-    # Stage 3 Distribution Risk TOP 15
+    # Stage 3 Distribution Risk TOP 15 (strictly Stage 3 stocks so badge & table never clash)
     s3_cands = [
         rec
         for rec in all_records
         if rec.cycle_cls is not None
         and rec.risk.liquidity_ok
-        and (rec.cycle_cls.distribution_v4.active or rec.cycle_cls.distribution_v4.risk_score >= 55.0)
+        and rec.cycle_cls.primary_cycle == CYCLE_STAGE_3
         and rec.cycle_cls.distribution_v4.risk_score >= 50.0
     ]
     s3_cands.sort(key=lambda r: (r.cycle_cls.distribution_v4.is_pre_breakdown, r.cycle_cls.distribution_v4.risk_score), reverse=True)  # type: ignore[union-attr]
 
-    # Stage 4 Markdown Blacklist TOP 15 & Late Markdown Watchlist TOP 10
+    # Stage 4 Markdown Blacklist TOP 15 & Late Markdown Watchlist TOP 10 (strictly Stage 4)
     s4_black = [
         rec
         for rec in all_records
         if rec.cycle_cls is not None
         and rec.risk.liquidity_ok
-        and (rec.cycle_cls.markdown.active or rec.cycle_cls.primary_cycle == CYCLE_STAGE_4)
+        and rec.cycle_cls.primary_cycle == CYCLE_STAGE_4
         and rec.cycle_cls.markdown.risk_score >= 55.0
         and rec.cycle_cls.markdown.group_type != "LATE_MARKDOWN_WATCHLIST"
     ]
@@ -326,7 +330,7 @@ def select_stage_rankings(
         for rec in all_records
         if rec.cycle_cls is not None
         and rec.risk.liquidity_ok
-        and rec.cycle_cls.markdown.active
+        and rec.cycle_cls.primary_cycle == CYCLE_STAGE_4
         and rec.cycle_cls.markdown.exhaustion_score >= 70.0
     ]
     s4_watch.sort(key=lambda r: r.cycle_cls.markdown.exhaustion_score, reverse=True)  # type: ignore[union-attr]

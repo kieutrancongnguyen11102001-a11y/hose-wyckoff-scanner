@@ -82,6 +82,40 @@ CYCLE_NUM_MAP = {
     CYCLE_STAGE_4: 4,
 }
 
+CANONICAL_PHASES: Tuple[str, ...] = ("Phase A", "Phase B", "Phase C", "Phase D", "Phase E")
+
+# Unified 4 Stages x 5 Phases guide shared by backend classifier, chart engine, and Web UI
+STAGE_PHASE_GUIDE = {
+    1: {
+        "Phase A": ("Chặn đà giảm", "PS / SC / AR / ST chặn nhịp giảm trước đó"),
+        "Phase B": ("Xây nền tích lũy", "Dao động ngang, biên độ và lực bán thu hẹp dần"),
+        "Phase C": ("Test cung / Rũ bỏ", "Spring hoặc kiểm tra hỗ trợ tạo đáy sau cao hơn"),
+        "Phase D": ("Cầu thắng thế", "SOS bật tăng kèm LPS giữ nền áp sát kháng cự"),
+        "Phase E": ("Thoát nền breakout", "Đóng cửa vượt kháng cự kèm thanh khoản xác nhận"),
+    },
+    2: {
+        "Phase A": ("Hậu bứt phá (BUEC)", "Kiểm tra lại mép trên nền cũ với khối lượng cạn dần"),
+        "Phase B": ("Xây hộp Tái tích lũy", "Đi ngang hấp thụ lực cung chốt lời trong xu hướng tăng"),
+        "Phase C": ("Test cung / Kéo về MA20", "Rũ bỏ ngắn hoặc điều chỉnh lành mạnh về MA20 cạn cung"),
+        "Phase D": ("Sóng đẩy tiếp diễn (SOS)", "Đỉnh/đáy cao dần hoặc bật vượt hộp tái tích lũy"),
+        "Phase E": ("Tăng quá mở rộng (Climax)", "Cách xa MA20/MA50 — cảnh báo chốt lời dần, tránh mua đuổi"),
+    },
+    3: {
+        "Phase A": ("Chặn đà tăng (PSY/BC/AR)", "Buying Climax khối lượng lớn, Automatic Reaction tạo đáy hộp"),
+        "Phase B": ("Dao động lỏng đỉnh hộp", "Churning — khối lượng lớn nhưng giá tiến triển kém"),
+        "Phase C": ("Bẫy vượt đỉnh giả (UTAD)", "Vượt đỉnh hộp giả kích FOMO rồi kéo ngược đóng yếu"),
+        "Phase D": ("Phe bán áp đảo (SOW/LPSY)", "Giảm mạnh về đáy hộp, nhịp hồi LPSY khối lượng yếu"),
+        "Phase E": ("Phá vỡ nền phân phối", "Đóng cửa thủng hỗ trợ đáy hộp xác nhận Breakdown"),
+    },
+    4: {
+        "Phase A": ("Khởi đầu Đè giá", "Vừa gãy nền phân phối hoặc phá vỡ đồng loạt MA50/MA200"),
+        "Phase B": ("Xây hộp Tái phân phối", "Đi ngang tạm thời sau nhịp rơi 15–30%, phục hồi yếu dưới MA"),
+        "Phase C": ("Bẫy hồi yếu (Mini-UTAD)", "Hồi chạm MA20/MA50 bị bán ngược — CẤM bắt đáy"),
+        "Phase D": ("Đè giá kéo dài (LH/LL)", "Đỉnh sau thấp hơn đỉnh trước, phá đáy liên tiếp"),
+        "Phase E": ("Cao trào / Kiệt sức cung", "Bán tháo quá bán sâu — Watchlist chờ chuyển sang GĐ 1"),
+    },
+}
+
 
 def is_bearish_invalid_wyckoff(wy: "WyckoffClassification") -> bool:
     """True when stock entered failed breakout or Part 3 confirmed distribution/markdown (Phase C/D/E)."""
@@ -186,6 +220,10 @@ class CycleClassification:
     markup: MarkupAssessment
     distribution_v4: DistributionV4Assessment
     markdown: MarkdownAssessment
+    cycle_phase: str = "Phase A"          # Always one of Phase A .. Phase E
+    cycle_phase_desc: str = ""
+    cycle_score: float = 0.0              # Canonical /100 score for primary_cycle
+    cycle_action: str = ""                # Concise action guidance for primary_cycle
 
 
 def _find_swing_lows(lows: np.ndarray, order: int = 3) -> List[tuple[int, float]]:
@@ -818,6 +856,205 @@ def _decide_raw_cycle(
     return CYCLE_STAGE_1
 
 
+def _resolve_canonical_cycle_phase(
+    primary_cycle: str,
+    wy: WyckoffClassification,
+    markup: MarkupAssessment,
+    dist_v4: DistributionV4Assessment,
+    markdown: MarkdownAssessment,
+) -> Tuple[str, str, float, str]:
+    """Normalize primary stage into one canonical (Phase A..E, desc, stage_score, action) tuple."""
+    stage_num = CYCLE_NUM_MAP.get(primary_cycle, 1)
+    if stage_num == 2:
+        ph = markup.stage_phase if markup.stage_phase in CANONICAL_PHASES else "Phase B"
+        desc = markup.stage_phase_desc or STAGE_PHASE_GUIDE[2][ph][1]
+        return ph, desc, float(markup.score_total), markup.action_group
+    if stage_num == 3:
+        ph = dist_v4.stage_phase if dist_v4.stage_phase in CANONICAL_PHASES else "Phase B"
+        desc = dist_v4.stage_phase_desc or STAGE_PHASE_GUIDE[3][ph][1]
+        return ph, desc, float(dist_v4.risk_score), dist_v4.action_group
+    if stage_num == 4:
+        ph = markdown.stage_phase if markdown.stage_phase in CANONICAL_PHASES else "Phase D"
+        desc = markdown.stage_phase_desc or STAGE_PHASE_GUIDE[4][ph][1]
+        return ph, desc, float(markdown.risk_score), markdown.action_note
+
+    # Stage 1 Accumulation: normalize internal Wyckoff phase labels onto Phase A..E
+    raw_ph = wy.current_phase or ""
+    if raw_ph.startswith("Phase E") or raw_ph == "Breakdown":
+        ph = "Phase E"
+        desc = (
+            "Breakout thất bại / Phá vỡ nền"
+            if (raw_ph != "Phase E" or wy.stage_label == LABEL_E)
+            else "Đóng cửa vượt kháng cự kèm thanh khoản xác nhận"
+        )
+    elif raw_ph in ("Phase D", "Phase C->D") or raw_ph.startswith("Phase D"):
+        ph = "Phase D"
+        desc = STAGE_PHASE_GUIDE[1]["Phase D"][1]
+    elif raw_ph.startswith("Phase C"):
+        ph = "Phase C"
+        desc = STAGE_PHASE_GUIDE[1]["Phase C"][1]
+    elif raw_ph.startswith("Phase B"):
+        ph = "Phase B"
+        desc = STAGE_PHASE_GUIDE[1]["Phase B"][1]
+    else:
+        ph = "Phase A"
+        desc = (
+            "Chưa đủ bằng chứng tạo nền tích lũy rõ ràng"
+            if raw_ph == "Undefined"
+            else STAGE_PHASE_GUIDE[1]["Phase A"][1]
+        )
+    act = (
+        "Breakout thất bại / Phá nền — Không mua"
+        if wy.stage_label == LABEL_E
+        else ("Theo dõi sát vùng nổ / LPS" if wy.is_pre_breakout else "Chờ đủ bằng chứng nền")
+    )
+    return ph, desc, round(float(wy.phase_confidence), 1), act
+
+
+def build_stage_phase_cards(cycle_cls: "CycleClassification") -> List[dict]:
+    """Build a uniform 5-card (Phase A..E) diagnostic list tailored to the stock's primary Stage (1..4)."""
+    s_num = cycle_cls.cycle_stage_num
+    cur_ph = cycle_cls.cycle_phase if cycle_cls.cycle_phase in CANONICAL_PHASES else "Phase A"
+    cur_idx = CANONICAL_PHASES.index(cur_ph)
+    guide = STAGE_PHASE_GUIDE.get(s_num, STAGE_PHASE_GUIDE[1])
+    wy = cycle_cls.wyckoff
+    st = cycle_cls.structures
+    mk = cycle_cls.markup
+    d3 = cycle_cls.distribution_v4
+    md = cycle_cls.markdown
+
+    cards: List[dict] = []
+    for idx_ph, ph in enumerate(CANONICAL_PHASES):
+        title, default_sum = guide[ph]
+        is_current = ph == cur_ph
+        has_ev = False
+        evidence = ""
+        missing = ""
+
+        if s_num == 1:
+            if ph == "Phase A":
+                has_ev = wy.phase_a.has_evidence
+                evidence = (
+                    f"Hỗ trợ {wy.phase_a.prelim_support:.2f}, KC {wy.phase_a.prelim_resistance:.2f}"
+                    + (" • SC/PS" if wy.phase_a.has_ps_or_sc else "")
+                    + (" • AR" if wy.phase_a.has_ar else "")
+                    + (" • ST" if wy.phase_a.has_st else "")
+                ) if has_ev else "Chưa rõ cụm dừng giảm PS/SC/AR"
+                if not wy.phase_a.has_st:
+                    missing = "Thiếu Secondary Test cạn cung"
+            elif ph == "Phase B":
+                has_ev = wy.phase_b.has_evidence
+                base = st.accum_base
+                evidence = (
+                    f"Nền {base.window_size}p ({base.support_level:.2f}–{base.resistance_level:.2f}, rộng {base.base_width_pct:.1f}%)"
+                    if base.found
+                    else "Đang kiểm tra cấu trúc nền 40–120p"
+                )
+                if base.found and not wy.phase_b.volatility_shrinking:
+                    missing = "ATR cuối nền chưa thu hẹp rõ"
+            elif ph == "Phase C":
+                has_ev = wy.phase_c.has_evidence
+                evidence = (
+                    f"Spring ngày {wy.phase_c.spring_date}"
+                    if wy.phase_c.spring_detected
+                    else ("Đáy sau cao hơn + Cạn cung" if wy.phase_c.higher_low_detected else "Chưa ghi nhận Spring/HL")
+                )
+                if not has_ev:
+                    missing = "Cần nhịp test hỗ trợ cạn cung hoặc HL"
+            elif ph == "Phase D":
+                has_ev = wy.phase_d.has_evidence
+                evidence = (
+                    ("SOS " + wy.phase_d.sos_date if wy.phase_d.sos_detected else "MA & Cầu dốc lên")
+                    + (f" • LPS {wy.phase_d.lps_low:.2f}" if wy.phase_d.lps_detected else "")
+                ) if has_ev else "Chưa có SOS/LPS áp sát kháng cự"
+                if not wy.phase_d.sos_detected:
+                    missing = "Chờ phiên SOS khối lượng >= 1.3x TB20"
+            elif ph == "Phase E":
+                has_ev = wy.phase_e.status in ("E_EARLY_BREAKOUT", "E_CONFIRMED_EXTENDED", "E_FAILED_BREAKOUT")
+                evidence = wy.phase_e.status.replace("E_", "") if has_ev else "Giá còn trong nền tích lũy"
+                if wy.phase_e.status == "E_FAILED_BREAKOUT":
+                    missing = "Breakout thất bại quay lại nền"
+        elif s_num == 2:
+            rebox = st.reaccum_box
+            if ph == "Phase A":
+                has_ev = idx_ph <= cur_idx or mk.markup_state == "NHIP_1_BUEC"
+                evidence = f"Mép nền hỗ trợ {mk.support_level:.2f} • Hấp thụ áp lực chốt sau breakout" if has_ev else default_sum
+            elif ph == "Phase B":
+                has_ev = rebox.found or idx_ph <= cur_idx
+                evidence = (
+                    f"Hộp Tái tích lũy {rebox.window_size}p ({rebox.support_level:.2f}–{rebox.resistance_level:.2f}, rộng {rebox.width_pct:.1f}%)"
+                    if rebox.found
+                    else default_sum
+                )
+            elif ph == "Phase C":
+                has_ev = is_current or idx_ph < cur_idx
+                evidence = f"Cách MA20 {mk.ext_ma20_pct:+.1f}% • Test cầu vùng hỗ trợ động"
+            elif ph == "Phase D":
+                has_ev = idx_ph <= cur_idx
+                evidence = f"{mk.hh_hl_count} cặp HH/HL • Cách KC {mk.dist_to_resistance_pct:+.1f}% • Chặn lãi {mk.trailing_stop:.2f}"
+                if cur_idx < 3 and mk.dist_to_resistance_pct > 1.5:
+                    missing = f"Còn cách đỉnh hộp {mk.dist_to_resistance_pct:.1f}% để kích hoạt sóng đẩy"
+            elif ph == "Phase E":
+                has_ev = is_current
+                evidence = f"Climax Risk {mk.climax_risk:.0f}/100 • Cách MA20 {mk.ext_ma20_pct:+.1f}% / MA50 {mk.ext_ma50_pct:+.1f}%"
+        elif s_num == 3:
+            if ph == "Phase A":
+                has_ev = d3.buying_climax or idx_ph <= cur_idx
+                evidence = f"Hộp đỉnh {d3.box_window}p ({d3.support_level:.2f}–{d3.resistance_level:.2f})"
+            elif ph == "Phase B":
+                has_ev = d3.churning or idx_ph <= cur_idx
+                evidence = f"KL giảm/tăng {d3.down_up_vol_ratio:.2f}x • Giao thoa tái tích lũy {d3.reaccum_overlap_pct:.0f}%"
+            elif ph == "Phase C":
+                has_ev = d3.utad_detected or is_current
+                evidence = "Phát hiện bẫy vượt đỉnh UTAD kéo ngược" if d3.utad_detected else default_sum
+            elif ph == "Phase D":
+                has_ev = d3.sow_detected or d3.lpsy_detected or idx_ph <= cur_idx
+                evidence = f"Cách đáy hộp {d3.dist_to_support_pct:.1f}% • SOW={d3.sow_detected}, LPSY={d3.lpsy_detected}"
+                if cur_idx < 3:
+                    missing = f"Chờ phản ứng tại đáy hộp {d3.breakdown_trigger:.2f}"
+            elif ph == "Phase E":
+                has_ev = is_current
+                evidence = f"Ngưỡng gãy {d3.breakdown_trigger:.2f} • Rủi ro giảm ước tính {d3.est_downside_pct:.1f}%"
+                if not is_current:
+                    missing = f"Hủy phân phối nếu đóng vững > {d3.invalidation_price:.2f}"
+        else:
+            rdbox = st.redist_box
+            if ph == "Phase A":
+                has_ev = md.heavy_down_days_30 >= 1 or idx_ph <= cur_idx
+                evidence = f"{md.heavy_down_days_30} phiên bán mạnh >4% (30p), {md.floor_days_20} phiên sàn (20p)"
+            elif ph == "Phase B":
+                has_ev = rdbox.found or idx_ph <= cur_idx
+                evidence = (
+                    f"Hộp Tái phân phối {rdbox.window_size}p ({rdbox.support_level:.2f}–{rdbox.resistance_level:.2f})"
+                    if rdbox.found
+                    else default_sum
+                )
+            elif ph == "Phase C":
+                has_ev = is_current or (rdbox.found and rdbox.mini_utad_detected)
+                evidence = f"Kháng cự bẫy hồi {md.bounce_trap_resistance:.2f} • KL tăng/giảm {md.up_down_vol_ratio:.2f}x"
+            elif ph == "Phase D":
+                has_ev = idx_ph <= cur_idx
+                evidence = f"Dốc MA20 {md.ma20_slope_5d:+.1f}% / MA50 {md.ma50_slope_10d:+.1f}% • Đáy đe dọa {md.threatened_low:.2f}"
+            elif ph == "Phase E":
+                has_ev = is_current
+                evidence = f"Điểm Kiệt sức bán {md.exhaustion_score:.0f}/100 ({'Đủ chuẩn Watchlist GĐ1' if md.exhaustion_score >= 70 else 'Chưa đủ kiệt sức'})"
+                if md.missing_phase_a_signals:
+                    missing = md.missing_phase_a_signals[0]
+
+        cards.append(
+            {
+                "phase": ph,
+                "title": title,
+                "summary": default_sum,
+                "has_evidence": bool(has_ev),
+                "is_current": is_current,
+                "evidence": evidence or default_sum,
+                "missing": missing,
+            }
+        )
+    return cards
+
+
 def _fast_causal_stage_bar(feat: StockFeatureSeries, k: int) -> str:
     """Fast causal bar-level proxy used purely for 2-3 bar hysteresis verification at [idx-2, idx-1]."""
     c = float(feat.close[k])
@@ -829,10 +1066,10 @@ def _fast_causal_stage_bar(feat: StockFeatureSeries, k: int) -> str:
     d20 = int(feat.dist_days_20[k]) if len(feat.dist_days_20) > k else 0
 
     if k >= 60:
-        peak60 = float(np.max(feat.high[k - 59 : k + 1]))
-        low120 = float(np.min(feat.low[max(0, k - 120) : max(1, k - 25)]))
-        rally = (peak60 / max(low120, 1e-9) - 1.0) * 100.0
-        if rally >= 20.0 and c >= peak60 * 0.85 and (d20 >= 3 or (c < ma20 and c >= ma50 * 0.94)):
+        peak80 = float(np.max(feat.high[max(0, k - 79) : k + 1]))
+        low140 = float(np.min(feat.low[max(0, k - 140) : max(1, k - 25)]))
+        rally = (peak80 / max(low140, 1e-9) - 1.0) * 100.0
+        if rally >= 20.0 and c >= peak80 * 0.78 and (d20 >= 3 or (c < ma20 and c >= ma50 * 0.90)):
             return CYCLE_STAGE_3
 
     if c < ma50 * 0.975 and s50 < -0.15 and c < ma100:
@@ -867,6 +1104,10 @@ def classify_cycle_and_phase(
         primary_cycle = raw_cycle
         hyst_ok = True
         note = "Đột biến KL >=2x xác nhận tức thì" if (high_vol_override and votes.count(raw_cycle) < 2) else "Xác nhận trễ >=2/3 phiên"
+    elif raw_cycle == CYCLE_STAGE_3 and dist_v4.active and (dist_v4.is_pre_breakdown or dist_v4.risk_score >= 60.0):
+        primary_cycle = CYCLE_STAGE_3
+        hyst_ok = True
+        note = "Ưu tiên cảnh báo phân phối vùng đỉnh"
     else:
         primary_cycle = prev1
         hyst_ok = False
@@ -876,6 +1117,10 @@ def classify_cycle_and_phase(
     if primary_cycle == CYCLE_STAGE_3 and dist_v4.phase_e_substate == "E4_SPRING_CANCELLED" and markup.active:
         primary_cycle = CYCLE_STAGE_2
         note = "Phá đáy giả (Spring) hủy phân phối -> chuyển GĐ 2 Tái tích lũy"
+
+    c_phase, c_desc, c_score, c_action = _resolve_canonical_cycle_phase(
+        primary_cycle, wy, markup, dist_v4, markdown
+    )
 
     return CycleClassification(
         primary_cycle=primary_cycle,
@@ -889,4 +1134,8 @@ def classify_cycle_and_phase(
         markup=markup,
         distribution_v4=dist_v4,
         markdown=markdown,
+        cycle_phase=c_phase,
+        cycle_phase_desc=c_desc,
+        cycle_score=c_score,
+        cycle_action=c_action,
     )

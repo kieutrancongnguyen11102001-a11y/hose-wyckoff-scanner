@@ -21,7 +21,13 @@ from accumulation_detector import detect_all_structures
 from backtesting import BacktestSummary, run_out_of_sample_backtest
 from chart_engine import build_wyckoff_chart_payload
 from config import DEFAULT_CONFIG, ScannerConfig
-from cycle_and_phase_classifier import CYCLE_STAGE_1, classify_cycle_and_phase
+from cycle_and_phase_classifier import (
+    CANONICAL_PHASES,
+    CYCLE_NAMES_VI,
+    CYCLE_STAGE_1,
+    STAGE_PHASE_GUIDE,
+    classify_cycle_and_phase,
+)
 from data_cleaning import CleanedMarketData, clean_market_data
 from data_provider import HOSEDataProvider, MarketDataBundle
 from indicator_engine import MarketContext, StockFeatureSeries, build_feature_universe, compute_market_context
@@ -270,23 +276,70 @@ class ScannerService:
             self.backtest_payload = payload
             return payload
 
-    def _serialize_summary_row(self, rec: CandidateRecord, is_top15: bool = False) -> Dict[str, Any]:
+    def _serialize_summary_row(
+        self,
+        rec: CandidateRecord,
+        is_top15: bool = False,
+        top15_stage_codes: Optional[Dict[int, set]] = None,
+    ) -> Dict[str, Any]:
         row = rec.to_flat_row()
         re = getattr(rec.wyckoff, "reaccum", None)
         is_p2 = bool(rec.wyckoff.current_phase.endswith("(Re-Accum)") and re is not None and re.found)
+        cc = rec.cycle_cls
+        stage_num = cc.cycle_stage_num if cc is not None else 1
+        c_phase = cc.cycle_phase if cc is not None else "Phase A"
+        c_desc = cc.cycle_phase_desc if cc is not None else ""
+        c_score = round(rec.score.score_total, 1) if (cc is None or stage_num == 1) else round(cc.cycle_score, 1)
+        c_action = cc.cycle_action if cc is not None else rec.score.action_bucket
+
+        row["cycle_stage"] = stage_num
+        row["primary_cycle"] = cc.primary_cycle if cc is not None else CYCLE_STAGE_1
+        row["cycle_name_vi"] = cc.cycle_name_vi if cc is not None else CYCLE_NAMES_VI[CYCLE_STAGE_1]
+        row["cycle_phase"] = c_phase
+        row["cycle_phase_desc"] = c_desc
+        row["cycle_score"] = c_score
+        row["cycle_action"] = c_action
+        stage_codes = (top15_stage_codes or {}).get(stage_num, set())
+        row["in_stage_top15"] = bool(is_top15 or (rec.score.code in stage_codes))
+
+        if cc is not None and stage_num == 2:
+            mk = cc.markup
+            rb = cc.structures.reaccum_box
+            row["stage_box_window"] = rb.window_size if rb.found else (rec.base.window_size or 25)
+            row["stage_dist_pct"] = round(mk.dist_to_resistance_pct, 2)
+            row["support_zone"] = f"{mk.support_level * 0.99:.2f} - {mk.support_level * 1.01:.2f}"
+            row["resistance_zone"] = f"{mk.resistance_level * 0.99:.2f} - {mk.resistance_level * 1.01:.2f}"
+        elif cc is not None and stage_num == 3:
+            d3 = cc.distribution_v4
+            row["stage_box_window"] = d3.box_window or 30
+            row["stage_dist_pct"] = round(d3.dist_to_support_pct, 2)
+            row["support_zone"] = f"{d3.support_level * 0.99:.2f} - {d3.support_level * 1.01:.2f}"
+            row["resistance_zone"] = f"{d3.resistance_level * 0.99:.2f} - {d3.resistance_level * 1.01:.2f}"
+        elif cc is not None and stage_num == 4:
+            md4 = cc.markdown
+            rb4 = cc.structures.redist_box
+            row["stage_box_window"] = rb4.window_size if rb4.found else 30
+            row["stage_dist_pct"] = round(md4.dist_to_low_pct, 2)
+            row["support_zone"] = f"{md4.threatened_low * 0.99:.2f} - {md4.threatened_low * 1.01:.2f}"
+            row["resistance_zone"] = f"{md4.bounce_trap_resistance * 0.99:.2f} - {md4.bounce_trap_resistance * 1.01:.2f}"
+        elif is_p2:
+            assert re is not None
+            row["stage_box_window"] = re.window_size
+            row["stage_dist_pct"] = round(re.dist_to_resistance_pct, 2)
+            row["support_zone"] = f"{re.support_level * 0.99:.2f} - {re.support_level * 1.01:.2f}"
+            row["resistance_zone"] = f"{re.resistance_level * 0.99:.2f} - {re.resistance_level * 1.01:.2f}"
+        else:
+            row["stage_box_window"] = rec.base.window_size
+            row["stage_dist_pct"] = round(rec.score.proximity_to_resistance_pct, 2)
+            row["support_zone"] = f"{rec.base.support_zone_low:.2f} - {rec.base.support_zone_high:.2f}"
+            row["resistance_zone"] = f"{rec.base.resistance_zone_low:.2f} - {rec.base.resistance_zone_high:.2f}"
+
         row["company_name"] = rec.meta.company_name
         row["admin_status"] = rec.meta.admin_status
         row["upcoming_events"] = rec.meta.upcoming_events
         row["is_top15"] = is_top15
-        row["is_part2"] = is_p2
-        row["is_part3"] = bool(rec.wyckoff.current_phase.endswith("(Dist)") or (getattr(rec.wyckoff, "part3_dist", None) and rec.wyckoff.part3_dist.dist_phase != "NONE"))
-        if is_p2:
-            assert re is not None
-            row["support_zone"] = f"{re.support_level * 0.99:.2f} - {re.support_level * 1.01:.2f}"
-            row["resistance_zone"] = f"{re.resistance_level * 0.99:.2f} - {re.resistance_level * 1.01:.2f}"
-        else:
-            row["support_zone"] = f"{rec.base.support_zone_low:.2f} - {rec.base.support_zone_high:.2f}"
-            row["resistance_zone"] = f"{rec.base.resistance_zone_low:.2f} - {rec.base.resistance_zone_high:.2f}"
+        row["is_part2"] = stage_num == 2 or is_p2
+        row["is_part3"] = stage_num == 3
         row["trigger_zone"] = f"{rec.risk.breakout_trigger_low:.2f} - {rec.risk.breakout_trigger_high:.2f}"
         row["stop_zone"] = f"{rec.risk.stop_loss_low:.2f} - {rec.risk.stop_loss_high:.2f}"
         row["target_zone"] = f"{rec.risk.target_low:.2f} - {rec.risk.target_high:.2f}"
@@ -304,17 +357,17 @@ class ScannerService:
         row["spring_detected"] = rec.wyckoff.phase_c.spring_detected
         row["sos_detected"] = rec.wyckoff.phase_d.sos_detected
         row["lps_detected"] = rec.wyckoff.phase_d.lps_detected
-        if rec.cycle_cls is not None:
+        if cc is not None:
             row["t_plus_trap_note"] = rec.risk.t_plus_trap_note
             row["hose_limit_trap_risk"] = rec.risk.hose_limit_trap_risk
-            row["markdown_action_note"] = rec.cycle_cls.markdown.action_note
-            row["dist_action_group"] = rec.cycle_cls.distribution_v4.action_group
-            row["markup_action_group"] = rec.cycle_cls.markup.action_group
-            row["dist_next_support"] = rec.cycle_cls.distribution_v4.next_support_if_broken
-            row["dist_est_downside_pct"] = rec.cycle_cls.distribution_v4.est_downside_pct
-            row["markdown_invalidation"] = rec.cycle_cls.markdown.invalidation_price
-            row["markdown_threatened_low"] = rec.cycle_cls.markdown.threatened_low
-            row["markdown_bounce_trap_res"] = rec.cycle_cls.markdown.bounce_trap_resistance
+            row["markdown_action_note"] = cc.markdown.action_note
+            row["dist_action_group"] = cc.distribution_v4.action_group
+            row["markup_action_group"] = cc.markup.action_group
+            row["dist_next_support"] = cc.distribution_v4.next_support_if_broken
+            row["dist_est_downside_pct"] = cc.distribution_v4.est_downside_pct
+            row["markdown_invalidation"] = cc.markdown.invalidation_price
+            row["markdown_threatened_low"] = cc.markdown.threatened_low
+            row["markdown_bounce_trap_res"] = cc.markdown.bounce_trap_resistance
         return row
 
     def get_overview(self) -> Dict[str, Any]:
@@ -379,6 +432,14 @@ class ScannerService:
             macro_map = build_macro_m9_map(vni_dates, cache_dir=self.config.cache_dir)
             cur_macro = macro_map.get(ctx.date, {})
 
+            sr = self.stage_rankings or {}
+            top15_stage_codes = {
+                1: top15_codes,
+                2: {r.score.code for r in sr.get("stage2_top15", [])},
+                3: {r.score.code for r in sr.get("stage3_top15", [])},
+                4: {r.score.code for r in sr.get("stage4_blacklist_top15", [])} | {r.score.code for r in sr.get("stage4_watchlist_top10", [])},
+            }
+
             return {
                 "audit": self.bundle.audit_info,
                 "cleaning": self.cleaned.cleaning_stats,
@@ -418,18 +479,23 @@ class ScannerService:
                     "label_counts": label_counts,
                     "bucket_counts": bucket_counts,
                 },
-                "cycle_breadth": (self.stage_rankings or {}).get("cycle_breadth", {}),
+                "phase_guide": STAGE_PHASE_GUIDE,
+                "cycle_breadth": sr.get("cycle_breadth", {}),
                 "stage_lists": {
-                    "stage2_top15": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage2_top15", [])],
-                    "stage3_top15": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage3_top15", [])],
-                    "stage4_blacklist_top15": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage4_blacklist_top15", [])],
-                    "stage4_watchlist_top10": [self._serialize_summary_row(r) for r in (self.stage_rankings or {}).get("stage4_watchlist_top10", [])],
+                    "stage2_top15": [self._serialize_summary_row(r, top15_stage_codes=top15_stage_codes) for r in sr.get("stage2_top15", [])],
+                    "stage3_top15": [self._serialize_summary_row(r, top15_stage_codes=top15_stage_codes) for r in sr.get("stage3_top15", [])],
+                    "stage4_blacklist_top15": [self._serialize_summary_row(r, top15_stage_codes=top15_stage_codes) for r in sr.get("stage4_blacklist_top15", [])],
+                    "stage4_watchlist_top10": [self._serialize_summary_row(r, top15_stage_codes=top15_stage_codes) for r in sr.get("stage4_watchlist_top10", [])],
                 },
                 "sectors": sectors,
                 "vnindex_series": vni_series,
-                "top15": [self._serialize_summary_row(r, is_top15=True) for r in self.top15_records],
+                "top15": [self._serialize_summary_row(r, is_top15=True, top15_stage_codes=top15_stage_codes) for r in self.top15_records],
                 "all_stocks": [
-                    self._serialize_summary_row(r, is_top15=(r.score.code in top15_codes))
+                    self._serialize_summary_row(
+                        r,
+                        is_top15=(r.score.code in top15_codes),
+                        top15_stage_codes=top15_stage_codes,
+                    )
                     for r in self.all_records
                 ],
                 "has_backtest": self.backtest_payload is not None,
@@ -501,6 +567,7 @@ def api_stocks(
     cycle: str = Query(default=""),
     bucket: str = Query(default=""),
     min_score: float = Query(default=0.0),
+    top15_only: bool = Query(default=False),
     include_disqualified: bool = Query(default=False),
 ) -> JSONResponse:
     ov = service.get_overview()
@@ -508,7 +575,9 @@ def api_stocks(
     q = search.strip().upper()
     filtered = []
     for r in rows:
-        if not include_disqualified and r["disqualified"]:
+        if not include_disqualified and r["disqualified"] and r.get("cycle_stage", 1) == 1:
+            continue
+        if top15_only and not r.get("in_stage_top15"):
             continue
         if q and q not in r["code"] and q not in str(r["company_name"]).upper():
             continue
@@ -516,11 +585,12 @@ def api_stocks(
             continue
         if cycle and r.get("primary_cycle", CYCLE_STAGE_1) != cycle:
             continue
-        if phase and phase not in r["current_phase"]:
+        if phase and r.get("cycle_phase", "") != phase and phase not in r["current_phase"]:
             continue
         if bucket and r["action_bucket"] != bucket:
             continue
-        if float(r["score_total"]) < min_score:
+        eff_score = float(r.get("cycle_score", r["score_total"]))
+        if eff_score < min_score:
             continue
         filtered.append(r)
     return JSONResponse(_sanitize_for_json({"count": len(filtered), "stocks": filtered}))

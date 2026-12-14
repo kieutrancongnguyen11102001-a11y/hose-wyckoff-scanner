@@ -114,63 +114,35 @@
           </div>
 
           <div class="filter-bar">
-            <div class="chip-row" id="bucket-chips">
-              <button class="chip active" data-mode="TOP15">TOP 15 Ưu tiên</button>
-              <button class="chip" data-mode="STAGE2_TOP15">GĐ 2: Đẩy giá &amp; Tái tích lũy (TOP 15)</button>
-              <button class="chip" data-mode="STAGE3_TOP15">GĐ 3: Cảnh báo Phân phối (TOP 15)</button>
-              <button class="chip" data-mode="STAGE4_BLACKLIST">GĐ 4: Blacklist Đè giá (TOP 15)</button>
-              <button class="chip" data-mode="STAGE4_WATCHLIST">GĐ 4: Watchlist Kiệt sức</button>
-              <button class="chip" data-mode="PRE_BREAKOUT">Nhóm PRE-BREAKOUT</button>
-              <button class="chip" data-mode="PART2_REACCUM">Tái tích lũy (P2)</button>
-              <button class="chip" data-mode="PART3_DIST">Phân phối đỉnh (P3)</button>
-              <button class="chip" data-mode="WATCH_NOW">Theo dõi ngay</button>
-              <button class="chip" data-mode="WAIT_BO">Chờ vượt KC xác nhận</button>
-              <button class="chip" data-mode="WAIT_LPS">Chờ test hỗ trợ (LPS)</button>
-              <button class="chip" data-mode="EXTENDED">Đã tăng xa</button>
-              <button class="chip" data-mode="ALL_VALID">Đạt thanh khoản</button>
-              <button class="chip" data-mode="ALL_RAW">Toàn sàn (kể cả loại)</button>
+            <div class="filter-top-row">
+              <div class="chip-row" id="stage-chips">
+                <button class="chip" data-stage="">Tất cả 4 GĐ</button>
+                <button class="chip active" data-stage="STAGE_1_ACCUMULATION">GĐ 1: Tích lũy</button>
+                <button class="chip" data-stage="STAGE_2_MARKUP">GĐ 2: Đẩy giá</button>
+                <button class="chip" data-stage="STAGE_3_DISTRIBUTION">GĐ 3: Phân phối</button>
+                <button class="chip" data-stage="STAGE_4_MARKDOWN">GĐ 4: Đè giá</button>
+              </div>
+              <div class="filter-toggles">
+                <label class="chk-pill"><input type="checkbox" id="chk-top15-only" checked /> Chỉ TOP 15</label>
+                <label class="chk-pill"><input type="checkbox" id="chk-include-disq" /> Cả mã loại / TK thấp</label>
+              </div>
             </div>
             <div class="select-row">
-              <select id="filter-cycle">
-                <option value="">Tất cả 4 Giai đoạn</option>
-                <option value="STAGE_1_ACCUMULATION">GĐ 1 — Tích lũy</option>
-                <option value="STAGE_2_MARKUP">GĐ 2 — Đẩy giá &amp; Tái tích lũy</option>
-                <option value="STAGE_3_DISTRIBUTION">GĐ 3 — Phân phối</option>
-                <option value="STAGE_4_MARKDOWN">GĐ 4 — Đè giá &amp; Tái phân phối</option>
+              <select id="filter-phase" title="5 Phase chuẩn áp dụng đồng nhất cho cả 4 Giai đoạn">
+                <option value="">Tất cả 5 Phase (A–E)</option>
+                <option value="Phase A">Phase A — Khởi tạo / Chặn đà</option>
+                <option value="Phase B">Phase B — Xây nền / Hấp thụ</option>
+                <option value="Phase C">Phase C — Test cung-cầu / Bẫy</option>
+                <option value="Phase D">Phase D — Phe chủ đạo thắng thế</option>
+                <option value="Phase E">Phase E — Thoát nền / Chuyển pha</option>
               </select>
               <select id="filter-sector">
                 <option value="">Tất cả ngành (ICB L2)</option>
               </select>
-              <select id="filter-phase">
-                <option value="">Tất cả Phase</option>
-                <optgroup label="Phần 1: Tích lũy đáy (40-120p)">
-                  <option value="Phase D">Phase D (P1)</option>
-                  <option value="Phase C">Phase C (P1)</option>
-                  <option value="Phase B">Phase B (P1)</option>
-                  <option value="Phase A">Phase A (P1)</option>
-                  <option value="Phase E">Phase E (P1)</option>
-                </optgroup>
-                <optgroup label="Phần 2: Tái tích lũy (Uptrend)">
-                  <option value="(Re-Accum)">Tất cả P2 (Re-Accum)</option>
-                  <option value="Phase D (Re-Accum)">P2 Phase D — Cầu kích hoạt</option>
-                  <option value="Phase C (Re-Accum)">P2 Phase C — Test cung / MA20</option>
-                  <option value="Phase B (Re-Accum)">P2 Phase B — Xây hộp ngắn</option>
-                  <option value="Phase A (Re-Accum)">P2 Phase A — Chặn nhịp chỉnh</option>
-                  <option value="Phase E (Re-Accum)">P2 Phase E — Thoát hộp / Thất bại</option>
-                </optgroup>
-                <optgroup label="Phần 3: Phân phối vùng đỉnh">
-                  <option value="(Dist)">Tất cả P3 (Phân phối)</option>
-                  <option value="Phase A (Dist)">P3 Phase A — Buying Climax</option>
-                  <option value="Phase B (Dist)">P3 Phase B — Churning / Xả râu</option>
-                  <option value="Phase C (Dist)">P3 Phase C — Bẫy UTAD</option>
-                  <option value="Phase D (Dist)">P3 Phase D — SOW / LPSY</option>
-                  <option value="Phase E (Dist)">P3 Phase E — Markdown</option>
-                </optgroup>
-              </select>
               <label style="font-size:11.5px;color:var(--text-secondary);">Điểm ≥
                 <input type="number" id="filter-min-score" value="0" min="0" max="100" step="5" style="width:62px;" />
               </label>
-              <input type="text" id="filter-search" placeholder="Lọc mã..." style="width:105px;" />
+              <input type="text" id="filter-search" placeholder="Lọc mã..." style="width:110px;" />
             </div>
           </div>
 
@@ -181,13 +153,13 @@
                   <th>Mã</th>
                   <th>Giá</th>
                   <th>1D%</th>
-                  <th>Điểm</th>
+                  <th>Giai đoạn</th>
                   <th>Phase</th>
+                  <th>Điểm</th>
                   <th>Nền</th>
-                  <th>Cách KC</th>
+                  <th>Cách KC/Đáy</th>
                   <th>KL/TB20</th>
-                  <th>R/R</th>
-                  <th>Trạng thái hành động</th>
+                  <th>Hành động</th>
                 </tr>
               </thead>
               <tbody id="screener-tbody"></tbody>
@@ -217,7 +189,7 @@
                 <div class="mono" style="font-size:11.5px;" id="det-chg-rs">--</div>
               </div>
               <div style="text-align:center;background:var(--bg-canvas);border:1px solid var(--border-strong);border-radius:8px;padding:4px 10px;">
-                <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;">Điểm Wyckoff</div>
+                <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;" id="det-score-label">Điểm Giai đoạn</div>
                 <div class="mono" style="font-size:18px;font-weight:800;color:var(--cyan);" id="det-score">--</div>
               </div>
             </div>
@@ -225,7 +197,7 @@
 
           <div class="chart-toolbar">
             <div class="toggle-group">
-              <label><input type="checkbox" id="chk-phases" checked /> Phân vùng Phase A–E (P1/P2/P3)</label>
+              <label><input type="checkbox" id="chk-phases" checked /> Phân vùng 5 Phase (A–E)</label>
               <label><input type="checkbox" id="chk-markers" checked /> Sự kiện (SC/Spring/SOS/UTAD/SOW)</label>
               <label><input type="checkbox" id="chk-zones" checked /> Vùng Hỗ trợ / Kháng cự / Target / SL</label>
               <label><input type="checkbox" id="chk-mas" checked /> MA20 / MA50 / MA200</label>
@@ -263,14 +235,12 @@
             </div>
           </div>
 
-          <div class="phase-legend">
-            <span class="legend-item"><span class="legend-dot" style="background:#f43f5e;"></span>Phase A: Chặn đà giảm</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#3b82f6;"></span>Phase B: Xây nền</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#f59e0b;"></span>Phase C: Test cung / Spring</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#10b981;"></span>Phase D: Cầu thắng thế / P2 Bật tăng</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#06b6d4;"></span>Phase E: Thoát nền</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#f97316;"></span>P3: Phân phối (BC/Churn/UTAD/SOW)</span>
-            <span class="legend-item"><span class="legend-dot" style="background:#a855f7;"></span>GĐ4: Đè giá / Kiệt sức</span>
+          <div class="phase-legend" id="det-phase-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#f43f5e;"></span><span id="leg-phase-a">Phase A: Khởi tạo</span></span>
+            <span class="legend-item"><span class="legend-dot" style="background:#3b82f6;"></span><span id="leg-phase-b">Phase B: Xây vùng</span></span>
+            <span class="legend-item"><span class="legend-dot" style="background:#f59e0b;"></span><span id="leg-phase-c">Phase C: Kiểm tra</span></span>
+            <span class="legend-item"><span class="legend-dot" style="background:#10b981;"></span><span id="leg-phase-d">Phase D: Thắng thế</span></span>
+            <span class="legend-item"><span class="legend-dot" style="background:#06b6d4;"></span><span id="leg-phase-e">Phase E: Thoát/Chuyển pha</span></span>
             <span class="legend-item" style="margin-left:auto;color:var(--text-muted);" id="det-base-meta">--</span>
           </div>
 

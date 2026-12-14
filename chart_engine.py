@@ -7,7 +7,13 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from accumulation_detector import BaseStructure
-from cycle_and_phase_classifier import CYCLE_STAGE_4, CycleClassification
+from cycle_and_phase_classifier import (
+    CANONICAL_PHASES,
+    CYCLE_STAGE_4,
+    STAGE_PHASE_GUIDE,
+    CycleClassification,
+    build_stage_phase_cards,
+)
 from data_cleaning import StockMetadata
 from indicator_engine import MarketContext, StockFeatureSeries
 from phase_classifier import WyckoffClassification
@@ -15,35 +21,15 @@ from risk_engine import RiskAssessment
 from scoring_engine import StockScoreResult
 
 
+# Canonical 5-Phase visual palette shared across all 4 Wyckoff Stages
 PHASE_COLORS = {
     "Pre-Base": {"bg": "rgba(148, 163, 184, 0.06)", "border": "#64748b", "label": "Xu hướng trước nền"},
-    # Stage 1 Accumulation
-    "Phase A": {"bg": "rgba(244, 63, 94, 0.11)", "border": "#f43f5e", "label": "Phase A: Chặn đà giảm"},
-    "Phase B": {"bg": "rgba(59, 130, 246, 0.10)", "border": "#3b82f6", "label": "Phase B: Xây nền tích lũy"},
-    "Phase C": {"bg": "rgba(245, 158, 11, 0.13)", "border": "#f59e0b", "label": "Phase C: Kiểm tra cung"},
-    "Phase D": {"bg": "rgba(16, 185, 129, 0.14)", "border": "#10b981", "label": "Phase D: Cầu chiếm ưu thế"},
-    "Phase E": {"bg": "rgba(6, 182, 212, 0.15)", "border": "#06b6d4", "label": "Phase E: Đã thoát nền"},
-    "Phase E (Failed)": {"bg": "rgba(239, 68, 68, 0.16)", "border": "#ef4444", "label": "Breakout thất bại"},
-    # Stage 2 Re-accumulation & Markup
-    "P2 Phase A": {"bg": "rgba(244, 63, 94, 0.09)", "border": "#fb7185", "label": "P2 Phase A: Chặn nhịp chỉnh"},
-    "P2 Phase B": {"bg": "rgba(59, 130, 246, 0.10)", "border": "#60a5fa", "label": "P2 Phase B: Hộp tái tích lũy"},
-    "P2 Phase C": {"bg": "rgba(245, 158, 11, 0.12)", "border": "#fbbf24", "label": "P2 Phase C: Test cung / MA20"},
-    "P2 Phase D": {"bg": "rgba(20, 184, 166, 0.16)", "border": "#14b8a6", "label": "P2 Phase D: Bật tăng tiếp diễn"},
-    "P2 Phase E": {"bg": "rgba(6, 182, 212, 0.14)", "border": "#22d3ee", "label": "P2 Phase E: Thoát hộp tái tích lũy"},
-    "S2 BUEC": {"bg": "rgba(16, 185, 129, 0.12)", "border": "#34d399", "label": "GĐ2 Nhịp 1: Backup / BUEC"},
-    "S2 Markup": {"bg": "rgba(6, 182, 212, 0.10)", "border": "#06b6d4", "label": "GĐ2 Nhịp 2: Đẩy giá bền vững"},
-    "S2 Climax": {"bg": "rgba(245, 158, 11, 0.15)", "border": "#f59e0b", "label": "GĐ2 Nhịp 4: Tăng quá mở rộng"},
-    # Stage 3 Distribution (Top)
-    "P3 Phase A": {"bg": "rgba(251, 146, 60, 0.10)", "border": "#fb923c", "label": "P3 Phase A: Buying Climax (BC)"},
-    "P3 Phase B": {"bg": "rgba(249, 115, 22, 0.12)", "border": "#f97316", "label": "P3 Phase B: Churning vùng đỉnh"},
-    "P3 Phase C": {"bg": "rgba(239, 68, 68, 0.14)", "border": "#f87171", "label": "P3 Phase C: Bẫy UTAD"},
-    "P3 Phase D": {"bg": "rgba(220, 38, 38, 0.17)", "border": "#ef4444", "label": "P3 Phase D: SOW / LPSY xả mạnh"},
-    "P3 Phase E": {"bg": "rgba(190, 18, 60, 0.20)", "border": "#e11d48", "label": "P3 Phase E: Phân phối xong (Markdown)"},
-    # Stage 4 Markdown & Exhaustion
-    "S4 Early": {"bg": "rgba(239, 68, 68, 0.14)", "border": "#ef4444", "label": "GĐ4 Nhịp 1: Khởi đầu Đè giá"},
-    "S4 Downtrend": {"bg": "rgba(190, 18, 60, 0.15)", "border": "#e11d48", "label": "GĐ4 Nhịp 2: Đè giá kéo dài (LH/LL)"},
-    "S4 Re-Dist": {"bg": "rgba(249, 115, 22, 0.14)", "border": "#f97316", "label": "GĐ4 Nhịp 3: Bẫy Tái phân phối"},
-    "S4 Exhaustion": {"bg": "rgba(168, 85, 247, 0.14)", "border": "#a855f7", "label": "GĐ4 Nhịp 4: Kiệt sức cung (Chờ Phase A)"},
+    "Phase A": {"bg": "rgba(244, 63, 94, 0.11)", "border": "#f43f5e", "label": "Phase A: Khởi tạo / Chặn đà"},
+    "Phase B": {"bg": "rgba(59, 130, 246, 0.10)", "border": "#3b82f6", "label": "Phase B: Xây vùng / Hấp thụ"},
+    "Phase C": {"bg": "rgba(245, 158, 11, 0.13)", "border": "#f59e0b", "label": "Phase C: Kiểm tra cung-cầu / Bẫy"},
+    "Phase D": {"bg": "rgba(16, 185, 129, 0.14)", "border": "#10b981", "label": "Phase D: Phe chủ đạo thắng thế"},
+    "Phase E": {"bg": "rgba(6, 182, 212, 0.15)", "border": "#06b6d4", "label": "Phase E: Thoát nền / Chuyển pha"},
+    "Phase E (Failed)": {"bg": "rgba(239, 68, 68, 0.16)", "border": "#ef4444", "label": "Phase E: Thất bại / Phá vỡ"},
 }
 
 
@@ -53,7 +39,15 @@ def _find_date_idx(feat: StockFeatureSeries, date_str: str) -> Optional[int]:
     return feat.date_to_idx.get(date_str)
 
 
-def _add_segment(segs: List[Dict[str, Any]], feat: StockFeatureSeries, key: str, s_i: int, e_i: int) -> None:
+def _add_segment(
+    segs: List[Dict[str, Any]],
+    feat: StockFeatureSeries,
+    key: str,
+    s_i: int,
+    e_i: int,
+    stage_num: int = 1,
+    custom_title: Optional[str] = None,
+) -> None:
     if e_i < s_i or s_i < 0 or e_i >= len(feat.dates):
         return
     if segs:
@@ -62,12 +56,22 @@ def _add_segment(segs: List[Dict[str, Any]], feat: StockFeatureSeries, key: str,
             s_i = prev_end + 1
     if e_i < s_i:
         return
+    style = PHASE_COLORS.get(key, PHASE_COLORS["Pre-Base"])
+    guide = STAGE_PHASE_GUIDE.get(stage_num, STAGE_PHASE_GUIDE[1])
+    if custom_title:
+        title = custom_title
+    elif key in guide:
+        title = f"{key}: {guide[key][0]}"
+    else:
+        title = style["label"]
     segs.append({
         "phase": key,
-        "title": PHASE_COLORS[key]["label"],
+        "title": title,
         "startDate": str(feat.dates[s_i]),
         "endDate": str(feat.dates[e_i]),
-        **PHASE_COLORS[key],
+        "bg": style["bg"],
+        "border": style["border"],
+        "label": title,
     })
 
 
@@ -86,16 +90,18 @@ def build_wyckoff_chart_payload(
     """Build OHLCV, MA, RS, flows, phase segments (Stages 1-4), and Wyckoff event markers for charting."""
     reaccum = getattr(wyckoff, "reaccum", None)
     part3 = getattr(wyckoff, "part3_dist", None)
-    is_p2_active = bool(wyckoff.current_phase.endswith("(Re-Accum)") and reaccum is not None and reaccum.found)
-    is_p3_active = bool(wyckoff.current_phase.endswith("(Dist)") and part3 is not None and part3.dist_phase != "NONE")
-    is_s4_active = bool(
-        cycle_cls is not None
-        and cycle_cls.primary_cycle == CYCLE_STAGE_4
-        and cycle_cls.markdown.active
-        and not is_p2_active
-        and not is_p3_active
-    )
-    part_mode = "PART3" if is_p3_active else ("PART2" if is_p2_active else ("PART4" if is_s4_active else "PART1"))
+    if cycle_cls is not None:
+        stage_num = cycle_cls.cycle_stage_num
+        part_mode = f"PART{stage_num}"
+        is_p2_active = stage_num == 2
+        is_p3_active = stage_num == 3
+        is_s4_active = stage_num == 4
+    else:
+        is_p2_active = bool(wyckoff.current_phase.endswith("(Re-Accum)") and reaccum is not None and reaccum.found)
+        is_p3_active = bool(wyckoff.current_phase.endswith("(Dist)") and part3 is not None and part3.dist_phase != "NONE")
+        is_s4_active = False
+        stage_num = 3 if is_p3_active else (2 if is_p2_active else 1)
+        part_mode = f"PART{stage_num}"
 
     start_view = max(0, idx - lookback_bars + 1)
     if base.found and not is_p2_active:
@@ -162,98 +168,75 @@ def build_wyckoff_chart_payload(
     def _put_marker(m: Dict[str, Any]) -> None:
         markers_by_time[m["time"]] = m
 
-    # Build Phase Segments & Event Markers according to active Wyckoff mode (Part 1 / Part 2 / Part 3)
+    # Build uniform Phase A-E segments & markers for active Stage (1..4)
     if part_mode == "PART3":
-        assert part3 is not None
-        p3_start = max(start_view, idx - 32)
+        d3_obj = cycle_cls.distribution_v4 if cycle_cls is not None else part3
+        box_w = getattr(d3_obj, "box_window", 32) or 32
+        p3_start = max(start_view, idx - min(box_w, 45))
         if p3_start > start_view:
-            _add_segment(phase_segments, feat, "Pre-Base", start_view, p3_start - 1)
+            _add_segment(phase_segments, feat, "Pre-Base", start_view, p3_start - 1, stage_num=3)
 
-        p3_ph = part3.dist_phase
-        if p3_ph == "Phase A (Dist)":
-            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, idx)
-        elif p3_ph == "Phase B (Dist)":
-            b_cut = max(p3_start + 3, idx - 12)
-            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, idx)
-        elif p3_ph == "Phase C (Dist)":
-            b_cut = max(p3_start + 3, idx - 16)
-            c_cut = max(b_cut + 2, idx - 5)
-            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, c_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase C", c_cut, idx)
-        elif p3_ph == "Phase D (Dist)":
-            b_cut = max(p3_start + 3, idx - 18)
-            c_cut = max(b_cut + 2, idx - 9)
-            d_cut = max(c_cut + 2, idx - 4)
-            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, c_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase C", c_cut, d_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase D", d_cut, idx)
-        else:  # Phase E (Dist)
-            b_cut = max(p3_start + 2, idx - 20)
-            c_cut = max(b_cut + 2, idx - 12)
-            d_cut = max(c_cut + 2, idx - 6)
-            e_cut = max(d_cut + 1, idx - 2)
-            _add_segment(phase_segments, feat, "P3 Phase A", p3_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase B", b_cut, c_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase C", c_cut, d_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase D", d_cut, e_cut - 1)
-            _add_segment(phase_segments, feat, "P3 Phase E", e_cut, idx)
+        cur_ph = (
+            cycle_cls.cycle_phase
+            if cycle_cls is not None and cycle_cls.cycle_phase in CANONICAL_PHASES
+            else (part3.dist_phase.replace(" (Dist)", "") if part3 is not None and part3.dist_phase != "NONE" else "Phase A")
+        )
+        cur_idx_ph = CANONICAL_PHASES.index(cur_ph) if cur_ph in CANONICAL_PHASES else 0
+        span = max(3, idx - p3_start + 1)
+        cuts = [
+            p3_start,
+            min(idx, p3_start + max(2, int(span * 0.28))),
+            min(idx, p3_start + max(4, int(span * 0.56))),
+            min(idx, p3_start + max(6, int(span * 0.78))),
+            min(idx, max(p3_start + 7, idx - 2)),
+        ]
+        for k_i in range(cur_idx_ph + 1):
+            s_k = cuts[k_i]
+            e_k = (cuts[k_i + 1] - 1) if (k_i < cur_idx_ph) else idx
+            _add_segment(phase_segments, feat, CANONICAL_PHASES[k_i], s_k, e_k, stage_num=3)
 
     elif part_mode == "PART2":
-        assert reaccum is not None
-        p2_start = max(start_view, reaccum.start_idx)
+        p2_start = max(start_view, reaccum.start_idx if (reaccum is not None and reaccum.found) else max(start_view, idx - 35))
         if p2_start > start_view:
-            _add_segment(phase_segments, feat, "Pre-Base", start_view, p2_start - 1)
-        p2_ph = wyckoff.current_phase
-        span = max(2, idx - p2_start + 1)
-        if p2_ph == "Phase A (Re-Accum)":
-            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, idx)
-        elif p2_ph == "Phase B (Re-Accum)":
-            b_cut = min(idx, p2_start + max(3, span // 4))
-            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, idx)
-        elif p2_ph == "Phase C (Re-Accum)":
-            b_cut = min(idx - 2, p2_start + max(2, span // 4))
-            c_cut = max(b_cut + 1, idx - 3)
-            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, c_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase C", c_cut, idx)
-        elif p2_ph == "Phase D (Re-Accum)":
-            b_cut = min(idx - 3, p2_start + max(2, span // 4))
-            c_cut = min(idx - 1, max(b_cut + 1, idx - 4))
-            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, c_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase C", c_cut, idx - 1)
-            _add_segment(phase_segments, feat, "P2 Phase D", idx, idx)
-        else:  # Phase E (Re-Accum)
-            b_cut = min(idx - 4, p2_start + max(2, span // 5))
-            c_cut = min(idx - 2, max(b_cut + 1, idx - 5))
-            d_cut = max(c_cut + 1, idx - 2)
-            _add_segment(phase_segments, feat, "P2 Phase A", p2_start, b_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase B", b_cut, c_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase C", c_cut, d_cut - 1)
-            _add_segment(phase_segments, feat, "P2 Phase D", d_cut, idx - 1)
-            _add_segment(phase_segments, feat, "P2 Phase E", idx, idx)
+            _add_segment(phase_segments, feat, "Pre-Base", start_view, p2_start - 1, stage_num=2)
+        raw_p2 = (
+            cycle_cls.cycle_phase
+            if cycle_cls is not None and cycle_cls.cycle_phase in CANONICAL_PHASES
+            else wyckoff.current_phase.replace(" (Re-Accum)", "")
+        )
+        cur_ph = raw_p2 if raw_p2 in CANONICAL_PHASES else "Phase B"
+        cur_idx_ph = CANONICAL_PHASES.index(cur_ph)
+        span = max(3, idx - p2_start + 1)
+        cuts = [
+            p2_start,
+            min(idx, p2_start + max(2, int(span * 0.22))),
+            min(idx, p2_start + max(4, int(span * 0.62))),
+            min(idx, p2_start + max(6, int(span * 0.85))),
+            min(idx, max(p2_start + 7, idx - 2)),
+        ]
+        for k_i in range(cur_idx_ph + 1):
+            s_k = cuts[k_i]
+            e_k = (cuts[k_i + 1] - 1) if (k_i < cur_idx_ph) else idx
+            _add_segment(phase_segments, feat, CANONICAL_PHASES[k_i], s_k, e_k, stage_num=2)
 
-        low_rel = int(np.argmin(feat.low[max(p2_start, idx - 6) : idx + 1]))
-        low_i = max(p2_start, idx - 6) + low_rel
-        _put_marker({
-            "time": str(feat.dates[low_i]),
-            "position": "belowBar",
-            "color": "#fbbf24",
-            "shape": "arrowUp",
-            "text": "P2 TEST" if reaccum.pattern_type == "MA20_PULLBACK" else "P2 SPRING",
-            "price": round(float(feat.low[low_i]), 2),
-        })
-        if p2_ph in ("Phase D (Re-Accum)", "Phase E (Re-Accum)"):
+        if reaccum is not None and reaccum.found:
+            low_rel = int(np.argmin(feat.low[max(p2_start, idx - 6) : idx + 1]))
+            low_i = max(p2_start, idx - 6) + low_rel
+            _put_marker({
+                "time": str(feat.dates[low_i]),
+                "position": "belowBar",
+                "color": "#f59e0b",
+                "shape": "arrowUp",
+                "text": "TEST CUNG" if reaccum.pattern_type == "MA20_PULLBACK" else "SPRING",
+                "price": round(float(feat.low[low_i]), 2),
+            })
+        if cur_ph in ("Phase D", "Phase E"):
             _put_marker({
                 "time": str(feat.dates[idx]),
                 "position": "aboveBar",
-                "color": "#14b8a6" if p2_ph == "Phase D (Re-Accum)" else "#22d3ee",
+                "color": "#10b981" if cur_ph == "Phase D" else "#06b6d4",
                 "shape": "arrowUp",
-                "text": "P2 DEMAND" if p2_ph == "Phase D (Re-Accum)" else reaccum.reaccum_substatus.replace("E_REACCUM_", "P2 "),
+                "text": "SOS" if cur_ph == "Phase D" else "CLIMAX?",
                 "price": round(float(feat.high[idx]), 2),
             })
 
@@ -262,22 +245,28 @@ def build_wyckoff_chart_payload(
         md4 = cycle_cls.markdown
         s4_start = max(start_view, idx - 35)
         if s4_start > start_view:
-            _add_segment(phase_segments, feat, "Pre-Base", start_view, s4_start - 1)
-        st_map = {
-            "NHIP_1_EARLY": "S4 Early",
-            "NHIP_2_SUSTAINED": "S4 Downtrend",
-            "NHIP_3_REDIST": "S4 Re-Dist",
-            "NHIP_4_EXHAUSTION": "S4 Exhaustion",
-        }
-        seg_key = st_map.get(md4.markdown_state, "S4 Downtrend")
-        _add_segment(phase_segments, feat, seg_key, s4_start, idx)
+            _add_segment(phase_segments, feat, "Pre-Base", start_view, s4_start - 1, stage_num=4)
+        cur_ph = cycle_cls.cycle_phase if cycle_cls.cycle_phase in CANONICAL_PHASES else "Phase D"
+        cur_idx_ph = CANONICAL_PHASES.index(cur_ph)
+        span = max(3, idx - s4_start + 1)
+        cuts = [
+            s4_start,
+            min(idx, s4_start + max(2, int(span * 0.22))),
+            min(idx, s4_start + max(4, int(span * 0.45))),
+            min(idx, s4_start + max(6, int(span * 0.65))),
+            min(idx, max(s4_start + 7, idx - 3)),
+        ]
+        for k_i in range(cur_idx_ph + 1):
+            s_k = cuts[k_i]
+            e_k = (cuts[k_i + 1] - 1) if (k_i < cur_idx_ph) else idx
+            _add_segment(phase_segments, feat, CANONICAL_PHASES[k_i], s_k, e_k, stage_num=4)
         _put_marker({
             "time": str(feat.dates[idx]),
-            "position": "belowBar" if md4.markdown_state == "NHIP_4_EXHAUSTION" else "aboveBar",
-            "color": "#a855f7" if md4.markdown_state == "NHIP_4_EXHAUSTION" else "#ef4444",
-            "shape": "arrowUp" if md4.markdown_state == "NHIP_4_EXHAUSTION" else "arrowDown",
-            "text": "KIET SUC?" if md4.markdown_state == "NHIP_4_EXHAUSTION" else ("BAY HOI" if md4.markdown_state == "NHIP_3_REDIST" else "MARKDOWN"),
-            "price": round(float(feat.low[idx] if md4.markdown_state == "NHIP_4_EXHAUSTION" else feat.high[idx]), 2),
+            "position": "belowBar" if cur_ph == "Phase E" else "aboveBar",
+            "color": "#06b6d4" if cur_ph == "Phase E" else "#f43f5e",
+            "shape": "arrowUp" if cur_ph == "Phase E" else "arrowDown",
+            "text": "KIET SUC?" if cur_ph == "Phase E" else ("BAY HOI" if cur_ph in ("Phase B", "Phase C") else "DE GIA"),
+            "price": round(float(feat.low[idx] if cur_ph == "Phase E" else feat.high[idx]), 2),
         })
 
     elif base.found:
@@ -652,26 +641,42 @@ def build_wyckoff_chart_payload(
     rsi_val = round(float(feat.rsi14[idx]), 1)
     atr_val = round(float(feat.atr14[idx]), 2) if not np.isnan(feat.atr14[idx]) else 0.0
 
-    # Structural levels (supports Part 1, Part 2 Re-Accum, and Part 3 Distribution envelopes)
-    if is_p2_active and reaccum is not None:
+    # Structural levels (supports Stage 1..4 & legacy Part 2/Part 3 boxes)
+    if is_p2_active and ((reaccum is not None and reaccum.found) or (cycle_cls is not None and cycle_cls.structures.reaccum_box.found)):
+        rb = cycle_cls.structures.reaccum_box if (cycle_cls is not None and cycle_cls.structures.reaccum_box.found) else reaccum
+        assert rb is not None
         lv_found = True
-        lv_window = reaccum.window_size
-        lv_start = str(feat.dates[reaccum.start_idx])
+        lv_window = rb.window_size
+        lv_start = str(feat.dates[rb.start_idx])
         lv_end = str(feat.dates[idx])
-        lv_width = round(reaccum.width_pct, 2)
-        lv_sup = round(reaccum.support_level, 2)
-        lv_res = round(reaccum.resistance_level, 2)
+        lv_width = round(rb.width_pct, 2)
+        lv_sup = round(rb.support_level, 2)
+        lv_res = round(rb.resistance_level, 2)
         lv_sup_lo, lv_sup_hi = round(lv_sup * 0.99, 2), round(lv_sup * 1.01, 2)
         lv_res_lo, lv_res_hi = round(lv_res * 0.99, 2), round(lv_res * 1.01, 2)
         lv_pos_pct = round(((score.close - lv_sup) / max(lv_res - lv_sup, 0.01)) * 100.0, 1)
         lv_contain = 85.0
-    elif is_p3_active and part3 is not None and not base.found:
+    elif is_p2_active and cycle_cls is not None:
+        mk = cycle_cls.markup
         lv_found = True
-        lv_window = 20
-        lv_start = str(feat.dates[max(0, idx - 19)])
+        lv_window = 25
+        lv_start = str(feat.dates[max(0, idx - 24)])
         lv_end = str(feat.dates[idx])
-        lv_sup = round(part3.ar_support, 2)
-        lv_res = round(part3.bc_resistance, 2)
+        lv_sup = round(mk.support_level, 2)
+        lv_res = round(mk.resistance_level, 2)
+        lv_width = round((lv_res - lv_sup) / max(lv_sup, 0.01) * 100.0, 2)
+        lv_sup_lo, lv_sup_hi = round(lv_sup * 0.99, 2), round(lv_sup * 1.01, 2)
+        lv_res_lo, lv_res_hi = round(lv_res * 0.99, 2), round(lv_res * 1.01, 2)
+        lv_pos_pct = round(((score.close - lv_sup) / max(lv_res - lv_sup, 0.01)) * 100.0, 1)
+        lv_contain = 80.0
+    elif is_p3_active and (part3 is not None or cycle_cls is not None) and not base.found:
+        lv_found = True
+        d3_lv = cycle_cls.distribution_v4 if cycle_cls is not None else None
+        lv_window = (d3_lv.box_window if d3_lv is not None else 20) or 20
+        lv_start = str(feat.dates[max(0, idx - lv_window + 1)])
+        lv_end = str(feat.dates[idx])
+        lv_sup = round(d3_lv.support_level if d3_lv is not None else part3.ar_support, 2)  # type: ignore[union-attr]
+        lv_res = round(d3_lv.resistance_level if d3_lv is not None else part3.bc_resistance, 2)  # type: ignore[union-attr]
         lv_width = round((lv_res - lv_sup) / max(lv_sup, 0.01) * 100.0, 2)
         lv_sup_lo, lv_sup_hi = round(lv_sup * 0.99, 2), round(lv_sup * 1.01, 2)
         lv_res_lo, lv_res_hi = round(lv_res * 0.99, 2), round(lv_res * 1.01, 2)
@@ -786,6 +791,11 @@ def build_wyckoff_chart_payload(
             "primary_cycle": cycle_cls.primary_cycle,
             "cycle_stage_num": cycle_cls.cycle_stage_num,
             "cycle_name_vi": cycle_cls.cycle_name_vi,
+            "cycle_phase": cycle_cls.cycle_phase,
+            "cycle_phase_desc": cycle_cls.cycle_phase_desc,
+            "cycle_score": round(score.score_total, 1) if cycle_cls.cycle_stage_num == 1 else cycle_cls.cycle_score,
+            "cycle_action": cycle_cls.cycle_action,
+            "phase_guide": {ph: STAGE_PHASE_GUIDE[cycle_cls.cycle_stage_num][ph][0] for ph in CANONICAL_PHASES},
             "hysteresis_confirmed": cycle_cls.hysteresis_confirmed,
             "transition_note": cycle_cls.transition_note,
             "trailing_stop": risk.recommended_trailing_stop,
@@ -796,8 +806,8 @@ def build_wyckoff_chart_payload(
             "t_plus_trap_note": risk.t_plus_trap_note,
             "markup": {
                 "score": cycle_cls.markup.score_total,
-                "state": cycle_cls.markup.markup_state,
-                "label": cycle_cls.markup.markup_label,
+                "stage_phase": cycle_cls.markup.stage_phase,
+                "stage_phase_desc": cycle_cls.markup.stage_phase_desc,
                 "action_group": cycle_cls.markup.action_group,
                 "is_continuation": cycle_cls.markup.is_continuation,
                 "ext_ma20_pct": cycle_cls.markup.ext_ma20_pct,
@@ -811,9 +821,9 @@ def build_wyckoff_chart_payload(
             },
             "distribution_v4": {
                 "score": cycle_cls.distribution_v4.risk_score,
-                "phase": cycle_cls.distribution_v4.dist_phase,
+                "phase": cycle_cls.distribution_v4.stage_phase,
+                "stage_phase_desc": cycle_cls.distribution_v4.stage_phase_desc,
                 "substate": cycle_cls.distribution_v4.phase_e_substate,
-                "label": cycle_cls.distribution_v4.dist_label,
                 "action_group": cycle_cls.distribution_v4.action_group,
                 "is_pre_breakdown": cycle_cls.distribution_v4.is_pre_breakdown,
                 "reaccum_overlap_pct": cycle_cls.distribution_v4.reaccum_overlap_pct,
@@ -825,8 +835,8 @@ def build_wyckoff_chart_payload(
             "markdown": {
                 "risk_score": cycle_cls.markdown.risk_score,
                 "exhaustion_score": cycle_cls.markdown.exhaustion_score,
-                "state": cycle_cls.markdown.markdown_state,
-                "label": cycle_cls.markdown.markdown_label,
+                "phase": cycle_cls.markdown.stage_phase,
+                "stage_phase_desc": cycle_cls.markdown.stage_phase_desc,
                 "group_type": cycle_cls.markdown.group_type,
                 "action_note": cycle_cls.markdown.action_note,
                 "invalidation_price": cycle_cls.markdown.invalidation_price,
@@ -836,6 +846,18 @@ def build_wyckoff_chart_payload(
                 "highlights": cycle_cls.markdown.highlights,
             },
         } if cycle_cls is not None else None,
+        "phase_cards": build_stage_phase_cards(cycle_cls) if cycle_cls is not None else [
+            {
+                "phase": ph,
+                "title": STAGE_PHASE_GUIDE[stage_num][ph][0],
+                "summary": STAGE_PHASE_GUIDE[stage_num][ph][1],
+                "has_evidence": False,
+                "is_current": wyckoff.current_phase.startswith(ph),
+                "evidence": STAGE_PHASE_GUIDE[stage_num][ph][1],
+                "missing": "",
+            }
+            for ph in CANONICAL_PHASES
+        ],
         "levels": {
             "base_found": lv_found,
             "base_window": lv_window,

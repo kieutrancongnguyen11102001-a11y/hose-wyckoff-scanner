@@ -76,6 +76,8 @@ class MarkupAssessment:
     false_signal_flags: List[str] = field(default_factory=list)
     highlights: List[str] = field(default_factory=list)
     missing_confirmations: List[str] = field(default_factory=list)
+    stage_phase: str = "Phase B"
+    stage_phase_desc: str = ""
 
 
 @dataclass
@@ -118,6 +120,8 @@ class DistributionV4Assessment:
     false_signal_notes: List[str] = field(default_factory=list)
     highlights: List[str] = field(default_factory=list)
     missing_confirmations: List[str] = field(default_factory=list)
+    stage_phase: str = "Phase A"
+    stage_phase_desc: str = ""
 
 
 @dataclass
@@ -150,6 +154,8 @@ class MarkdownAssessment:
     missing_phase_a_signals: List[str] = field(default_factory=list)
     false_signal_notes: List[str] = field(default_factory=list)
     highlights: List[str] = field(default_factory=list)
+    stage_phase: str = "Phase A"
+    stage_phase_desc: str = ""
 
 
 # ==================== HELPERS ====================
@@ -458,6 +464,25 @@ def analyze_stage2_markup(
     elif state == "BROKEN":
         missing.append("Đã mất cấu trúc tăng — chuyển theo dõi rủi ro Phân phối Giai đoạn 3")
 
+    if not active or state in ("BROKEN", "NONE"):
+        m_phase = "Phase A"
+        m_phase_desc = "Chưa xác nhận hoặc kiểm tra mép nền"
+    elif state == "NHIP_1_BUEC" or label == LABEL_M_A:
+        m_phase = "Phase A"
+        m_phase_desc = "Hậu bứt phá kiểm tra hỗ trợ (Backup / BUEC)"
+    elif state == "NHIP_4_OVEREXTENDED" or label == LABEL_M_E:
+        m_phase = "Phase E"
+        m_phase_desc = "Tăng quá mở rộng / Rủi ro nước rút (Climax)"
+    elif label == LABEL_M_B or (state == "NHIP_2_SUSTAINED" and label == LABEL_M_D):
+        m_phase = "Phase D"
+        m_phase_desc = "Sóng đẩy bền vững / Bật tăng tiếp diễn (SOS)"
+    elif label == LABEL_M_C or (rebox.found and rebox.dist_to_resistance_pct <= 4.5):
+        m_phase = "Phase C"
+        m_phase_desc = "Test cung / Kéo về MA20 cạn cung trước nhịp đẩy"
+    else:
+        m_phase = "Phase B"
+        m_phase_desc = "Xây hộp Tái tích lũy hấp thụ cung"
+
     return MarkupAssessment(
         active=active,
         markup_state=state,
@@ -489,6 +514,8 @@ def analyze_stage2_markup(
         false_signal_flags=false_flags,
         highlights=hls,
         missing_confirmations=missing,
+        stage_phase=m_phase,
+        stage_phase_desc=m_phase_desc,
     )
 
 
@@ -657,6 +684,15 @@ def analyze_stage3_distribution(
     if not missing and active:
         missing.append("Chờ thủng hẳn đáy AR" if dist_phase != "Phase E (Dist)" else "Đã gãy hỗ trợ xác nhận Phase E")
 
+    _dist_desc_map = {
+        "Phase A (Dist)": ("Phase A", "Chặn đà tăng (PSY / Buying Climax / AR / ST)"),
+        "Phase B (Dist)": ("Phase B", "Dao động lỏng đỉnh hộp (Churning)"),
+        "Phase C (Dist)": ("Phase C", "Bẫy vượt đỉnh giả (Upthrust / UTAD)"),
+        "Phase D (Dist)": ("Phase D", "Phe bán áp đảo sát đáy hộp (SOW / LPSY)"),
+        "Phase E (Dist)": ("Phase E", "Phá vỡ nền phân phối (Breakdown)"),
+    }
+    d_stage_phase, d_stage_desc = _dist_desc_map.get(dist_phase, ("Phase A", "Chưa đủ bằng chứng phân phối"))
+
     return DistributionV4Assessment(
         active=active,
         dist_phase=dist_phase,
@@ -694,6 +730,8 @@ def analyze_stage3_distribution(
         false_signal_notes=false_notes,
         highlights=hls,
         missing_confirmations=missing,
+        stage_phase=d_stage_phase,
+        stage_phase_desc=d_stage_desc,
     )
 
 
@@ -876,6 +914,30 @@ def analyze_stage4_markdown(
     if bull_div:
         hls.append("Phân kỳ dương RSI(14) ở vùng đáy")
 
+    if state == "NHIP_1_EARLY":
+        md_phase = "Phase A"
+        md_desc = "Khởi đầu Đè giá — Vừa gãy nền / MA lớn"
+    elif state == "NHIP_3_REDIST":
+        if rdbox.mini_utad_detected or rej_cnt >= 2:
+            md_phase = "Phase C"
+            md_desc = "Bẫy hồi yếu dưới MA (Mini-UTAD) — Cấm bắt đáy"
+        else:
+            md_phase = "Phase B"
+            md_desc = "Xây hộp Tái phân phối (Hồi kỹ thuật yếu)"
+    elif state == "NHIP_4_EXHAUSTION":
+        md_phase = "Phase E"
+        md_desc = (
+            "Kiệt sức cung — Watchlist chờ chuyển sang GĐ 1 (Phase A)"
+            if exhaustion_score >= 70.0
+            else "Bán tháo cao trào / Quá bán sâu — Chưa tạo đáy"
+        )
+    elif state == "NHIP_2_SUSTAINED":
+        md_phase = "Phase D"
+        md_desc = "Đè giá kéo dài phá đáy liên tiếp (LH / LL)"
+    else:
+        md_phase = "Phase A"
+        md_desc = "Chưa đủ bằng chứng xu hướng giảm"
+
     return MarkdownAssessment(
         active=active,
         markdown_state=state,
@@ -903,4 +965,6 @@ def analyze_stage4_markdown(
         missing_phase_a_signals=missing_pa,
         false_signal_notes=false_notes,
         highlights=hls,
+        stage_phase=md_phase,
+        stage_phase_desc=md_desc,
     )

@@ -159,9 +159,14 @@ def test_stage4_markdown_blacklist_exhaustion_and_chart_payload():
     payload = build_wyckoff_chart_payload(feat, meta, st.accum_base, cyc.wyckoff, risk, sc, mkt, n - 1, lookback_bars=260, cycle_cls=cyc)
     assert payload["wyckoff"]["part_mode"] == "PART4"
     assert payload["cycle"]["primary_cycle"] == CYCLE_STAGE_4
+    assert payload["cycle"]["cycle_phase"] in ("Phase A", "Phase B", "Phase C", "Phase D", "Phase E")
+    assert len(payload["phase_cards"]) == 5
+    assert [c["phase"] for c in payload["phase_cards"]] == ["Phase A", "Phase B", "Phase C", "Phase D", "Phase E"]
+    assert sum(1 for c in payload["phase_cards"] if c["is_current"]) == 1
     segs = payload["phase_segments"]
     assert len(segs) >= 1
     for i, sg in enumerate(segs):
+        assert sg["phase"] in ("Pre-Base", "Phase A", "Phase B", "Phase C", "Phase D", "Phase E", "Phase E (Failed)")
         assert sg["startDate"] <= sg["endDate"]
         if i > 0:
             assert segs[i - 1]["endDate"] < sg["startDate"]
