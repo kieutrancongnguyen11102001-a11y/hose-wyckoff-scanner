@@ -32,7 +32,7 @@ class PaperTradingRules:
     min_score_downtrend: float = 74.0
     min_expected_rr: float = 1.45
     min_close_pos: float = 0.40
-    min_dist_to_res_pct: float = -3.5
+    min_dist_to_res_pct: float = 0.0
     max_dist_to_res_pct: float = 8.0
     min_target_pct: float = 0.07                  # At least +7% target
     max_stop_loss_pct: float = 0.075              # Hard cap stop at -7.5% below entry
@@ -155,9 +155,10 @@ def _evaluate_buy_signal(
     rules: PaperTradingRules,
 ) -> Tuple[bool, str]:
     """Check whether ticker satisfies strict automated EOD entry criteria."""
+    del wy_phase_e_status
     if risk.disqualified:
         return False, ""
-    if not (is_pre_breakout or wy_phase_e_status == "E_EARLY_BREAKOUT"):
+    if not is_pre_breakout or score.current_phase != "Phase D":
         return False, ""
     if not has_trigger_footprint:
         return False, ""
@@ -166,8 +167,12 @@ def _evaluate_buy_signal(
     min_sc = rules.min_score_downtrend if is_down else rules.min_score_normal
     if score.score_total < min_sc:
         return False, ""
-    if is_down and risk.down_market_resilience <= 0.0:
-        return False, ""
+    if is_down:
+        if risk.down_market_resilience <= 0.0:
+            return False, ""
+        sec_stat = mkt_ctx.sector_stats.get(score.sector)
+        if sec_stat is None or sec_stat.avg_ret_20d <= mkt_ctx.vnindex_ret_20d:
+            return False, ""
 
     if risk.expected_rr < rules.min_expected_rr:
         return False, ""

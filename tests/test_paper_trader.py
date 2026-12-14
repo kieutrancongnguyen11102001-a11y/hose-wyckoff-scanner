@@ -359,3 +359,47 @@ def test_slot_weighting_frees_half_slot_after_partial_tp():
     ledger = _step_day_portfolio(ledger, dates[idx_t3], cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES)
     assert len(ledger["open_positions"]) == 1
     assert ledger["open_positions"][0]["slot_weight"] == 0.5
+
+
+def test_buy_signal_requires_phase_d_non_negative_kc_and_strong_sector():
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext, SectorStat
+    from paper_trader import _evaluate_buy_signal
+
+    cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
+    feat = features["AAA"]
+    idx = len(feat.close) - 1
+    feat.close_pos[idx] = 0.8
+
+    risk = SimpleNamespace(disqualified=False, down_market_resilience=0.5, expected_rr=2.0)
+    mkt_down = MarketContext(
+        date="2025-09-27", vnindex_close=1200.0, vnindex_ma20=1220.0, vnindex_ma50=1240.0,
+        vnindex_ma200=1210.0, vnindex_ret_5d=-1.0, vnindex_ret_20d=-3.0, vnindex_ret_60d=-2.0,
+        vnindex_regime="DOWNTREND", vn30_close=1250.0, vn30_ret_20d=-3.0,
+        advances=100, declines=250, no_change=30, ceiling_stocks=1, floor_stocks=5,
+        pct_above_ma20=25.0, pct_above_ma50=30.0, pct_above_ma200=40.0,
+        sector_stats={
+            "Ngân hàng": SectorStat("Ngân hàng", 18, avg_ret_20d=-5.0, avg_ret_60d=-4.0, pct_above_ma50=20.0, rank=10),
+            "Hóa chất": SectorStat("Hóa chất", 8, avg_ret_20d=-1.0, avg_ret_60d=2.0, pct_above_ma50=55.0, rank=2),
+        },
+    )
+
+    # 1. Phase C must be rejected
+    sc_c = SimpleNamespace(score_total=82.0, current_phase="Phase C", sector="Hóa chất", proximity_to_resistance_pct=2.0)
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_c, mkt_down, idx, DEFAULT_PAPER_RULES)
+    assert ok is False
+
+    # 2. Negative proximity to resistance (already broke out past KC) must be rejected
+    sc_neg_kc = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=-0.2)
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_neg_kc, mkt_down, idx, DEFAULT_PAPER_RULES)
+    assert ok is False
+
+    # 3. Weak sector in DOWNTREND (avg_ret_20d -5.0 <= vnindex_ret_20d -3.0) must be rejected
+    sc_weak_sec = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Ngân hàng", proximity_to_resistance_pct=2.0)
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_weak_sec, mkt_down, idx, DEFAULT_PAPER_RULES)
+    assert ok is False
+
+    # 4. Phase D + KC >= 0% + strong sector in DOWNTREND passes
+    sc_ok = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
+    ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_ok, mkt_down, idx, DEFAULT_PAPER_RULES)
+    assert ok is True

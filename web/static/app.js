@@ -1388,9 +1388,9 @@ function renderPaperTrading(payload) {
       <div class="paper-rule-item">
         <div class="paper-rule-title" style="color:var(--emerald);">1. Điều kiện Tự động MUA &amp; Xếp hạng (EOD)</div>
         <div>
-          • Thuộc nhóm <strong>PRE-BREAKOUT</strong> (Phase C cuối / D) hoặc Breakout sớm.<br/>
-          • Tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}</strong> (khi VNI DOWNTREND: yêu cầu <strong>≥ ${rules.min_score_downtrend ?? 74}</strong> và RS chịu thị trường &gt; 0).<br/>
-          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, cách kháng cự <strong>-3.5% → +8%</strong>, R/R <strong>≥ ${rules.min_expected_rr ?? 1.45}x</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.<br/>
+          • Chỉ mua <strong>Phase D</strong> (bỏ Phase C / Breakout muộn) khi giá còn dưới kháng cự (<strong>cách KC 0% → +8%</strong>).<br/>
+          • Tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}</strong> (khi VNI DOWNTREND: yêu cầu <strong>≥ ${rules.min_score_downtrend ?? 74}</strong>, RS chịu thị trường &gt; 0 và <strong>cả ngành mạnh hơn VN-Index</strong>).<br/>
+          • Có dấu chân dòng tiền <strong>SOS / LPS / Spring</strong>, R/R <strong>≥ ${rules.min_expected_rr ?? 1.45}x</strong>, giá đóng ≥ 40% biên nến, không dư mua trần.<br/>
           • <strong>Tie-breaker khi dư tín hiệu:</strong> Tổng điểm → RS chịu thị trường → R/R → Pre-Breakout → Thanh khoản.
         </div>
       </div>
