@@ -303,3 +303,59 @@ def test_partial_take_profit_splits_fifty_percent_and_activates_trailing():
     assert rem["partial_tp_taken"] is True
     assert rem["trailing_active"] is True
     assert rem["stop_price"] >= 20.0
+
+
+def test_slot_weighting_frees_half_slot_after_partial_tp():
+    # Verify partial_tp_taken=True drops slot_weight from 1.0 to 0.5
+    cleaned, _ = _make_synthetic_market(n_bars=270, n_down_days=0)
+    df = cleaned.stock_frames["AAA"].copy()
+    dates = cleaned.vnindex_df["date"].tolist()
+
+    idx_t3 = len(df) - 1
+    df.loc[idx_t3, ["open", "high", "low", "close", "adOpen", "adHigh", "adLow", "adClose"]] = 22.0
+    df.loc[idx_t3, "floorPrice"] = 19.0
+    df.loc[idx_t3, "ceilingPrice"] = 23.0
+
+    cleaned.stock_frames["AAA"] = df
+    vni_c = dict(zip(dates, cleaned.vnindex_df["close"]))
+    vni_r = dict(zip(dates, cleaned.vnindex_df["ad_ret"]))
+    features = {"AAA": compute_stock_features("AAA", df, vni_c, vni_r)}
+
+    entry_date = dates[-4]
+    ledger = _new_empty_ledger(start_date=entry_date, rules=DEFAULT_PAPER_RULES)
+    ledger["last_processed_date"] = dates[-2]
+    ledger["cash_vnd"] = 960_000_000.0
+    ledger["open_positions"] = [{
+        "code": "AAA",
+        "sector": "Hóa chất",
+        "entry_date": entry_date,
+        "entry_adj_price": 20.0,
+        "entry_raw_price": 20.0,
+        "shares": 2000,
+        "cost_basis_vnd": 40_060_000.0,
+        "entry_fee_vnd": 60_000.0,
+        "entry_score": 82.0,
+        "entry_phase": "Phase D",
+        "entry_reason": "Synthetic test",
+        "stop_price": 18.5,
+        "target_price": 21.4,
+        "peak_adj_price": 20.0,
+        "trailing_active": False,
+        "bars_held": 2,
+        "earliest_sell_bar_left": 1,
+        "current_adj_price": 20.0,
+        "current_raw_price": 20.0,
+        "current_score": 82.0,
+        "current_phase": "Phase D",
+        "unrealized_pnl_vnd": -60_000.0,
+        "unrealized_pnl_pct": -0.15,
+        "last_updated": dates[-2],
+        "partial_tp_taken": False,
+        "pending_sell": False,
+        "pending_sell_reason": "",
+        "slot_weight": 1.0,
+    }]
+
+    ledger = _step_day_portfolio(ledger, dates[idx_t3], cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES)
+    assert len(ledger["open_positions"]) == 1
+    assert ledger["open_positions"][0]["slot_weight"] == 0.5

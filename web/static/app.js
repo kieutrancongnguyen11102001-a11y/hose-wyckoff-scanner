@@ -1404,9 +1404,10 @@ function renderPaperTrading(payload) {
         </div>
       </div>
       <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro &amp; Chuẩn sàn HOSE</div>
+        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro &amp; Slot Trọng số HOSE</div>
         <div>
-          • Tối đa <strong>${rules.max_positions_normal ?? 5} mã</strong> × ${rules.max_weight_normal_pct ?? 20}%/lệnh (tự co về <strong>${rules.max_positions_downtrend ?? 3} mã</strong> × ${rules.max_weight_downtrend_pct ?? 15}% khi VNI DOWNTREND).<br/>
+          • Tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}%/slot (tự co về <strong>${rules.max_positions_downtrend ?? 3} slot</strong> × ${rules.max_weight_downtrend_pct ?? 15}% khi VNI DOWNTREND).<br/>
+          • Mã đã chốt 50% Target chỉ tính <strong>0.5 slot</strong>, giải phóng ngay <strong>0.5 suất</strong> vốn để mở thêm vị thế mới (tối đa vẫn không vượt trần danh mục).<br/>
           • Lô tròn 100 cp, giới hạn thanh khoản ≤ 5% ADTV20, trừ <strong>0.15%</strong> phí mua &amp; <strong>0.25%</strong> phí+thuế bán.
         </div>
       </div>

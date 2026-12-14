@@ -81,6 +81,7 @@ class OpenPosition:
     partial_tp_taken: bool = False
     pending_sell: bool = False
     pending_sell_reason: str = ""
+    slot_weight: float = 1.0
 
 
 @dataclass
@@ -352,6 +353,7 @@ def _step_day_portfolio(
                 pos["shares"] = rem_shares
                 pos["cost_basis_vnd"] = round(rem_cost_basis, 0)
                 pos["partial_tp_taken"] = True
+                pos["slot_weight"] = round(float(pos.get("slot_weight", 1.0)) * 0.5, 2)
                 pos["trailing_active"] = True
                 if rules.move_stop_to_breakeven_after_tp:
                     pos["stop_price"] = round(max(float(pos["stop_price"]), float(pos["entry_adj_price"])), 2)
@@ -419,8 +421,13 @@ def _step_day_portfolio(
     max_pos_allowed = rules.max_positions_downtrend if is_down_regime else rules.max_positions
     pos_weight = rules.max_weight_downtrend if is_down_regime else rules.max_weight_normal
     held_codes = {p["code"] for p in surviving_positions}
+    used_slots = sum(
+        float(p.get("slot_weight", 0.5 if p.get("partial_tp_taken") else 1.0))
+        for p in surviving_positions
+    )
+    slots_free = round(float(max_pos_allowed) - used_slots, 2)
 
-    if len(surviving_positions) < max_pos_allowed and cash > 5_000_000.0:
+    if slots_free >= 0.5 and cash > 5_000_000.0:
         buy_candidates: List[Tuple[float, str, str, StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = []
         for code, (feat, idx, base, wy, risk, sc) in eval_map.items():
             if code in held_codes or code in cooldowns:
@@ -451,9 +458,11 @@ def _step_day_portfolio(
             ),
             reverse=True,
         )
-        slots_free = max_pos_allowed - len(surviving_positions)
-        for _, code, reason, feat, idx, base, wy, risk, sc in buy_candidates[:slots_free]:
-            target_alloc = min(nav_now * pos_weight, cash / (1.0 + config.buy_fee_rate))
+        for _, code, reason, feat, idx, base, wy, risk, sc in buy_candidates:
+            if slots_free < 0.5:
+                break
+            alloc_slot = 1.0 if slots_free >= 1.0 else 0.5
+            target_alloc = min(nav_now * pos_weight * alloc_slot, cash / (1.0 + config.buy_fee_rate))
             # Respect HOSE liquidity cap (<= 5% of ADTV20)
             target_alloc = min(target_alloc, risk.adtv20_vnd * config.max_adtv_participation)
             px_adj = float(feat.close[idx])
@@ -472,6 +481,9 @@ def _step_day_portfolio(
                 continue
 
             cash -= total_cost_vnd
+            slots_free = round(slots_free - alloc_slot, 2)
+            slot_note = " [0.5 suất]" if alloc_slot < 1.0 else ""
+            full_entry_reason = f"{reason}{slot_note}"
             stop_px = max(risk.invalidation_price, px_adj * (1.0 - rules.max_stop_loss_pct))
             target_px = max(risk.target_low, px_adj * (1.0 + rules.min_target_pct))
 
@@ -486,7 +498,7 @@ def _step_day_portfolio(
                 entry_fee_vnd=round(buy_fee, 0),
                 entry_score=sc.score_total,
                 entry_phase=wy.current_phase,
-                entry_reason=reason,
+                entry_reason=full_entry_reason,
                 stop_price=round(stop_px, 2),
                 target_price=round(target_px, 2),
                 peak_adj_price=round(px_adj, 2),
@@ -500,6 +512,7 @@ def _step_day_portfolio(
                 unrealized_pnl_vnd=round(-buy_fee, 0),
                 unrealized_pnl_pct=round((-buy_fee / total_cost_vnd) * 100.0, 2),
                 last_updated=date_str,
+                slot_weight=alloc_slot,
             )))
             action_log.append(asdict(TradeActionLog(
                 date=date_str,
@@ -512,7 +525,7 @@ def _step_day_portfolio(
                 fee_vnd=round(buy_fee, 0),
                 score=sc.score_total,
                 phase=wy.current_phase,
-                reason=reason,
+                reason=full_entry_reason,
                 pnl_pct=None,
             )))
 
