@@ -32,12 +32,15 @@ class PaperTradingRules:
     min_score_downtrend: float = 74.0
     min_expected_rr: float = 1.45
     min_close_pos: float = 0.40
-    min_dist_to_res_pct: float = 0.0
-    max_dist_to_res_pct: float = 8.0
+    min_dist_to_res_pct: float = -1.5
+    max_dist_to_res_pct: float = 6.0
+    breakout_min_vol_ratio: float = 1.30
     min_target_pct: float = 0.07                  # At least +7% target
     max_stop_loss_pct: float = 0.075              # Hard cap stop at -7.5% below entry
     trailing_trigger_pct: float = 0.065           # Activate trailing stop after +6.5% peak gain
     trailing_drawdown_pct: float = 0.045          # Exit if pulls back 4.5% from peak after activation
+    early_time_stop_bars: int = 10                # Exit weak laggards after 10 sessions if < -2.5% & < MA20
+    early_time_stop_max_ret_pct: float = -2.5
     time_stop_bars: int = 25                      # Exit stagnant positions after 25 sessions if < +2%
     time_stop_min_ret_pct: float = 2.0
     min_hold_bars_t_plus: int = 3                 # Respect Vietnam T+2.5 (earliest EOD sell at T+3)
@@ -45,6 +48,8 @@ class PaperTradingRules:
     lot_size: int = 100                           # HOSE board lot = 100 shares
     partial_tp_ratio: float = 0.50                # Realize 50% at Target, let 50% ride Trailing Stop
     move_stop_to_breakeven_after_tp: bool = True  # Raise stop to entry price after 50% partial TP
+    rotation_min_new_score: float = 80.0          # Allow rotating weak slot when a >= 80 candidate appears
+    rotation_score_gap: float = 7.0               # New candidate must outscore held laggard by >= 7 pts
 
 
 DEFAULT_PAPER_RULES = PaperTradingRules()
@@ -155,10 +160,12 @@ def _evaluate_buy_signal(
     rules: PaperTradingRules,
 ) -> Tuple[bool, str]:
     """Check whether ticker satisfies strict automated EOD entry criteria."""
-    del wy_phase_e_status
     if risk.disqualified:
         return False, ""
-    if not is_pre_breakout or score.current_phase != "Phase D":
+    is_phase_d_or_early_bo = (score.current_phase == "Phase D" and is_pre_breakout) or (
+        wy_phase_e_status == "E_EARLY_BREAKOUT" and score.proximity_to_resistance_pct >= rules.min_dist_to_res_pct
+    )
+    if not is_phase_d_or_early_bo:
         return False, ""
     if not has_trigger_footprint:
         return False, ""
@@ -178,6 +185,11 @@ def _evaluate_buy_signal(
         return False, ""
     if not (rules.min_dist_to_res_pct <= score.proximity_to_resistance_pct <= rules.max_dist_to_res_pct):
         return False, ""
+    # Require >= 1.3x volume confirmation if stock has already nudged slightly above resistance (KC < 0%)
+    if score.proximity_to_resistance_pct < 0.0:
+        vr = float(feat.vol_ratio20[idx]) if not np.isnan(feat.vol_ratio20[idx]) else 0.0
+        if vr < rules.breakout_min_vol_ratio:
+            return False, ""
     if feat.close_pos[idx] < rules.min_close_pos:
         return False, ""
     if _is_eod_ceiling_locked(feat, idx):
@@ -281,6 +293,14 @@ def _step_day_portfolio(
                 and cur_gross_ret < rules.trailing_trigger_pct
             ):
                 full_exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({wy.current_phase}, điểm tụt còn {sc.score_total:.1f})"
+            elif (
+                pos["bars_held"] >= rules.early_time_stop_bars
+                and (cur_gross_ret * 100.0) < rules.early_time_stop_max_ret_pct
+                and (not np.isnan(feat.ma20[idx]) and cur_adj < float(feat.ma20[idx]))
+            ):
+                full_exit_reason = (
+                    f"CƠ CẤU SỚM (Nắm {pos['bars_held']}p lỗ {cur_gross_ret*100:+.1f}% dưới MA20)"
+                )
             elif pos["bars_held"] >= rules.time_stop_bars and (cur_gross_ret * 100.0) < rules.time_stop_min_ret_pct:
                 full_exit_reason = f"CƠ CẤU VỐN (Nắm {pos['bars_held']} phiên chậm tiến triển {cur_gross_ret*100:+.1f}%)"
 
@@ -423,6 +443,7 @@ def _step_day_portfolio(
     nav_now = cash + holdings_mv
 
     is_down_regime = mkt_ctx.vnindex_regime == "DOWNTREND"
+    is_up_regime = mkt_ctx.vnindex_regime == "UPTREND"
     max_pos_allowed = rules.max_positions_downtrend if is_down_regime else rules.max_positions
     pos_weight = rules.max_weight_downtrend if is_down_regime else rules.max_weight_normal
     held_codes = {p["code"] for p in surviving_positions}
@@ -432,8 +453,8 @@ def _step_day_portfolio(
     )
     slots_free = round(float(max_pos_allowed) - used_slots, 2)
 
-    if slots_free >= 0.5 and cash > 5_000_000.0:
-        buy_candidates: List[Tuple[float, str, str, StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = []
+    buy_candidates: List[Tuple[float, str, str, StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = []
+    if slots_free >= 0.5 or len(surviving_positions) > 0:
         for code, (feat, idx, base, wy, risk, sc) in eval_map.items():
             if code in held_codes or code in cooldowns:
                 continue
@@ -463,10 +484,91 @@ def _step_day_portfolio(
             ),
             reverse=True,
         )
+
+    # Portfolio Rotation: if full, swap out weakest stagnant position for a clearly superior (>=80) leader
+    if slots_free < 0.5 and buy_candidates and buy_candidates[0][0] >= rules.rotation_min_new_score:
+        top_score, top_code = buy_candidates[0][0], buy_candidates[0][1]
+        rot_candidates: List[Tuple[float, float, Dict[str, Any]]] = []
+        for p in surviving_positions:
+            p_code = p["code"]
+            if (
+                int(p["bars_held"]) >= max(rules.min_hold_bars_t_plus, 5)
+                and not p.get("partial_tp_taken", False)
+                and float(p.get("unrealized_pnl_pct", 0.0)) < 1.0
+                and (top_score - float(p.get("current_score", p["entry_score"]))) >= rules.rotation_score_gap
+                and p_code in eval_map
+            ):
+                p_feat, p_idx, _, _, _, _ = eval_map[p_code]
+                if not _is_eod_floor_locked(p_feat, p_idx):
+                    rot_candidates.append((float(p.get("current_score", p["entry_score"])), float(p.get("unrealized_pnl_pct", 0.0)), p))
+        if rot_candidates:
+            rot_candidates.sort(key=lambda item: (item[0], item[1]))
+            weak_pos = rot_candidates[0][2]
+            w_code = weak_pos["code"]
+            w_feat, w_idx, _, w_wy, _, w_sc = eval_map[w_code]
+            w_adj = float(w_feat.close[w_idx])
+            w_raw = float(w_feat.raw_close[w_idx])
+            w_gross = float(weak_pos["shares"]) * w_adj * 1000.0
+            w_fee = w_gross * (config.sell_fee_rate + config.sell_tax_rate)
+            w_net = w_gross - w_fee
+            w_pnl_vnd = w_net - float(weak_pos["cost_basis_vnd"])
+            w_pnl_pct = (w_pnl_vnd / max(float(weak_pos["cost_basis_vnd"]), 1.0)) * 100.0
+            w_reason = (
+                f"ĐẢO HÀNG NÂNG CẤP (Nhường slot cho {top_code} {top_score:.1f}đ vs {w_sc.score_total:.1f}đ)"
+            )
+            cash += w_net
+            closed_trades.append(asdict(ClosedTrade(
+                code=w_code,
+                sector=weak_pos["sector"],
+                entry_date=weak_pos["entry_date"],
+                exit_date=date_str,
+                entry_adj_price=float(weak_pos["entry_adj_price"]),
+                exit_adj_price=round(w_adj, 2),
+                entry_raw_price=float(weak_pos["entry_raw_price"]),
+                exit_raw_price=round(w_raw, 2),
+                shares=int(weak_pos["shares"]),
+                entry_score=float(weak_pos["entry_score"]),
+                entry_phase=weak_pos["entry_phase"],
+                entry_reason=weak_pos["entry_reason"],
+                exit_reason=w_reason,
+                bars_held=int(weak_pos["bars_held"]),
+                net_pnl_vnd=round(w_pnl_vnd, 0),
+                net_pnl_pct=round(w_pnl_pct, 2),
+                is_win=bool(w_pnl_vnd > 0),
+            )))
+            action_log.append(asdict(TradeActionLog(
+                date=date_str,
+                action="SELL",
+                code=w_code,
+                price=round(w_adj, 2),
+                raw_price=round(w_raw, 2),
+                shares=int(weak_pos["shares"]),
+                value_vnd=round(w_gross, 0),
+                fee_vnd=round(w_fee, 0),
+                score=w_sc.score_total,
+                phase=w_wy.current_phase,
+                reason=w_reason,
+                pnl_pct=round(w_pnl_pct, 2),
+            )))
+            cooldowns[w_code] = rules.cooldown_bars
+            surviving_positions = [p for p in surviving_positions if p["code"] != w_code]
+            used_slots = sum(
+                float(p.get("slot_weight", 0.5 if p.get("partial_tp_taken") else 1.0))
+                for p in surviving_positions
+            )
+            slots_free = round(float(max_pos_allowed) - used_slots, 2)
+
+    if slots_free >= 0.5 and cash > 5_000_000.0 and buy_candidates:
         for _, code, reason, feat, idx, base, wy, risk, sc in buy_candidates:
             if slots_free < 0.5:
                 break
-            alloc_slot = 1.0 if slots_free >= 1.0 else 0.5
+            desired_slot = 1.5 if (is_up_regime and sc.score_total >= 80.0) else (0.5 if sc.score_total < 78.0 else 1.0)
+            if desired_slot >= 1.5 and slots_free >= 1.5:
+                alloc_slot = 1.5
+            elif desired_slot >= 1.0 and slots_free >= 1.0:
+                alloc_slot = 1.0
+            else:
+                alloc_slot = 0.5
             target_alloc = min(nav_now * pos_weight * alloc_slot, cash / (1.0 + config.buy_fee_rate))
             # Respect HOSE liquidity cap (<= 5% of ADTV20)
             target_alloc = min(target_alloc, risk.adtv20_vnd * config.max_adtv_participation)
@@ -487,7 +589,7 @@ def _step_day_portfolio(
 
             cash -= total_cost_vnd
             slots_free = round(slots_free - alloc_slot, 2)
-            slot_note = " [0.5 suất]" if alloc_slot < 1.0 else ""
+            slot_note = f" [{alloc_slot:g} suất]" if alloc_slot != 1.0 else ""
             full_entry_reason = f"{reason}{slot_note}"
             stop_px = max(risk.invalidation_price, px_adj * (1.0 - rules.max_stop_loss_pct))
             target_px = max(risk.target_low, px_adj * (1.0 + rules.min_target_pct))

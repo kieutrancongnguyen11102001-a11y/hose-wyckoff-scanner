@@ -403,3 +403,34 @@ def test_buy_signal_requires_phase_d_non_negative_kc_and_strong_sector():
     sc_ok = SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Hóa chất", proximity_to_resistance_pct=2.0)
     ok, _ = _evaluate_buy_signal(feat, "E_NOT_BROKEN", True, True, risk, sc_ok, mkt_down, idx, DEFAULT_PAPER_RULES)
     assert ok is True
+
+
+def test_early_breakout_kc_requires_volume_and_early_time_stop():
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext
+    from paper_trader import _evaluate_buy_signal
+
+    cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
+    feat = features["AAA"]
+    idx = len(feat.close) - 1
+    feat.close_pos[idx] = 0.8
+
+    risk = SimpleNamespace(disqualified=False, down_market_resilience=0.5, expected_rr=2.0)
+    mkt_sideways = MarketContext(
+        date="2025-09-27", vnindex_close=1200.0, vnindex_ma20=1200.0, vnindex_ma50=1200.0,
+        vnindex_ma200=1180.0, vnindex_ret_5d=0.5, vnindex_ret_20d=1.0, vnindex_ret_60d=2.0,
+        vnindex_regime="SIDEWAYS", vn30_close=1250.0, vn30_ret_20d=1.0,
+        advances=180, declines=150, no_change=50, ceiling_stocks=3, floor_stocks=1,
+        pct_above_ma20=50.0, pct_above_ma50=52.0, pct_above_ma200=55.0, sector_stats={},
+    )
+
+    sc_early_bo = SimpleNamespace(score_total=82.0, current_phase="Phase E", sector="Hóa chất", proximity_to_resistance_pct=-0.8)
+    # Low volume (< 1.3x) at KC < 0% -> rejected
+    feat.vol_ratio20[idx] = 1.05
+    ok, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, DEFAULT_PAPER_RULES)
+    assert ok is False
+
+    # High volume (>= 1.3x) at KC -0.8% -> accepted
+    feat.vol_ratio20[idx] = 1.45
+    ok, _ = _evaluate_buy_signal(feat, "E_EARLY_BREAKOUT", False, True, risk, sc_early_bo, mkt_sideways, idx, DEFAULT_PAPER_RULES)
+    assert ok is True
