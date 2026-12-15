@@ -1,9 +1,10 @@
-"""Automated EOD Paper-Trading Simulator integrating Wyckoff V4.0 (4 Stages x 5 Phases A-E)."""
+"""Automated EOD Paper-Trading Simulator integrating Wyckoff V4.1 F5 (3-Regime Adaptive, 4 Stages x 5 Phases A-E)."""
 
 from __future__ import annotations
 
+import copy
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -38,16 +39,16 @@ from structure_detector import (
 from wyckoff_v3 import build_market_distribution_map
 
 
-STRATEGY_VERSION = "V4-0"
+STRATEGY_VERSION = "V4-1"
 
 
 @dataclass
 class PaperTradingRules:
-    """Deterministic entry, exit, sizing, and HOSE execution rules for Wyckoff V4.0 (4 Stages x 5 Phases)."""
+    """Deterministic entry, exit, sizing, and HOSE execution rules for Wyckoff V4.1 F5 (3-Regime Adaptive)."""
 
     initial_capital_vnd: float = 1_000_000_000.0  # 1 billion VND
     max_positions: int = 5
-    max_positions_sideways: int = 3               # Cap to 3 slots (60% NAV) during SIDEWAYS
+    max_positions_sideways: int = 2               # F5: Cap to 2 slots (40% NAV) during SIDEWAYS
     max_weight_normal: float = 0.20               # 20% NAV per slot in UPTREND/SIDEWAYS
     max_weight_downtrend: float = 0.15            # 15% NAV per slot in DOWNTREND
     max_positions_downtrend: int = 0              # Lock 0 new slots in FastBear / DOWNTREND
@@ -103,6 +104,17 @@ class PaperTradingRules:
     stage4_invalid_min_risk: float = 65.0
     enable_part3_market_guard: bool = True
     part3_market_max_positions: int = 2
+    # F5 3-Regime (UPTREND / SIDEWAYS / DOWNTREND) adaptive controls (V4.1)
+    downgrade_uptrend_below_ma20: bool = True
+    min_target_pct_uptrend: float = 0.10
+    trailing_trigger_pct_uptrend: float = 0.070
+    trailing_drawdown_pct_uptrend: float = 0.070
+    trailing_drawdown_after_tp_pct_uptrend: float = 0.075
+    sideways_min_close_pos: float = 0.60
+    sideways_require_vni_above_ma20: bool = True
+    sideways_min_inst_net_20d_bn: float = -50.0
+    sideways_min_ma200_ratio: float = 0.97
+    allow_rotation_in_sideways: bool = False
 
 
 DEFAULT_PAPER_RULES = PaperTradingRules()
@@ -201,6 +213,97 @@ def _is_eod_floor_locked(feat: StockFeatureSeries, idx: int) -> bool:
     return bool(feat.raw_close[idx] <= floor_p * 1.002 and feat.raw_high[idx] <= floor_p * 1.002)
 
 
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    if val is None:
+        return default
+    try:
+        f = float(val)
+        return default if np.isnan(f) else f
+    except (TypeError, ValueError):
+        return default
+
+
+def resolve_effective_market_context(
+    mkt_ctx: MarketContext,
+    rules: PaperTradingRules,
+) -> MarketContext:
+    """Apply F5 regime guard: downgrade raw UPTREND to SIDEWAYS if VN-Index closes below MA20."""
+    if (
+        rules.downgrade_uptrend_below_ma20
+        and mkt_ctx.vnindex_regime == "UPTREND"
+        and mkt_ctx.vnindex_close < mkt_ctx.vnindex_ma20
+    ):
+        return replace(mkt_ctx, vnindex_regime="SIDEWAYS")
+    return mkt_ctx
+
+
+def compute_regime_buy_gates(
+    mkt_ctx: MarketContext,
+    rules: PaperTradingRules,
+    macro_info: Optional[Dict[str, Any]] = None,
+    mkt_dist_info: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Compute F5 effective regime, VN-Index FastBear, Macro M9, and Part-3 Market Distribution slot caps."""
+    eff_ctx = resolve_effective_market_context(mkt_ctx, rules)
+    is_down_regime = eff_ctx.vnindex_regime == "DOWNTREND"
+    is_up_regime = eff_ctx.vnindex_regime == "UPTREND"
+    is_fast_bear = is_down_regime or (
+        eff_ctx.vnindex_close < eff_ctx.vnindex_ma20
+        and (
+            eff_ctx.vnindex_ret_5d < rules.fast_bear_vni_ret_5d
+            or eff_ctx.pct_above_ma20 < rules.fast_bear_breadth_ma20
+        )
+    )
+    if is_fast_bear:
+        max_pos_allowed = rules.max_positions_downtrend
+    elif eff_ctx.vnindex_regime == "SIDEWAYS":
+        max_pos_allowed = rules.max_positions_sideways
+    else:
+        max_pos_allowed = rules.max_positions
+
+    macro_score_bonus = 0.0
+    m9_triggered = bool(rules.enable_macro_m9 and macro_info and macro_info.get("m9_active") and max_pos_allowed > 0)
+    if m9_triggered:
+        max_pos_allowed = min(max_pos_allowed, rules.macro_m9_max_positions)
+        macro_score_bonus = rules.macro_m9_score_bonus
+
+    mkt_part3_warning = bool(
+        rules.enable_part3_market_guard and mkt_dist_info and mkt_dist_info.get("market_part3_warning")
+    )
+    if mkt_part3_warning and max_pos_allowed > 0:
+        max_pos_allowed = min(max_pos_allowed, rules.part3_market_max_positions)
+
+    allow_part2_today = bool(
+        rules.enable_part2_reaccum
+        and is_up_regime
+        and not is_fast_bear
+        and not mkt_part3_warning
+        and (not rules.part2_require_vni_above_ma20 or eff_ctx.vnindex_close >= eff_ctx.vnindex_ma20)
+        and (not rules.part2_block_on_m9 or not m9_triggered)
+    )
+    sideways_buy_paused_ma20 = bool(
+        eff_ctx.vnindex_regime == "SIDEWAYS"
+        and rules.sideways_require_vni_above_ma20
+        and eff_ctx.vnindex_close < eff_ctx.vnindex_ma20
+    )
+    pos_weight = rules.max_weight_downtrend if (is_down_regime or is_fast_bear) else rules.max_weight_normal
+    return {
+        "raw_regime": mkt_ctx.vnindex_regime,
+        "effective_regime": eff_ctx.vnindex_regime,
+        "downgraded_below_ma20": eff_ctx.vnindex_regime != mkt_ctx.vnindex_regime,
+        "sideways_buy_paused_ma20": sideways_buy_paused_ma20,
+        "is_down_regime": is_down_regime,
+        "is_up_regime": is_up_regime,
+        "is_fast_bear": is_fast_bear,
+        "max_pos_allowed": max_pos_allowed,
+        "macro_score_bonus": macro_score_bonus,
+        "m9_triggered": m9_triggered,
+        "mkt_part3_warning": mkt_part3_warning,
+        "allow_part2_today": allow_part2_today,
+        "pos_weight": pos_weight,
+    }
+
+
 def _reconcile_ex_date_adjustment(pos: Dict[str, Any], feat: StockFeatureSeries) -> None:
     """Adjust open position prices & shares if VNDirect retroactively adjusted adClose on ex-date."""
     prev_date = str(pos.get("last_updated") or "")
@@ -239,7 +342,7 @@ def _evaluate_buy_signal(
     dist_v4_risk: float = 0.0,
     dist_v4_active: bool = False,
 ) -> Tuple[bool, str]:
-    """Check whether a candidate passes Wyckoff V4.0 (4 Stages x Phase A-E) buy filters."""
+    """Check whether a candidate passes Wyckoff V4.1 F5 (3-Regime Adaptive, 4 Stages x Phase A-E) buy filters."""
     if risk.disqualified:
         return False, ""
 
@@ -248,8 +351,12 @@ def _evaluate_buy_signal(
     if dist_v4_risk >= rules.block_stage3_max_risk or (cycle_stage_num == 3 and dist_v4_active):
         return False, ""
 
-    is_down = mkt_ctx.vnindex_regime == "DOWNTREND"
+    eff_ctx = resolve_effective_market_context(mkt_ctx, rules)
+    is_down = eff_ctx.vnindex_regime == "DOWNTREND"
+    is_sideways = eff_ctx.vnindex_regime == "SIDEWAYS"
     if is_down and rules.max_positions_downtrend <= 0:
+        return False, ""
+    if is_sideways and rules.sideways_require_vni_above_ma20 and eff_ctx.vnindex_close < eff_ctx.vnindex_ma20:
         return False, ""
 
     is_p2_d = score.current_phase == "Phase D (Re-Accum)" and is_pre_breakout
@@ -282,9 +389,22 @@ def _evaluate_buy_signal(
         return False, ""
 
     if is_down:
-        sec_stat = mkt_ctx.sector_stats.get(score.sector)
-        if sec_stat is None or sec_stat.avg_ret_20d <= mkt_ctx.vnindex_ret_20d:
+        sec_stat = eff_ctx.sector_stats.get(score.sector)
+        if sec_stat is None or sec_stat.avg_ret_20d <= eff_ctx.vnindex_ret_20d:
             return False, ""
+
+    if is_sideways:
+        inst_net_20d_bn = (
+            _safe_float(getattr(score, "foreign_net_20d_bn", 0.0))
+            + _safe_float(getattr(score, "prop_net_20d_bn", 0.0))
+        )
+        if inst_net_20d_bn < rules.sideways_min_inst_net_20d_bn:
+            return False, ""
+        ma200_arr = getattr(feat, "ma200", None)
+        if ma200_arr is not None:
+            ma200_val = float(ma200_arr[idx])
+            if np.isnan(ma200_val) or float(feat.close[idx]) < ma200_val * rules.sideways_min_ma200_ratio:
+                return False, ""
 
     rr_val = float(getattr(risk, "bot_capped_rr", risk.expected_rr)) if rules.use_bot_capped_rr else risk.expected_rr
     if rr_val < rules.min_expected_rr:
@@ -305,7 +425,8 @@ def _evaluate_buy_signal(
             if vr < rules.breakout_min_vol_ratio:
                 return False, ""
 
-    min_cp = max(rules.min_close_pos, 0.45) if is_part2 else rules.min_close_pos
+    base_min_cp = rules.sideways_min_close_pos if is_sideways else rules.min_close_pos
+    min_cp = max(base_min_cp, 0.45) if is_part2 else base_min_cp
     if feat.close_pos[idx] < min_cp:
         return False, ""
     if _is_eod_ceiling_locked(feat, idx):
@@ -445,12 +566,21 @@ def _step_day_portfolio(
             sc = score_stock_candidate(feat, meta, base, wy, risk, mkt_ctx, idx, config)
             eval_map[code] = (feat, idx, base, wy, risk, sc)
 
+    eff_ctx = resolve_effective_market_context(mkt_ctx, rules)
+    is_eff_uptrend = eff_ctx.vnindex_regime == "UPTREND"
+    eff_trail_trigger = rules.trailing_trigger_pct_uptrend if is_eff_uptrend else rules.trailing_trigger_pct
+    eff_trail_dd = rules.trailing_drawdown_pct_uptrend if is_eff_uptrend else rules.trailing_drawdown_pct
+    eff_trail_dd_after_tp = (
+        rules.trailing_drawdown_after_tp_pct_uptrend if is_eff_uptrend else rules.trailing_drawdown_after_tp_pct
+    )
+    eff_min_target = rules.min_target_pct_uptrend if is_eff_uptrend else rules.min_target_pct
+
     cash = float(ledger["cash_vnd"])
     closed_trades: List[Dict[str, Any]] = list(ledger.get("closed_trades", []))
     action_log: List[Dict[str, Any]] = list(ledger.get("action_log", []))
     cooldowns: Dict[str, int] = {k: max(0, int(v) - 1) for k, v in ledger.get("cooldowns", {}).items() if int(v) > 1}
 
-    # 1. Mark-to-market & evaluate SELL conditions on open positions (4-Stage Wyckoff V4.0)
+    # 1. Mark-to-market & evaluate SELL conditions on open positions (4-Stage Wyckoff V4.1 F5)
     surviving_positions: List[Dict[str, Any]] = []
     for pos in open_positions:
         code = pos["code"]
@@ -480,7 +610,7 @@ def _step_day_portfolio(
         entry_adj = float(pos["entry_adj_price"])
         cur_gross_ret = (cur_adj / entry_adj - 1.0) if entry_adj > 0 else 0.0
         peak_ret = (float(pos["peak_adj_price"]) / entry_adj - 1.0) if entry_adj > 0 else 0.0
-        if peak_ret >= rules.trailing_trigger_pct:
+        if peak_ret >= eff_trail_trigger:
             pos["trailing_active"] = True
             if not pos.get("partial_tp_taken", False):
                 pos["stop_price"] = round(
@@ -496,9 +626,9 @@ def _step_day_portfolio(
         )
 
         trail_dd = (
-            rules.trailing_drawdown_after_tp_pct
+            eff_trail_dd_after_tp
             if pos.get("partial_tp_taken", False)
-            else rules.trailing_drawdown_pct
+            else eff_trail_dd
         )
 
         ma20_now = float(feat.ma20[idx]) if not np.isnan(feat.ma20[idx]) else cur_adj
@@ -547,7 +677,7 @@ def _step_day_portfolio(
                 full_exit_reason = (
                     f"CHỐT ĐỈNH GĐ 3 PHÂN PHỐI ({d3.stage_phase}, rủi ro {d3.risk_score:.0f}/100)"
                 )
-            elif wyckoff_invalid_hit and cur_gross_ret < rules.trailing_trigger_pct:
+            elif wyckoff_invalid_hit and cur_gross_ret < eff_trail_trigger:
                 inv_tag = f"Chuyển GĐ 4 ({md4.stage_phase}, {md4.risk_score:.0f}đ)" if gd4_invalid_hit else f"{disp_phase}, điểm tụt còn {sc.score_total:.1f}"
                 full_exit_reason = f"VÔ HIỆU HÓA WYCKOFF ({inv_tag})"
             elif (
@@ -666,44 +796,21 @@ def _step_day_portfolio(
     holdings_mv = sum(float(p["shares"]) * float(p["current_adj_price"]) * 1000.0 for p in surviving_positions)
     nav_now = cash + holdings_mv
 
-    is_down_regime = mkt_ctx.vnindex_regime == "DOWNTREND"
-    is_up_regime = mkt_ctx.vnindex_regime == "UPTREND"
-    is_fast_bear = is_down_regime or (
-        mkt_ctx.vnindex_close < mkt_ctx.vnindex_ma20
-        and (
-            mkt_ctx.vnindex_ret_5d < rules.fast_bear_vni_ret_5d
-            or mkt_ctx.pct_above_ma20 < rules.fast_bear_breadth_ma20
-        )
+    gates = compute_regime_buy_gates(
+        eff_ctx,
+        rules,
+        macro_info=(macro_by_date or {}).get(date_str),
+        mkt_dist_info=(mkt_dist_by_date or {}).get(date_str),
     )
-    if is_fast_bear:
-        max_pos_allowed = rules.max_positions_downtrend
-    elif mkt_ctx.vnindex_regime == "SIDEWAYS":
-        max_pos_allowed = rules.max_positions_sideways
-    else:
-        max_pos_allowed = rules.max_positions
-
-    macro_score_bonus = 0.0
-    macro_info = (macro_by_date or {}).get(date_str)
-    m9_triggered = bool(rules.enable_macro_m9 and macro_info and macro_info.get("m9_active") and max_pos_allowed > 0)
-    if m9_triggered:
-        max_pos_allowed = min(max_pos_allowed, rules.macro_m9_max_positions)
-        macro_score_bonus = rules.macro_m9_score_bonus
-
-    mkt_dist_info = (mkt_dist_by_date or {}).get(date_str)
-    mkt_part3_warning = bool(rules.enable_part3_market_guard and mkt_dist_info and mkt_dist_info.get("market_part3_warning"))
-    if mkt_part3_warning and max_pos_allowed > 0:
-        max_pos_allowed = min(max_pos_allowed, rules.part3_market_max_positions)
-
-    allow_part2_today = bool(
-        rules.enable_part2_reaccum
-        and is_up_regime
-        and not is_fast_bear
-        and not mkt_part3_warning
-        and (not rules.part2_require_vni_above_ma20 or mkt_ctx.vnindex_close >= mkt_ctx.vnindex_ma20)
-        and (not rules.part2_block_on_m9 or not m9_triggered)
-    )
-
-    pos_weight = rules.max_weight_downtrend if (is_down_regime or is_fast_bear) else rules.max_weight_normal
+    is_down_regime = gates["is_down_regime"]
+    is_up_regime = gates["is_up_regime"]
+    is_fast_bear = gates["is_fast_bear"]
+    max_pos_allowed = gates["max_pos_allowed"]
+    macro_score_bonus = gates["macro_score_bonus"]
+    m9_triggered = gates["m9_triggered"]
+    mkt_part3_warning = gates["mkt_part3_warning"]
+    allow_part2_today = gates["allow_part2_today"]
+    pos_weight = gates["pos_weight"]
     held_codes = {p["code"] for p in surviving_positions}
     used_slots = sum(
         float(p.get("slot_weight", 0.5 if p.get("partial_tp_taken") else 1.0))
@@ -718,14 +825,14 @@ def _step_day_portfolio(
                 continue
             has_footprint = bool(wy.phase_d.sos_detected or wy.phase_d.lps_detected or wy.phase_c.spring_detected)
             ok_pre, _ = _evaluate_buy_signal(
-                feat, wy.phase_e.status, wy.is_pre_breakout, has_footprint, risk, sc, mkt_ctx, idx, rules,
+                feat, wy.phase_e.status, wy.is_pre_breakout, has_footprint, risk, sc, eff_ctx, idx, rules,
                 score_bonus=macro_score_bonus,
                 allow_part2_today=allow_part2_today,
             )
             if ok_pre:
                 st_num, _, d3, _ = _eval_4stage_for_pos(feat, idx, base, wy)
                 ok, reason = _evaluate_buy_signal(
-                    feat, wy.phase_e.status, wy.is_pre_breakout, has_footprint, risk, sc, mkt_ctx, idx, rules,
+                    feat, wy.phase_e.status, wy.is_pre_breakout, has_footprint, risk, sc, eff_ctx, idx, rules,
                     score_bonus=macro_score_bonus,
                     allow_part2_today=allow_part2_today,
                     cycle_stage_num=st_num,
@@ -780,7 +887,7 @@ def _step_day_portfolio(
     did_sell_today = False
     if slots_free < 0.0 and surviving_positions:
         trigger_delev = False
-        reason_tag = "Vĩ mô M9" if m9_triggered else ("Phân phối TT GĐ3" if mkt_part3_warning else ("FastBear" if is_fast_bear else mkt_ctx.vnindex_regime))
+        reason_tag = "Vĩ mô M9" if m9_triggered else ("Phân phối TT GĐ3" if mkt_part3_warning else ("FastBear" if is_fast_bear else eff_ctx.vnindex_regime))
         if rules.explicit_deleverage_mode == "always" and max_pos_allowed > 0:
             trigger_delev = True
         elif rules.explicit_deleverage_mode == "fastbear":
@@ -814,7 +921,8 @@ def _step_day_portfolio(
                 )
                 did_sell_today = True
 
-    if not did_sell_today and max_pos_allowed > 0 and slots_free < 0.5 and buy_candidates and buy_candidates[0][0] >= rules.rotation_min_new_score:
+    can_rotate_today = rules.allow_rotation_in_sideways or eff_ctx.vnindex_regime != "SIDEWAYS"
+    if not did_sell_today and can_rotate_today and max_pos_allowed > 0 and slots_free < 0.5 and buy_candidates and buy_candidates[0][0] >= rules.rotation_min_new_score:
         top_cand = buy_candidates[0]
         top_score, top_code = top_cand[0], top_cand[1]
         rot_candidates: List[Tuple[float, float, Dict[str, Any]]] = []
@@ -876,7 +984,7 @@ def _step_day_portfolio(
             slot_note = f" [{alloc_slot:g} suất]" if alloc_slot != 1.0 else ""
             full_entry_reason = f"{reason}{slot_note}"
             stop_px = max(risk.invalidation_price, px_adj * (1.0 - rules.max_stop_loss_pct))
-            target_px = max(risk.target_low, px_adj * (1.0 + rules.min_target_pct))
+            target_px = max(risk.target_low, px_adj * (1.0 + eff_min_target))
 
             is_s2_buy = sc.current_phase.endswith("(Re-Accum)")
             entry_disp_phase = "GĐ2 • Phase D" if is_s2_buy else "GĐ1 • Phase D"
@@ -910,7 +1018,8 @@ def _step_day_portfolio(
         "vnindex": round(mkt_ctx.vnindex_close, 2),
         "cash_vnd": round(cash, 0),
         "positions_count": len(surviving_positions),
-        "regime": mkt_ctx.vnindex_regime,
+        "regime": eff_ctx.vnindex_regime,
+        "raw_regime": mkt_ctx.vnindex_regime,
     })
 
     ledger["last_processed_date"] = date_str
@@ -995,6 +1104,10 @@ def _new_empty_ledger(start_date: str, rules: PaperTradingRules) -> Dict[str, An
         "strategy_version": STRATEGY_VERSION,
         "start_date": start_date,
         "last_processed_date": "",
+        "provisional_date": "",
+        "provisional_session": "EOD_1530",
+        "provisional_note_vi": "",
+        "pre_provisional_snapshot": None,
         "initial_capital_vnd": rules.initial_capital_vnd,
         "cash_vnd": rules.initial_capital_vnd,
         "open_positions": [],
@@ -1002,6 +1115,14 @@ def _new_empty_ledger(start_date: str, rules: PaperTradingRules) -> Dict[str, An
         "action_log": [],
         "nav_history": [],
         "cooldowns": {},
+    }
+
+
+def _strip_provisional_meta(ledger: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        k: copy.deepcopy(v)
+        for k, v in ledger.items()
+        if k not in ("pre_provisional_snapshot", "provisional_date", "provisional_session", "provisional_note_vi")
     }
 
 
@@ -1015,8 +1136,9 @@ def update_live_paper_trading(
     seed_start_date: Optional[str] = "2026-01-01",
     macro_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
     mkt_dist_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
+    session_mode: str = "EOD_FINAL",
 ) -> Dict[str, Any]:
-    """Load persistent unified paper ledger, seed from start of 2026 on init or strategy upgrade, and advance."""
+    """Load persistent paper ledger supporting provisional 14:30 ATC execution & 15:30 EOD reconciliation."""
     base_dir = ledger_dir or (config.base_dir / "paper_trading")
     base_dir.mkdir(parents=True, exist_ok=True)
     ledger_path = base_dir / "live_ledger.json"
@@ -1024,6 +1146,7 @@ def update_live_paper_trading(
 
     vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= cleaned.latest_date]
     latest_date = cleaned.latest_date
+    norm_mode = "ATC_PROVISIONAL" if str(session_mode).upper().startswith("ATC") else "EOD_FINAL"
 
     existing_ledger = None
     if ledger_path.exists():
@@ -1033,6 +1156,11 @@ def update_live_paper_trading(
 
     if existing_ledger is not None:
         ledger = existing_ledger
+        prov_date = str(ledger.get("provisional_date") or "")
+        pre_snap = ledger.get("pre_provisional_snapshot")
+        # Roll back provisional snapshot before recomputing provisional ATC (14:30) or settling EOD (15:30)
+        if isinstance(pre_snap, dict) and prov_date and prov_date <= latest_date:
+            ledger = copy.deepcopy(pre_snap)
         last_done = str(ledger.get("last_processed_date") or "")
         pending_dates = [d for d in vni_dates if d > last_done and d <= latest_date]
     else:
@@ -1045,15 +1173,49 @@ def update_live_paper_trading(
         pending_dates = sim_dates
 
     if rules.enable_macro_m9 and macro_by_date is None and pending_dates:
-        macro_by_date = build_macro_m9_map(vni_dates, cache_dir=config.cache_dir)
+        macro_by_date = build_macro_m9_map(
+            vni_dates,
+            cache_dir=config.cache_dir,
+            force_refresh_latest=True,
+        )
     if rules.enable_part3_market_guard and mkt_dist_by_date is None and pending_dates:
         mkt_dist_by_date = build_market_distribution_map(cleaned.vnindex_df)
 
+    prior_snap_for_prov: Optional[Dict[str, Any]] = None
     for d_str in pending_dates:
+        if norm_mode == "ATC_PROVISIONAL" and d_str == latest_date:
+            prior_snap_for_prov = _strip_provisional_meta(ledger)
         ledger = _step_day_portfolio(
             ledger, d_str, cleaned, features, config, rules,
             listed_only=True, macro_by_date=macro_by_date, mkt_dist_by_date=mkt_dist_by_date,
         )
+
+    if norm_mode == "ATC_PROVISIONAL":
+        if prior_snap_for_prov is not None:
+            ledger["provisional_date"] = latest_date
+            ledger["provisional_session"] = "ATC_1430"
+            ledger["provisional_note_vi"] = (
+                f"Đang tạm khớp phiên ATC ngày {latest_date} — sẽ tự sửa khớp đúng giá đóng cửa EOD lúc 15:30"
+            )
+            ledger["pre_provisional_snapshot"] = prior_snap_for_prov
+            for pos in ledger.get("open_positions", []):
+                if pos.get("entry_date") == latest_date and "[Tạm ATC 14:30]" not in str(pos.get("entry_reason", "")):
+                    pos["entry_reason"] = f"[Tạm ATC 14:30] {pos.get('entry_reason', '')}".strip()
+            for act in ledger.get("action_log", []):
+                if act.get("date") == latest_date and "[Tạm ATC 14:30]" not in str(act.get("reason", "")):
+                    act["reason"] = f"[Tạm ATC 14:30] {act.get('reason', '')}".strip()
+        else:
+            ledger.setdefault("provisional_date", "")
+            ledger["provisional_session"] = "ATC_1430"
+            ledger["provisional_note_vi"] = (
+                f"Đã chốt phiên {latest_date} trước đó; đang theo dõi tín hiệu ATC trong phiên"
+            )
+            ledger["pre_provisional_snapshot"] = None
+    else:
+        ledger["provisional_date"] = ""
+        ledger["provisional_session"] = "EOD_1530"
+        ledger["provisional_note_vi"] = f"Đã chốt & đối chiếu chuẩn giá đóng cửa EOD ngày {latest_date}"
+        ledger["pre_provisional_snapshot"] = None
 
     ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
     trade_cols = [
@@ -1103,8 +1265,9 @@ def build_paper_trading_payload(
     ledger_dir: Optional[Path] = None,
     force_recompute_shadow: bool = False,
     macro_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
+    session_mode: str = "EOD_FINAL",
 ) -> Dict[str, Any]:
-    """Return unified persistent paper trading payload (V3-3 strategy + rule config)."""
+    """Return unified persistent paper trading payload (V4.1 F5 strategy + provisional ATC / EOD state)."""
     del force_recompute_shadow
     vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= cleaned.latest_date]
     mkt_dist = build_market_distribution_map(cleaned.vnindex_df)
@@ -1114,6 +1277,7 @@ def build_paper_trading_payload(
     live_ledger = update_live_paper_trading(
         cleaned, features, config, rules, ledger_dir=ledger_dir,
         macro_by_date=macro_by_date, mkt_dist_by_date=mkt_dist,
+        session_mode=session_mode,
     )
 
     latest_d = cleaned.latest_date
@@ -1137,6 +1301,16 @@ def build_paper_trading_payload(
             "trailing_trigger_pct": round(rules.trailing_trigger_pct * 100, 1),
             "trailing_drawdown_pct": round(rules.trailing_drawdown_pct * 100, 1),
             "trailing_drawdown_after_tp_pct": round(rules.trailing_drawdown_after_tp_pct * 100, 1),
+            "downgrade_uptrend_below_ma20": rules.downgrade_uptrend_below_ma20,
+            "min_target_pct_uptrend": round(rules.min_target_pct_uptrend * 100, 1),
+            "trailing_trigger_pct_uptrend": round(rules.trailing_trigger_pct_uptrend * 100, 1),
+            "trailing_drawdown_pct_uptrend": round(rules.trailing_drawdown_pct_uptrend * 100, 1),
+            "trailing_drawdown_after_tp_pct_uptrend": round(rules.trailing_drawdown_after_tp_pct_uptrend * 100, 1),
+            "sideways_min_close_pos_pct": round(rules.sideways_min_close_pos * 100, 0),
+            "sideways_require_vni_above_ma20": rules.sideways_require_vni_above_ma20,
+            "sideways_min_inst_net_20d_bn": rules.sideways_min_inst_net_20d_bn,
+            "sideways_min_ma200_ratio_pct": round(rules.sideways_min_ma200_ratio * 100, 0),
+            "allow_rotation_in_sideways": rules.allow_rotation_in_sideways,
             "time_stop_bars": rules.time_stop_bars,
             "t_plus_min_hold_bars": rules.min_hold_bars_t_plus,
             "partial_tp_pct": round(rules.partial_tp_ratio * 100, 0),
@@ -1158,9 +1332,15 @@ def build_paper_trading_payload(
             "part3_market_max_positions": rules.part3_market_max_positions,
             "market_part3_dist_days": int(latest_mkt_dist.get("dist_days_20", 0)),
             "market_part3_warning_today": bool(latest_mkt_dist.get("market_part3_warning", False)),
+            "provisional_date": str(live_ledger.get("provisional_date") or ""),
+            "provisional_session": str(live_ledger.get("provisional_session") or "EOD_1530"),
+            "provisional_note_vi": str(live_ledger.get("provisional_note_vi") or ""),
         },
         "live": {
             "summary": summarize_paper_ledger(live_ledger),
+            "provisional_date": str(live_ledger.get("provisional_date") or ""),
+            "provisional_session": str(live_ledger.get("provisional_session") or "EOD_1530"),
+            "provisional_note_vi": str(live_ledger.get("provisional_note_vi") or ""),
             "open_positions": live_ledger["open_positions"],
             "closed_trades": list(reversed(live_ledger["closed_trades"])),
             "action_log": list(reversed(live_ledger["action_log"])),

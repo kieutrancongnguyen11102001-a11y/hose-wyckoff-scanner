@@ -11,6 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+ICT_TZ = dt.timezone(dt.timedelta(hours=7))
+
+
+def now_ict() -> dt.datetime:
+    """Return current wall-clock datetime in Vietnam timezone (UTC+7 / ICT)."""
+    return dt.datetime.now(ICT_TZ)
+
 import pandas as pd
 import requests
 
@@ -185,7 +192,17 @@ class HOSEDataProvider:
                 "permaHalt",
                 "tradingStatus",
                 "tradingDate",
+                "session",
+                "openPrice",
+                "highest",
+                "lowest",
                 "matchedPrice",
+                "expectedMatchedPrice",
+                "expectedMatchedVolume",
+                "priorClosePrice",
+                "refPrice",
+                "ceiling",
+                "floor",
                 "nmTotalTradedQty",
                 "nmTotalTradedValue",
                 "stockBUVol",
@@ -295,6 +312,99 @@ class HOSEDataProvider:
         df["code"] = df["code"].astype(str).str.upper().str.strip()
         return df
 
+    @staticmethod
+    def _merge_ssi_intraday_bars(
+        prices_df: pd.DataFrame,
+        ssi_df: pd.DataFrame,
+        target_date: str,
+    ) -> Tuple[pd.DataFrame, int]:
+        """Overlay live SSI iBoard OHLCV onto target_date bars during pre-ATC (14:30) scan."""
+        if ssi_df.empty or "code" not in ssi_df.columns or prices_df.empty:
+            return prices_df, 0
+        target_ymd = target_date.replace("-", "")
+        if "tradingDate" in ssi_df.columns:
+            td_ser = ssi_df["tradingDate"].astype(str).str.replace("-", "", regex=False).str.strip()
+            has_td = td_ser[td_ser != ""]
+            if not has_td.empty and target_ymd not in set(has_td.tolist()):
+                return prices_df, 0
+
+        df = prices_df.copy()
+        today_mask = df["date"].astype(str) == target_date
+        existing_today: Dict[str, Tuple[int, float]] = {}
+        for pos_idx in df.index[today_mask]:
+            c = str(df.at[pos_idx, "code"]).upper().strip()
+            v = float(pd.to_numeric(df.at[pos_idx, "nmVolume"], errors="coerce") or 0.0)
+            existing_today[c] = (int(pos_idx), v)
+
+        merged_cnt = 0
+        new_rows: List[Dict[str, Any]] = []
+        for row in ssi_df.to_dict("records"):
+            code = str(row.get("code") or "").upper().strip()
+            if not code:
+                continue
+            matched_p = float(pd.to_numeric(row.get("matchedPrice"), errors="coerce") or 0.0)
+            exp_p = float(pd.to_numeric(row.get("expectedMatchedPrice"), errors="coerce") or 0.0)
+            sess = str(row.get("session") or "").upper()
+            close_vnd = exp_p if (sess == "ATC" and exp_p > 0) else (matched_p if matched_p > 0 else exp_p)
+            qty = float(pd.to_numeric(row.get("nmTotalTradedQty"), errors="coerce") or 0.0)
+            val = float(pd.to_numeric(row.get("nmTotalTradedValue"), errors="coerce") or 0.0)
+            if close_vnd <= 0 or qty <= 0:
+                continue
+
+            open_vnd = float(pd.to_numeric(row.get("openPrice"), errors="coerce") or 0.0) or close_vnd
+            hi_raw = float(pd.to_numeric(row.get("highest"), errors="coerce") or 0.0)
+            lo_raw = float(pd.to_numeric(row.get("lowest"), errors="coerce") or 0.0)
+            high_vnd = max(hi_raw, open_vnd, close_vnd)
+            low_candidates = [x for x in (lo_raw, open_vnd, close_vnd) if x > 0]
+            low_vnd = min(low_candidates) if low_candidates else close_vnd
+
+            o_k = round(open_vnd / 1000.0, 4)
+            h_k = round(high_vnd / 1000.0, 4)
+            l_k = round(low_vnd / 1000.0, 4)
+            c_k = round(close_vnd / 1000.0, 4)
+            ref_k = round((float(pd.to_numeric(row.get("refPrice"), errors="coerce") or 0.0) or close_vnd) / 1000.0, 4)
+            ceil_k = round(float(pd.to_numeric(row.get("ceiling"), errors="coerce") or 0.0) / 1000.0, 4)
+            floor_k = round(float(pd.to_numeric(row.get("floor"), errors="coerce") or 0.0) / 1000.0, 4)
+
+            if code in existing_today:
+                row_idx, old_vol = existing_today[code]
+                if qty >= old_vol:
+                    for col, v in [
+                        ("open", o_k), ("high", h_k), ("low", l_k), ("close", c_k),
+                        ("adOpen", o_k), ("adHigh", h_k), ("adLow", l_k), ("adClose", c_k),
+                        ("nmVolume", qty), ("nmValue", val if val > 0 else qty * close_vnd),
+                    ]:
+                        df.at[row_idx, col] = v
+                    merged_cnt += 1
+            else:
+                new_rows.append({
+                    "code": code,
+                    "floor": "HOSE",
+                    "date": target_date,
+                    "type": "STOCK",
+                    "basicPrice": ref_k,
+                    "ceilingPrice": ceil_k if ceil_k > 0 else round(ref_k * 1.07, 2),
+                    "floorPrice": floor_k if floor_k > 0 else round(ref_k * 0.93, 2),
+                    "open": o_k,
+                    "high": h_k,
+                    "low": l_k,
+                    "close": c_k,
+                    "adOpen": o_k,
+                    "adHigh": h_k,
+                    "adLow": l_k,
+                    "adClose": c_k,
+                    "nmVolume": qty,
+                    "nmValue": val if val > 0 else qty * close_vnd,
+                    "ptVolume": 0.0,
+                    "ptValue": 0.0,
+                })
+                merged_cnt += 1
+
+        if new_rows:
+            df = pd.concat([df, pd.DataFrame(new_rows)], ignore_index=True)
+            df = df.drop_duplicates(subset=["code", "date"], keep="last").sort_values(["code", "date"]).reset_index(drop=True)
+        return df, merged_cnt
+
     def _load_or_update_cached_table(
         self,
         cache_path: Path,
@@ -306,25 +416,31 @@ class HOSEDataProvider:
         end_date: str,
         force_refresh: bool = False,
         tail_refresh: bool = False,
+        repair_from_date: Optional[str] = None,
     ) -> Tuple[pd.DataFrame, str]:
-        """Load parquet cache and fetch only missing date tail (or latest 10d when tail_refresh=True)."""
+        """Load parquet cache and fetch only missing date tail (or repair provisional dates cleanly)."""
         if not force_refresh and cache_path.exists():
             cached = pd.read_parquet(cache_path)
             if not cached.empty and date_field in cached.columns:
                 max_cached = str(cached[date_field].max())
                 min_cached = str(cached[date_field].min())
-                if not tail_refresh and max_cached >= end_date and min_cached <= start_date:
+                if not tail_refresh and not repair_from_date and max_cached >= end_date and min_cached <= start_date:
                     return cached, "cache_hit"
                 if min_cached <= start_date:
-                    anchor_date = dt.date.fromisoformat(end_date) if tail_refresh else dt.date.fromisoformat(max_cached)
-                    overlap_start = (anchor_date - dt.timedelta(days=10 if tail_refresh else 5)).isoformat()
+                    if repair_from_date:
+                        cached = cached[cached[date_field].astype(str) < repair_from_date].copy()
+                        overlap_start = repair_from_date
+                    else:
+                        anchor_date = dt.date.fromisoformat(end_date) if tail_refresh else dt.date.fromisoformat(max_cached)
+                        overlap_start = (anchor_date - dt.timedelta(days=10 if tail_refresh else 5)).isoformat()
                     tail = self._fetch_monthly_dataset(endpoint, date_field, base_query, overlap_start, end_date)
                     if not tail.empty:
                         merged = pd.concat([cached, tail], ignore_index=True)
                         merged = merged.drop_duplicates(subset=dedup_cols, keep="last")
                         merged = merged.sort_values(dedup_cols).reset_index(drop=True)
                         merged.to_parquet(cache_path, index=False)
-                        return merged, "cache_tail_refresh" if tail_refresh else "cache_incremental_update"
+                        mode_str = "cache_repaired_eod" if repair_from_date else ("cache_tail_refresh" if tail_refresh else "cache_incremental_update")
+                        return merged, mode_str
                     return cached, "cache_hit_no_new_rows"
 
         fresh = self._fetch_monthly_dataset(endpoint, date_field, base_query, start_date, end_date)
@@ -334,16 +450,62 @@ class HOSEDataProvider:
             fresh.to_parquet(cache_path, index=False)
         return fresh, "fresh_download"
 
-    def load_all_data(self, force_refresh: bool = False, tail_refresh: bool = False) -> MarketDataBundle:
-        """Fetch/update and return the full HOSE MarketDataBundle."""
+    def load_all_data(
+        self,
+        force_refresh: bool = False,
+        tail_refresh: bool = False,
+        scan_mode: str = "auto",
+    ) -> MarketDataBundle:
+        """Fetch/update HOSE MarketDataBundle supporting 'atc' (14:30 provisional) and 'eod' (15:30 settled repair)."""
         latest_date = self.fetch_latest_market_date()
         start_date = self.config.history_start_date
+        now_vn = now_ict()
+
+        audit_path = self.config.cache_dir / "last_audit.json"
+        prev_audit: Dict[str, Any] = {}
+        if audit_path.exists():
+            try:
+                prev_audit = json.loads(audit_path.read_text(encoding="utf-8"))
+            except Exception:
+                prev_audit = {}
+        prev_date = str(prev_audit.get("latest_trading_date") or "")
+        prev_provisional = bool(prev_audit.get("is_provisional", False))
+
+        req_mode = str(scan_mode or "auto").lower().strip()
+        if req_mode == "atc":
+            effective_mode = "ATC_INTRADAY"
+            is_provisional = True
+            effective_tail = True
+            repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=3)).isoformat()
+        elif req_mode == "eod":
+            effective_mode = "EOD_FINAL"
+            is_provisional = False
+            effective_tail = True
+            repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=5)).isoformat()
+        else:
+            after_eod_cutoff = (now_vn.date().isoformat() > latest_date) or (now_vn.strftime("%H:%M") >= "15:15")
+            if prev_provisional and prev_date == latest_date and after_eod_cutoff:
+                # Auto-repair provisional 14:30 bars once settled EOD cutoff arrives
+                effective_mode = "EOD_FINAL"
+                is_provisional = False
+                effective_tail = True
+                repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=5)).isoformat()
+            elif prev_provisional and prev_date == latest_date:
+                effective_mode = "ATC_INTRADAY"
+                is_provisional = True
+                effective_tail = tail_refresh
+                repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=3)).isoformat() if tail_refresh else None
+            else:
+                effective_mode = "EOD_FINAL"
+                is_provisional = False
+                effective_tail = tail_refresh
+                repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=5)).isoformat() if tail_refresh else None
 
         stocks_meta, delisted_meta = self.fetch_stocks_and_sectors()
         ssi_df = self.fetch_ssi_snapshot()
 
         indices_cache = self.config.cache_dir / "indices.parquet"
-        if not force_refresh and not tail_refresh and indices_cache.exists():
+        if not force_refresh and not effective_tail and indices_cache.exists():
             idx_cached = pd.read_parquet(indices_cache)
             if not idx_cached.empty and str(idx_cached["date"].max()) >= latest_date:
                 indices_df = idx_cached
@@ -354,8 +516,9 @@ class HOSEDataProvider:
             indices_df = self.fetch_indices(start_date, latest_date)
             indices_df.to_parquet(indices_cache, index=False)
 
+        prices_cache = self.config.cache_dir / "hose_stock_prices.parquet"
         prices_df, prices_mode = self._load_or_update_cached_table(
-            cache_path=self.config.cache_dir / "hose_stock_prices.parquet",
+            cache_path=prices_cache,
             endpoint="stock_prices",
             date_field="date",
             base_query="floor:HOSE~type:STOCK",
@@ -363,8 +526,15 @@ class HOSEDataProvider:
             start_date=start_date,
             end_date=latest_date,
             force_refresh=force_refresh,
-            tail_refresh=tail_refresh,
+            tail_refresh=effective_tail,
+            repair_from_date=repair_from,
         )
+
+        ssi_merged_count = 0
+        if effective_mode == "ATC_INTRADAY" and now_vn.date().isoformat() == latest_date:
+            prices_df, ssi_merged_count = self._merge_ssi_intraday_bars(prices_df, ssi_df, latest_date)
+            if ssi_merged_count > 0 and prices_cache.exists():
+                prices_df.to_parquet(prices_cache, index=False)
 
         foreigns_df, foreigns_mode = self._load_or_update_cached_table(
             cache_path=self.config.cache_dir / "hose_foreigns.parquet",
@@ -375,7 +545,8 @@ class HOSEDataProvider:
             start_date=start_date,
             end_date=latest_date,
             force_refresh=force_refresh,
-            tail_refresh=tail_refresh,
+            tail_refresh=effective_tail,
+            repair_from_date=repair_from,
         )
 
         proprietary_df, prop_mode = self._load_or_update_cached_table(
@@ -387,16 +558,28 @@ class HOSEDataProvider:
             start_date=start_date,
             end_date=latest_date,
             force_refresh=force_refresh,
-            tail_refresh=tail_refresh,
+            tail_refresh=effective_tail,
+            repair_from_date=repair_from,
         )
 
         events_df = self.fetch_upcoming_events(latest_date)
 
-        # Save metadata summary for reproducibility
+        # Save metadata summary for reproducibility & provisional ATC vs EOD tracking
+        scan_ts_ict = now_vn.strftime("%Y-%m-%d %H:%M:%S ICT")
+        session_note_vi = (
+            f"Dữ liệu TẠM THỜI trong phiên / đầu ATC ({now_vn.strftime('%H:%M')} ICT, hợp nhất {ssi_merged_count} mã SSI) — Sẽ tự động sửa lại khi chốt sổ lúc 15:30"
+            if is_provisional
+            else f"Dữ liệu ĐÃ CHỐT SỔ EOD ({now_vn.strftime('%H:%M')} ICT)"
+        )
         audit_info = {
             "latest_trading_date": latest_date,
             "history_start_date": start_date,
             "fetched_at_utc": dt.datetime.utcnow().isoformat(timespec="seconds") + "Z",
+            "scan_timestamp_ict": scan_ts_ict,
+            "scan_mode": effective_mode,
+            "is_provisional": is_provisional,
+            "ssi_intraday_merged_count": ssi_merged_count,
+            "session_note_vi": session_note_vi,
             "primary_source": "VNDirect FinInfo API v4 (api-finfo.vndirect.com.vn/v4)",
             "secondary_source": "SSI iBoard API (iboard-query.ssi.com.vn/stock/exchange/hose)",
             "listed_hose_common_stocks": int(len(stocks_meta)),
@@ -416,7 +599,7 @@ class HOSEDataProvider:
                 "VNDirect historical stock_prices does not preserve full delisted tick histories for every delisted issuer, so survivorship bias may modestly affect multi-year backtests (partially mitigated where delisted HOSE histories exist in stock_prices).",
             ],
         }
-        (self.config.cache_dir / "last_audit.json").write_text(
+        audit_path.write_text(
             json.dumps(audit_info, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )

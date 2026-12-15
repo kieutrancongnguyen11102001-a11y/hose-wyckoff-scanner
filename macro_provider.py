@@ -71,7 +71,11 @@ def _safe_fetch_yahoo(symbol: str, start_ts: int, end_ts: int) -> pd.DataFrame:
         return pd.DataFrame(columns=["date", "close"])
 
 
-def build_macro_m9_map(vni_dates: List[str], cache_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+def build_macro_m9_map(
+    vni_dates: List[str],
+    cache_dir: Optional[Path] = None,
+    force_refresh_latest: bool = False,
+) -> Dict[str, Dict[str, Any]]:
     """Build strictly causal daily macro map (M9: USD/VND + DXY + Foreign 5d net flow, plus US10Y, VIX, Brent).
 
     Falls back to cached macro_daily.json (or empty dict) if network is unavailable.
@@ -86,6 +90,8 @@ def build_macro_m9_map(vni_dates: List[str], cache_dir: Optional[Path] = None) -
 
     if not vni_dates:
         return cached_map
+    if force_refresh_latest:
+        cached_map.pop(str(vni_dates[-1]), None)
 
     try:
         first_dt = datetime.datetime.strptime(vni_dates[0], "%Y-%m-%d") - datetime.timedelta(days=60)

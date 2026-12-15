@@ -200,6 +200,52 @@ body {
 .btn-primary { background: rgba(16, 185, 129, 0.18); border-color: var(--emerald); color: #34d399; }
 .btn-primary:hover { background: rgba(16, 185, 129, 0.28); }
 .btn-cyan { background: rgba(6, 182, 212, 0.16); border-color: var(--cyan); color: #22d3ee; }
+.btn-amber {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fbbf24;
+}
+.btn-amber:hover { background: rgba(245, 158, 11, 0.28); color: #fde68a; }
+
+.scheduler-pill {
+  font-size: 11.5px;
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+.scheduler-pill.active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: var(--emerald);
+}
+
+.atc-panel {
+  margin-bottom: 12px;
+}
+
+.session-note-strip {
+  padding: 7px 14px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border);
+  background: rgba(16, 185, 129, 0.08);
+  color: #6ee7b7;
+}
+.session-note-strip.is-provisional {
+  background: rgba(245, 158, 11, 0.13);
+  color: #fde68a;
+  border-bottom-color: rgba(245, 158, 11, 0.35);
+}
+
+.atc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(17, 25, 39, 0.45);
+}
 
 /* Navigation Tabs */
 .nav-tabs {

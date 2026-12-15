@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from atc_screener import build_atc_buy_watchlist
 from accumulation_detector import detect_all_structures
 from backtesting import BacktestSummary, run_out_of_sample_backtest
 from chart_engine import build_wyckoff_chart_payload
@@ -29,7 +30,7 @@ from cycle_and_phase_classifier import (
     classify_cycle_and_phase,
 )
 from data_cleaning import CleanedMarketData, clean_market_data
-from data_provider import HOSEDataProvider, MarketDataBundle
+from data_provider import HOSEDataProvider, MarketDataBundle, now_ict
 from indicator_engine import MarketContext, StockFeatureSeries, build_feature_universe, compute_market_context
 from macro_provider import build_macro_m9_map
 from paper_trader import build_paper_trading_payload
@@ -66,6 +67,13 @@ def _sanitize_for_json(obj: Any) -> Any:
 
 class ScanRequest(BaseModel):
     refresh: bool = False
+    mode: str = "auto"  # "auto" | "atc" | "eod"
+
+
+class SchedulerToggleRequest(BaseModel):
+    enabled: bool = True
+    atc_time: Optional[str] = None
+    eod_time: Optional[str] = None
 
 
 class BacktestRequest(BaseModel):
@@ -92,6 +100,9 @@ class ScannerService:
         self.stage_rankings: Dict[str, Any] = {}
         self.backtest_payload: Optional[Dict[str, Any]] = None
         self.paper_trading_payload: Optional[Dict[str, Any]] = None
+        self.atc_watchlist_payload: Optional[Dict[str, Any]] = None
+        self.macro_by_date: Dict[str, Dict[str, Any]] = {}
+        self.mkt_dist_by_date: Dict[str, Dict[str, Any]] = {}
 
     def start_background_init(self) -> None:
         """Warm up cached HOSE data in background so HTTP server binds port immediately."""
@@ -115,11 +126,20 @@ class ScannerService:
         if self.init_error:
             raise RuntimeError(f"Scanner initialization failed: {self.init_error}")
 
-    def initialize(self, force_refresh: bool = False, tail_refresh: bool = False) -> None:
-        """Load cached or fresh HOSE data and compute latest scan state."""
+    def initialize(
+        self,
+        force_refresh: bool = False,
+        tail_refresh: bool = False,
+        scan_mode: str = "auto",
+    ) -> None:
+        """Load cached or fresh HOSE data and compute latest scan state (supports 'atc' & 'eod')."""
         with self._lock:
             provider = HOSEDataProvider(self.config)
-            bundle = provider.load_all_data(force_refresh=force_refresh, tail_refresh=tail_refresh)
+            bundle = provider.load_all_data(
+                force_refresh=force_refresh,
+                tail_refresh=tail_refresh,
+                scan_mode=scan_mode,
+            )
             cleaned = clean_market_data(bundle, self.config)
             features = build_feature_universe(cleaned)
             scan_date = cleaned.latest_date
@@ -161,7 +181,7 @@ class ScannerService:
             self.top15_records = top15
             self.stage_rankings = rankings
 
-            # Save latest scan snapshots cleanly if not yet archived for today
+            # Save latest scan snapshots cleanly (overwrites provisional 14:30 files on 15:30 EOD settle)
             full_df = pd.DataFrame([r.to_flat_row() for r in all_records])
             top15_df = pd.DataFrame([r.to_top15_row() for r in top15])
             stage_dfs = {
@@ -172,10 +192,46 @@ class ScannerService:
             }
             snap_paths = save_daily_snapshots_and_diff(full_df, top15_df, scan_date, self.config, stage_dfs=stage_dfs)
 
+            # Macro & market distribution context
+            vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= scan_date]
+            eff_mode = str(bundle.audit_info.get("scan_mode") or "EOD_FINAL")
+            refresh_macro = bool(force_refresh or tail_refresh or scan_mode in ("atc", "eod"))
+            macro_by_date = build_macro_m9_map(
+                vni_dates,
+                cache_dir=self.config.cache_dir,
+                force_refresh_latest=refresh_macro,
+            )
+            mkt_dist_map = build_market_distribution_map(cleaned.vnindex_df)
+            self.macro_by_date = macro_by_date
+            self.mkt_dist_by_date = mkt_dist_map
+
             # Load existing backtest summary & trades if present on disk
             self._load_cached_backtest(scan_date)
-            self.paper_trading_payload = build_paper_trading_payload(cleaned, features, self.config)
-            if not (self.config.output_dir / f"hose_wyckoff_report_{scan_date}.md").exists():
+            self.paper_trading_payload = build_paper_trading_payload(
+                cleaned,
+                features,
+                self.config,
+                macro_by_date=macro_by_date,
+                session_mode=eff_mode,
+            )
+            self.atc_watchlist_payload = build_atc_buy_watchlist(
+                cleaned=cleaned,
+                records=all_records,
+                market_ctx=market_ctx,
+                audit_info=bundle.audit_info,
+                macro_latest=macro_by_date.get(scan_date),
+                mkt_dist_latest=mkt_dist_map.get(scan_date),
+                paper_live=self.paper_trading_payload.get("live"),
+                config=self.config,
+            )
+            # Export ATC buy watchlist CSV cleanly
+            atc_csv_path = self.config.output_dir / f"hose_atc_buy_{scan_date}.csv"
+            pd.DataFrame(self.atc_watchlist_payload.get("buy_ready") or []).to_csv(
+                atc_csv_path, index=False, encoding="utf-8-sig"
+            )
+
+            report_path = self.config.output_dir / f"hose_wyckoff_report_{scan_date}.md"
+            if refresh_macro or scan_mode in ("atc", "eod") or not report_path.exists():
                 generate_markdown_report(
                     records=all_records,
                     top15_records=top15,
@@ -188,6 +244,26 @@ class ScannerService:
                     stage_rankings=rankings,
                 )
             self._ready_event.set()
+
+    def get_atc_watchlist(self) -> Dict[str, Any]:
+        """Return latest Pre-ATC buy/sell watchlist & provisional vs EOD session metadata."""
+        self.wait_until_ready()
+        with self._lock:
+            if self.atc_watchlist_payload is None:
+                assert self.cleaned is not None and self.market_ctx is not None and self.bundle is not None
+                pt_live = self.get_paper_trading().get("live")
+                d = self.cleaned.latest_date
+                self.atc_watchlist_payload = build_atc_buy_watchlist(
+                    cleaned=self.cleaned,
+                    records=self.all_records,
+                    market_ctx=self.market_ctx,
+                    audit_info=self.bundle.audit_info,
+                    macro_latest=self.macro_by_date.get(d),
+                    mkt_dist_latest=self.mkt_dist_by_date.get(d),
+                    paper_live=pt_live,
+                    config=self.config,
+                )
+            return self.atc_watchlist_payload
 
     def _compute_equity_curves(self, trades_df: pd.DataFrame) -> Dict[str, List[Dict[str, Any]]]:
         """Build simulated equal-slot equity curves from backtest trades."""
@@ -427,9 +503,9 @@ class ScannerService:
             ]
 
             vni_dates = [d for d in self.cleaned.vnindex_df["date"].astype(str).tolist() if d <= self.cleaned.latest_date]
-            mkt_dist_map = build_market_distribution_map(self.cleaned.vnindex_df)
+            mkt_dist_map = self.mkt_dist_by_date or build_market_distribution_map(self.cleaned.vnindex_df)
             cur_dist = mkt_dist_map.get(ctx.date, {})
-            macro_map = build_macro_m9_map(vni_dates, cache_dir=self.config.cache_dir)
+            macro_map = self.macro_by_date or build_macro_m9_map(vni_dates, cache_dir=self.config.cache_dir)
             cur_macro = macro_map.get(ctx.date, {})
 
             sr = self.stage_rankings or {}
@@ -440,8 +516,24 @@ class ScannerService:
                 4: {r.score.code for r in sr.get("stage4_blacklist_top15", [])} | {r.score.code for r in sr.get("stage4_watchlist_top10", [])},
             }
 
+            if self.atc_watchlist_payload is None:
+                self.atc_watchlist_payload = self.get_atc_watchlist()
+            pt_live = (self.paper_trading_payload or {}).get("live") or {}
+
             return {
                 "audit": self.bundle.audit_info,
+                "session_status": {
+                    "scan_date": ctx.date,
+                    "scan_mode": str(self.bundle.audit_info.get("scan_mode") or "EOD_FINAL"),
+                    "is_provisional": bool(self.bundle.audit_info.get("is_provisional", False)),
+                    "scan_timestamp_ict": str(self.bundle.audit_info.get("scan_timestamp_ict") or ""),
+                    "session_note_vi": str(self.bundle.audit_info.get("session_note_vi") or ""),
+                    "provisional_date": str(pt_live.get("provisional_date") or ""),
+                    "provisional_session": str(pt_live.get("provisional_session") or "EOD_1530"),
+                    "provisional_note_vi": str(pt_live.get("provisional_note_vi") or ""),
+                    "scheduler": scheduler.get_status(),
+                },
+                "atc_watchlist": self.atc_watchlist_payload,
                 "cleaning": self.cleaned.cleaning_stats,
                 "excluded_under_250": sorted(self.cleaned.excluded_insufficient_history.keys()),
                 "market_context": {
@@ -524,13 +616,188 @@ class ScannerService:
             )
 
 
+class LocalMarketScheduler:
+    """Background local scheduler running Pre-ATC buy scan (14:30 ICT) and EOD repair scan (15:30 ICT)."""
+
+    def __init__(self, svc: ScannerService):
+        self.svc = svc
+        self._lock = threading.RLock()
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self.state_path = svc.config.cache_dir / "local_scheduler.json"
+        self.enabled: bool = True
+        self.atc_time: str = "14:30"
+        self.eod_time: str = "15:30"
+        self.last_atc_date: str = ""
+        self.last_eod_date: str = ""
+        self.last_event_note: str = "Sẵn sàng canh giờ phiên ATC (14:30) và Chốt sửa EOD (15:30)"
+        self.running_job: Optional[str] = None
+        self._load_state()
+
+    def _load_state(self) -> None:
+        if self.state_path.exists():
+            try:
+                data = json.loads(self.state_path.read_text(encoding="utf-8"))
+                self.enabled = bool(data.get("enabled", True))
+                self.atc_time = str(data.get("atc_time") or "14:30")
+                self.eod_time = str(data.get("eod_time") or "15:30")
+                self.last_atc_date = str(data.get("last_atc_date") or "")
+                self.last_eod_date = str(data.get("last_eod_date") or "")
+                self.last_event_note = str(data.get("last_event_note") or self.last_event_note)
+            except Exception:
+                pass
+
+    def _save_state(self) -> None:
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            self.state_path.write_text(
+                json.dumps(
+                    {
+                        "enabled": self.enabled,
+                        "atc_time": self.atc_time,
+                        "eod_time": self.eod_time,
+                        "last_atc_date": self.last_atc_date,
+                        "last_eod_date": self.last_eod_date,
+                        "last_event_note": self.last_event_note,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    def mark_run(self, mode_tag: str, trading_date: str, note: str = "") -> None:
+        with self._lock:
+            if mode_tag == "atc":
+                self.last_atc_date = trading_date
+                self.last_event_note = note or f"Đã quét đầu phiên ATC ngày {trading_date} lúc {now_ict().strftime('%H:%M ICT')}"
+            elif mode_tag == "eod":
+                self.last_eod_date = trading_date
+                self.last_event_note = note or f"Đã quét chốt & sửa dữ liệu EOD ngày {trading_date} lúc {now_ict().strftime('%H:%M ICT')}"
+            self._save_state()
+
+    def configure(self, enabled: bool, atc_time: Optional[str] = None, eod_time: Optional[str] = None) -> Dict[str, Any]:
+        with self._lock:
+            self.enabled = bool(enabled)
+            if atc_time and len(atc_time) == 5 and ":" in atc_time:
+                self.atc_time = atc_time
+            if eod_time and len(eod_time) == 5 and ":" in eod_time:
+                self.eod_time = eod_time
+            self.last_event_note = (
+                f"Đã BẬT lịch tự động ({self.atc_time} ATC • {self.eod_time} EOD)"
+                if self.enabled
+                else "Đã TẮT lịch tự động — chỉ quét khi bạn bấm nút"
+            )
+            self._save_state()
+            return self.get_status()
+
+    def get_status(self) -> Dict[str, Any]:
+        with self._lock:
+            now_vn = now_ict()
+            hhmm = now_vn.strftime("%H:%M")
+            today_str = now_vn.date().isoformat()
+            is_weekday = now_vn.weekday() < 5
+            if not self.enabled:
+                next_run = "Đang tắt"
+            elif not is_weekday:
+                next_run = f"Thứ 2 tới lúc {self.atc_time} (ATC)"
+            elif hhmm < self.atc_time:
+                next_run = f"Hôm nay {self.atc_time} ICT (Đầu phiên ATC)"
+            elif hhmm < self.eod_time:
+                next_run = f"Hôm nay {self.eod_time} ICT (Chốt & sửa EOD)"
+            else:
+                next_run = f"Phiên kế tiếp {self.atc_time} ICT (ATC)"
+            return {
+                "enabled": self.enabled,
+                "atc_time": self.atc_time,
+                "eod_time": self.eod_time,
+                "now_ict": now_vn.strftime("%Y-%m-%d %H:%M:%S ICT"),
+                "today_ict": today_str,
+                "is_weekday": is_weekday,
+                "last_atc_date": self.last_atc_date,
+                "last_eod_date": self.last_eod_date,
+                "running_job": self.running_job,
+                "next_run_label": next_run,
+                "last_event_note": self.last_event_note,
+            }
+
+    def check_and_run_due(self, current_dt: Optional[Any] = None) -> Optional[str]:
+        """Execute 14:30 ATC scan or 15:30 EOD repair scan if due on a trading weekday."""
+        now_vn = current_dt if current_dt is not None else now_ict()
+        if not self.enabled or now_vn.weekday() >= 5:
+            return None
+        if not self.svc._ready_event.is_set() or self.svc.cleaned is None:
+            return None
+
+        hhmm = now_vn.strftime("%H:%M")
+        today_str = now_vn.date().isoformat()
+        cur_audit = (self.svc.bundle.audit_info if self.svc.bundle else {}) or {}
+        is_prov_today = bool(cur_audit.get("is_provisional")) and str(cur_audit.get("latest_trading_date")) == today_str
+
+        job_to_run: Optional[str] = None
+        with self._lock:
+            if self.running_job is not None:
+                return None
+            if hhmm >= self.eod_time and (self.last_eod_date != today_str or is_prov_today):
+                job_to_run = "eod"
+                self.running_job = "eod"
+            elif self.atc_time <= hhmm < "15:00" and self.last_atc_date != today_str:
+                job_to_run = "atc"
+                self.running_job = "atc"
+
+        if job_to_run is None:
+            return None
+
+        try:
+            self.svc.initialize(force_refresh=False, tail_refresh=True, scan_mode=job_to_run)
+            d_done = self.svc.cleaned.latest_date if self.svc.cleaned else today_str
+            note = (
+                f"Tự động quét đầu phiên ATC ({hhmm} ICT) ngày {d_done}"
+                if job_to_run == "atc"
+                else f"Tự động chốt & sửa dữ liệu EOD ({hhmm} ICT) ngày {d_done}"
+            )
+            self.mark_run(job_to_run, today_str, note=note)
+            return job_to_run
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self.last_event_note = f"Lỗi chạy tự động {job_to_run.upper()}: {exc}"
+                self._save_state()
+            return None
+        finally:
+            with self._lock:
+                self.running_job = None
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+
+        def _loop() -> None:
+            # Wait briefly after app boot so startup initialization & unit tests finish cleanly first
+            while not self._stop_event.wait(20.0):
+                self.check_and_run_due()
+
+        self._thread = threading.Thread(target=_loop, name="local-hose-scheduler", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+
 service = ScannerService()
+scheduler = LocalMarketScheduler(service)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     service.start_background_init()
-    yield
+    scheduler.start()
+    try:
+        yield
+    finally:
+        scheduler.stop()
 
 
 app = FastAPI(title="HOSE Wyckoff Accumulation & Phase Analyzer", version="1.0.0", lifespan=lifespan)
@@ -603,8 +870,42 @@ def api_stock_detail(code: str, lookback: int = Query(default=260, ge=80, le=750
 
 @app.post("/api/scan")
 def api_rescan(req: ScanRequest) -> JSONResponse:
-    service.initialize(force_refresh=False, tail_refresh=req.refresh)
+    mode = str(req.mode or "auto").lower().strip()
+    if mode not in ("auto", "atc", "eod"):
+        raise HTTPException(status_code=400, detail="mode must be one of auto | atc | eod")
+    now_vn = now_ict()
+    eff_req_mode = mode
+    if mode == "auto" and req.refresh:
+        eff_req_mode = "atc" if (now_vn.weekday() < 5 and now_vn.strftime("%H:%M") < "15:15") else "eod"
+    service.initialize(force_refresh=False, tail_refresh=req.refresh or (eff_req_mode in ("atc", "eod")), scan_mode=eff_req_mode)
+    if eff_req_mode in ("atc", "eod"):
+        scheduler.mark_run(eff_req_mode, now_vn.date().isoformat())
     return JSONResponse(_sanitize_for_json(service.get_overview()))
+
+
+@app.get("/api/atc-watchlist")
+def api_atc_watchlist() -> JSONResponse:
+    return JSONResponse(_sanitize_for_json(service.get_atc_watchlist()))
+
+
+@app.get("/api/scheduler/status")
+def api_scheduler_status() -> JSONResponse:
+    cur_audit = (service.bundle.audit_info if service.bundle else {}) or {}
+    return JSONResponse(
+        _sanitize_for_json({
+            "scheduler": scheduler.get_status(),
+            "is_provisional": bool(cur_audit.get("is_provisional", False)),
+            "scan_mode": str(cur_audit.get("scan_mode") or "EOD_FINAL"),
+            "scan_timestamp_ict": str(cur_audit.get("scan_timestamp_ict") or ""),
+            "session_note_vi": str(cur_audit.get("session_note_vi") or ""),
+        })
+    )
+
+
+@app.post("/api/scheduler/toggle")
+def api_scheduler_toggle(req: SchedulerToggleRequest) -> JSONResponse:
+    st = scheduler.configure(enabled=req.enabled, atc_time=req.atc_time, eod_time=req.eod_time)
+    return JSONResponse(_sanitize_for_json({"scheduler": st}))
 
 
 @app.get("/api/backtest")
@@ -646,6 +947,8 @@ def api_export_csv(kind: str) -> FileResponse:
         path = service.config.base_dir / "paper_trading" / "live_trades.csv"
     elif kind == "paper-actions":
         path = service.config.base_dir / "paper_trading" / "live_actions.csv"
+    elif kind == "atc-buy":
+        path = service.config.output_dir / f"hose_atc_buy_{d}.csv"
     else:
         raise HTTPException(status_code=400, detail="Unsupported export kind")
     if not path.exists():

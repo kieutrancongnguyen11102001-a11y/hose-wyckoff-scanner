@@ -49,6 +49,9 @@ def test_web_api_overview_and_stock_chart():
         assert r_paper.status_code == 200
         paper = r_paper.json()
         assert "rules" in paper and "live" in paper
+        assert paper["rules"]["strategy_version"] == "V4-1"
+        assert paper["rules"]["max_positions_sideways"] == 2
+        assert paper["rules"]["min_target_pct_uptrend"] == 10.0
         assert paper["live"]["summary"]["initial_capital_vnd"] == 1_000_000_000.0
         assert len(paper["live"]["summary"]["nav_curve"]) >= 60
 
@@ -60,6 +63,16 @@ def test_web_api_overview_and_stock_chart():
         assert r_pa.status_code == 200
         r_pt = client.get("/api/export/paper-trades")
         assert r_pt.status_code == 200
+
+        r_atc = client.get("/api/atc-watchlist")
+        assert r_atc.status_code == 200
+        atc = r_atc.json()
+        assert "market_gate" in atc and "buy_ready" in atc and "near_watch" in atc and "sell_alerts" in atc
+
+        r_sch = client.get("/api/scheduler/status")
+        assert r_sch.status_code == 200
+        assert r_sch.json()["scheduler"]["atc_time"] == "14:30"
+        assert r_sch.json()["scheduler"]["eod_time"] == "15:30"
 
 
 def test_static_export_bundle_exists_and_valid(tmp_path):

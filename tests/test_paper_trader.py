@@ -610,7 +610,7 @@ def test_v4_blocks_stage3_distribution_and_stage4_markdown():
     from indicator_engine import MarketContext
     from paper_trader import STRATEGY_VERSION, _evaluate_buy_signal
 
-    assert STRATEGY_VERSION == "V4-0"
+    assert STRATEGY_VERSION == "V4-1"
     n = 10
     idx = 5
     feat = SimpleNamespace(
@@ -645,4 +645,233 @@ def test_v4_blocks_stage3_distribution_and_stage4_markdown():
     # Stage 1 healthy low-distribution candidate accepted
     ok_s1, reason = _evaluate_buy_signal(feat, "NONE", True, True, risk, sc, mkt_up, idx, DEFAULT_PAPER_RULES, cycle_stage_num=1, dist_v4_risk=35.0, dist_v4_active=False)
     assert ok_s1 is True and "GĐ 1" in reason
+
+
+def test_f5_uptrend_below_ma20_downgrades_to_sideways_and_blocks_new_buys():
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext
+    from paper_trader import compute_regime_buy_gates, resolve_effective_market_context, _evaluate_buy_signal
+
+    mkt_false_up = MarketContext(
+        date="2025-08-20", vnindex_close=1270.0, vnindex_ma20=1290.0, vnindex_ma50=1240.0,
+        vnindex_ma200=1180.0, vnindex_ret_5d=-0.5, vnindex_ret_20d=2.0, vnindex_ret_60d=5.0,
+        vnindex_regime="UPTREND", vn30_close=1300.0, vn30_ret_20d=2.0,
+        advances=180, declines=160, no_change=40, ceiling_stocks=2, floor_stocks=0,
+        pct_above_ma20=48.0, pct_above_ma50=58.0, pct_above_ma200=65.0, sector_stats={},
+    )
+    eff = resolve_effective_market_context(mkt_false_up, DEFAULT_PAPER_RULES)
+    assert eff.vnindex_regime == "SIDEWAYS"
+
+    gates = compute_regime_buy_gates(mkt_false_up, DEFAULT_PAPER_RULES)
+    assert gates["raw_regime"] == "UPTREND"
+    assert gates["effective_regime"] == "SIDEWAYS"
+    assert gates["downgraded_below_ma20"] is True
+    assert gates["sideways_buy_paused_ma20"] is True
+    assert gates["max_pos_allowed"] == 2
+    assert gates["allow_part2_today"] is False
+
+    n = 10
+    idx = 5
+    feat = SimpleNamespace(
+        vol_ratio20=np.full(n, 1.8), close_pos=np.full(n, 0.85),
+        raw_close=np.full(n, 25.0), close=np.full(n, 25.0), ma200=np.full(n, 22.0),
+        ceiling=np.full(n, 26.75), high=np.full(n, 25.2), low=np.full(n, 24.0), volume=np.full(n, 800_000.0),
+    )
+    sc = SimpleNamespace(
+        score_total=85.0, current_phase="Phase D", sector="Bán lẻ",
+        proximity_to_resistance_pct=1.0, foreign_net_20d_bn=20.0, prop_net_20d_bn=5.0,
+    )
+    risk = SimpleNamespace(disqualified=False, down_market_resilience=1.2, expected_rr=2.5)
+    ok_buy, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk, sc, mkt_false_up, idx, DEFAULT_PAPER_RULES)
+    assert ok_buy is False
+
+
+def test_f5_sideways_four_entry_filters_and_disabled_rotation(monkeypatch):
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext
+    import paper_trader as pt
+
+    assert DEFAULT_PAPER_RULES.max_positions_sideways == 2
+    assert DEFAULT_PAPER_RULES.allow_rotation_in_sideways is False
+
+    n = 10
+    idx = 5
+    mkt_sw_ok = MarketContext(
+        date="2026-06-10", vnindex_close=1260.0, vnindex_ma20=1250.0, vnindex_ma50=1255.0,
+        vnindex_ma200=1210.0, vnindex_ret_5d=0.6, vnindex_ret_20d=0.8, vnindex_ret_60d=1.5,
+        vnindex_regime="SIDEWAYS", vn30_close=1300.0, vn30_ret_20d=0.9,
+        advances=190, declines=140, no_change=50, ceiling_stocks=3, floor_stocks=0,
+        pct_above_ma20=52.0, pct_above_ma50=50.0, pct_above_ma200=58.0, sector_stats={},
+    )
+    risk = SimpleNamespace(disqualified=False, down_market_resilience=0.8, expected_rr=2.2)
+
+    def _make_feat(cp=0.70, close_val=20.0, ma200_val=20.0):
+        return SimpleNamespace(
+            vol_ratio20=np.full(n, 1.5), close_pos=np.full(n, cp),
+            raw_close=np.full(n, close_val), close=np.full(n, close_val), ma200=np.full(n, ma200_val),
+            ceiling=np.full(n, close_val * 1.07), high=np.full(n, close_val * 1.01),
+            low=np.full(n, close_val * 0.98), volume=np.full(n, 600_000.0),
+        )
+
+    def _make_sc(fn=10.0, pn=-10.0):
+        return SimpleNamespace(
+            score_total=78.0, current_phase="Phase D", sector="Ngân hàng",
+            proximity_to_resistance_pct=1.5, foreign_net_20d_bn=fn, prop_net_20d_bn=pn,
+        )
+
+    # Pass all 4 SIDEWAYS gates
+    ok, _ = pt._evaluate_buy_signal(_make_feat(0.65, 19.5, 20.0), "NONE", True, True, risk, _make_sc(-20.0, -25.0), mkt_sw_ok, idx, DEFAULT_PAPER_RULES)
+    assert ok is True
+
+    # 1. close_pos < 0.60 fails in SIDEWAYS (even though >= 0.40)
+    ok_cp, _ = pt._evaluate_buy_signal(_make_feat(0.55, 20.0, 20.0), "NONE", True, True, risk, _make_sc(10.0, 0.0), mkt_sw_ok, idx, DEFAULT_PAPER_RULES)
+    assert ok_cp is False
+
+    # 2. Inst flow (foreign + prop) < -50B fails
+    ok_flow, _ = pt._evaluate_buy_signal(_make_feat(0.75, 20.0, 20.0), "NONE", True, True, risk, _make_sc(-40.0, -20.0), mkt_sw_ok, idx, DEFAULT_PAPER_RULES)
+    assert ok_flow is False
+
+    # 3. Price < 0.97 * MA200 fails, and NaN MA200 fails
+    ok_ma200_low, _ = pt._evaluate_buy_signal(_make_feat(0.75, 19.3, 20.0), "NONE", True, True, risk, _make_sc(0.0, 0.0), mkt_sw_ok, idx, DEFAULT_PAPER_RULES)
+    ok_ma200_nan, _ = pt._evaluate_buy_signal(_make_feat(0.75, 20.0, np.nan), "NONE", True, True, risk, _make_sc(0.0, 0.0), mkt_sw_ok, idx, DEFAULT_PAPER_RULES)
+    assert ok_ma200_low is False
+    assert ok_ma200_nan is False
+
+    # 4. ROTATION_OUT must stay disabled in SIDEWAYS even with a top candidate >= 80
+    cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
+    dates = cleaned.vnindex_df["date"].tolist()
+    today = dates[-1]
+    feat_aaa = features["AAA"]
+    idx_today = feat_aaa.date_to_idx[today]
+
+    # Add a second ticker BBB as top candidate while AAA is held
+    df_bbb = cleaned.stock_frames["AAA"].copy()
+    cleaned.stock_frames["BBB"] = df_bbb
+    cleaned.stock_meta["BBB"] = StockMetadata("BBB", "Stock B", "Chứng khoán", "Sec", "Sec", "2020-01-01", True, 270)
+    features["BBB"] = compute_stock_features("BBB", df_bbb, dict(zip(dates, cleaned.vnindex_df["close"])), dict(zip(dates, cleaned.vnindex_df["ad_ret"])))
+
+    eval_map = {
+        "AAA": (
+            feat_aaa, idx_today, SimpleNamespace(),
+            SimpleNamespace(stage_label="Phase C", current_phase="Phase C", is_pre_breakout=False, phase_e=SimpleNamespace(status="NONE"), phase_c=SimpleNamespace(breakdown_hazard=False), phase_d=SimpleNamespace(sos_detected=False, lps_detected=False), part3_dist=None),
+            SimpleNamespace(disqualified=False, down_market_resilience=0.2, expected_rr=1.8, invalidation_price=18.0, target_low=22.0, adtv20_vnd=50e9),
+            SimpleNamespace(score_total=68.0, current_phase="Phase C", sector="Ngân hàng", proximity_to_resistance_pct=3.0, foreign_net_20d_bn=0.0, prop_net_20d_bn=0.0),
+        ),
+        "BBB": (
+            features["BBB"], features["BBB"].date_to_idx[today], SimpleNamespace(),
+            SimpleNamespace(stage_label="Phase D", current_phase="Phase D", is_pre_breakout=True, phase_e=SimpleNamespace(status="NONE"), phase_c=SimpleNamespace(breakdown_hazard=False, spring_detected=True), phase_d=SimpleNamespace(sos_detected=True, lps_detected=False), part3_dist=None),
+            SimpleNamespace(disqualified=False, down_market_resilience=2.0, expected_rr=2.5, invalidation_price=18.5, target_low=23.0, adtv20_vnd=80e9),
+            SimpleNamespace(score_total=88.0, current_phase="Phase D", sector="Chứng khoán", proximity_to_resistance_pct=1.0, foreign_net_20d_bn=30.0, prop_net_20d_bn=10.0),
+        ),
+    }
+    features["BBB"].close_pos[features["BBB"].date_to_idx[today]] = 0.85
+
+    monkeypatch.setattr(pt, "_eval_4stage_for_pos", lambda *args, **kwargs: (1, "Phase D", SimpleNamespace(active=False, risk_score=10.0, stage_phase="NONE", is_pre_breakdown=False), SimpleNamespace(risk_score=0.0, stage_phase="NONE")))
+
+    ledger = _new_empty_ledger(start_date=dates[-15], rules=DEFAULT_PAPER_RULES)
+    ledger["last_processed_date"] = dates[-2]
+    ledger["cash_vnd"] = 600_000_000.0
+    ledger["open_positions"] = [
+        {
+            "code": "AAA", "sector": "Ngân hàng", "entry_date": dates[-8],
+            "entry_adj_price": 20.1, "entry_raw_price": 20.1, "shares": 10_000,
+            "cost_basis_vnd": 201_300_000.0, "entry_fee_vnd": 300_000.0,
+            "entry_score": 76.0, "entry_phase": "GĐ1 • Phase D", "entry_reason": "Phase D",
+            "stop_price": 18.0, "target_price": 21.5, "peak_adj_price": 20.1,
+            "trailing_active": False, "bars_held": 6, "earliest_sell_bar_left": 0,
+            "current_adj_price": 20.0, "current_raw_price": 20.0,
+            "current_score": 68.0, "current_phase": "GĐ1 • Phase C",
+            "unrealized_pnl_vnd": -2_000_000.0, "unrealized_pnl_pct": -0.99,
+            "last_updated": dates[-2], "partial_tp_taken": False, "slot_weight": 2.0,  # Full 2/2 SIDEWAYS slots used
+        }
+    ]
+    out_sw = _step_day_portfolio(
+        ledger, today, cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES,
+        listed_only=False, precomputed_day=(mkt_sw_ok, eval_map),
+    )
+    assert all(p["code"] != "BBB" for p in out_sw["open_positions"])
+    assert not any("ĐẢO HÀNG" in str(a.get("reason", "")) for a in out_sw["action_log"])
+
+
+def test_f5_uptrend_widened_target_and_trailing_vs_sideways(monkeypatch):
+    from types import SimpleNamespace
+    from indicator_engine import MarketContext
+    import paper_trader as pt
+
+    cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
+    dates = cleaned.vnindex_df["date"].tolist()
+    today = dates[-1]
+    feat = features["AAA"]
+    idx_today = feat.date_to_idx[today]
+    feat.close_pos[idx_today] = 0.80
+
+    monkeypatch.setattr(pt, "_eval_4stage_for_pos", lambda *args, **kwargs: (1, "Phase D", SimpleNamespace(active=False, risk_score=10.0, stage_phase="NONE", is_pre_breakdown=False), SimpleNamespace(risk_score=0.0, stage_phase="NONE")))
+
+    # Test 1: Buy target price is +10% in UPTREND vs +7% in SIDEWAYS (when risk.target_low is lower)
+    mkt_up = MarketContext(
+        date=today, vnindex_close=1300.0, vnindex_ma20=1280.0, vnindex_ma50=1250.0,
+        vnindex_ma200=1200.0, vnindex_ret_5d=1.2, vnindex_ret_20d=3.0, vnindex_ret_60d=6.0,
+        vnindex_regime="UPTREND", vn30_close=1350.0, vn30_ret_20d=3.2,
+        advances=200, declines=100, no_change=50, ceiling_stocks=5, floor_stocks=0,
+        pct_above_ma20=70.0, pct_above_ma50=72.0, pct_above_ma200=78.0, sector_stats={},
+    )
+    mkt_sw = MarketContext(
+        date=today, vnindex_close=1260.0, vnindex_ma20=1250.0, vnindex_ma50=1255.0,
+        vnindex_ma200=1200.0, vnindex_ret_5d=0.4, vnindex_ret_20d=0.8, vnindex_ret_60d=1.5,
+        vnindex_regime="SIDEWAYS", vn30_close=1300.0, vn30_ret_20d=0.8,
+        advances=180, declines=140, no_change=50, ceiling_stocks=3, floor_stocks=0,
+        pct_above_ma20=52.0, pct_above_ma50=50.0, pct_above_ma200=55.0, sector_stats={},
+    )
+    eval_buy = {
+        "AAA": (
+            feat, idx_today, SimpleNamespace(),
+            SimpleNamespace(stage_label="Phase D", current_phase="Phase D", is_pre_breakout=True, phase_e=SimpleNamespace(status="NONE"), phase_c=SimpleNamespace(breakdown_hazard=False, spring_detected=True), phase_d=SimpleNamespace(sos_detected=True, lps_detected=False), part3_dist=None),
+            SimpleNamespace(disqualified=False, down_market_resilience=1.5, expected_rr=2.2, invalidation_price=18.5, target_low=20.5, adtv20_vnd=80e9),
+            SimpleNamespace(score_total=82.0, current_phase="Phase D", sector="Bán lẻ", proximity_to_resistance_pct=1.0, foreign_net_20d_bn=20.0, prop_net_20d_bn=5.0),
+        )
+    }
+
+    led_up = _step_day_portfolio(_new_empty_ledger(dates[-10], DEFAULT_PAPER_RULES), today, cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES, listed_only=False, precomputed_day=(mkt_up, eval_buy))
+    led_sw = _step_day_portfolio(_new_empty_ledger(dates[-10], DEFAULT_PAPER_RULES), today, cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES, listed_only=False, precomputed_day=(mkt_sw, eval_buy))
+    assert led_up["open_positions"][0]["target_price"] == 22.0   # 20.0 * 1.10
+    assert led_sw["open_positions"][0]["target_price"] == 21.4   # 20.0 * 1.07
+
+    # Test 2: Peak 22.0 (+10% over 20.0), cur 20.5 (-6.82% from peak 22.0):
+    # - UPTREND (7.0% trail -> triggers <= 20.46) HOLDS
+    # - SIDEWAYS (6.0% trail -> triggers <= 20.68) EXITS
+    feat.close[idx_today] = 20.5
+    feat.raw_close[idx_today] = 20.5
+    pos_template = {
+        "code": "AAA", "sector": "Bán lẻ", "entry_date": dates[-10],
+        "entry_adj_price": 20.0, "entry_raw_price": 20.0, "shares": 10_000,
+        "cost_basis_vnd": 200_300_000.0, "entry_fee_vnd": 300_000.0,
+        "entry_score": 82.0, "entry_phase": "GĐ1 • Phase D", "entry_reason": "Phase D",
+        "stop_price": 18.5, "target_price": 22.5, "peak_adj_price": 22.0,
+        "trailing_active": True, "bars_held": 5, "earliest_sell_bar_left": 0,
+        "current_adj_price": 20.0, "current_raw_price": 20.0,
+        "current_score": 78.0, "current_phase": "GĐ1 • Phase E",
+        "unrealized_pnl_vnd": 8_000_000.0, "unrealized_pnl_pct": 4.0,
+        "last_updated": dates[-2], "partial_tp_taken": False, "slot_weight": 1.0,
+    }
+    eval_hold = {
+        "AAA": (
+            feat, idx_today, SimpleNamespace(),
+            SimpleNamespace(stage_label="Phase E", current_phase="Phase E", is_pre_breakout=False, phase_e=SimpleNamespace(status="E_NOT_BROKEN"), phase_c=SimpleNamespace(breakdown_hazard=False), phase_d=SimpleNamespace(sos_detected=False, lps_detected=False), part3_dist=None),
+            SimpleNamespace(disqualified=False, down_market_resilience=1.5, expected_rr=2.2, invalidation_price=18.5, target_low=22.5, adtv20_vnd=80e9),
+            SimpleNamespace(score_total=78.0, current_phase="Phase E", sector="Bán lẻ", proximity_to_resistance_pct=-2.0, foreign_net_20d_bn=10.0, prop_net_20d_bn=0.0),
+        )
+    }
+
+    base_led_up = _new_empty_ledger(dates[-15], DEFAULT_PAPER_RULES)
+    base_led_up["last_processed_date"] = dates[-2]
+    base_led_up["open_positions"] = [dict(pos_template)]
+    res_up = _step_day_portfolio(base_led_up, today, cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES, listed_only=False, precomputed_day=(mkt_up, eval_hold))
+    assert len(res_up["open_positions"]) == 1  # Holds in UPTREND (-6.82% < 7.0% trail)
+
+    base_led_sw = _new_empty_ledger(dates[-15], DEFAULT_PAPER_RULES)
+    base_led_sw["last_processed_date"] = dates[-2]
+    base_led_sw["open_positions"] = [dict(pos_template)]
+    res_sw = _step_day_portfolio(base_led_sw, today, cleaned, features, DEFAULT_CONFIG, DEFAULT_PAPER_RULES, listed_only=False, precomputed_day=(mkt_sw, eval_hold))
+    assert len(res_sw["open_positions"]) == 0  # Exits in SIDEWAYS (-6.82% >= 6.0% trail)
+    assert "TRAILING STOP" in res_sw["closed_trades"][0]["exit_reason"]
 

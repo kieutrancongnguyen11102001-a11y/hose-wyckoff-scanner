@@ -9,6 +9,7 @@ from typing import List, Optional
 
 import pandas as pd
 
+from atc_screener import build_atc_buy_watchlist
 from accumulation_detector import detect_all_structures
 from backtesting import BacktestSummary, run_out_of_sample_backtest
 from config import DEFAULT_CONFIG, ScannerConfig
@@ -26,6 +27,7 @@ from report_generator import (
 from risk_engine import evaluate_stock_risk
 from scoring_engine import score_all_stages, score_stock_candidate
 from paper_trader import build_paper_trading_payload
+from wyckoff_v3 import build_market_distribution_map
 
 
 def run_pipeline(
@@ -33,10 +35,15 @@ def run_pipeline(
     run_backtest: bool = True,
     target_date: Optional[str] = None,
     config: ScannerConfig = DEFAULT_CONFIG,
+    scan_mode: str = "auto",
 ) -> dict:
-    """Execute full HOSE Wyckoff pipeline: ingest -> clean -> indicators -> Wyckoff -> score -> backtest -> report."""
+    """Execute full HOSE Wyckoff pipeline supporting 'atc' (14:30 provisional) & 'eod' (15:30 settled repair)."""
     provider = HOSEDataProvider(config)
-    bundle = provider.load_all_data(force_refresh=force_refresh)
+    bundle = provider.load_all_data(
+        force_refresh=force_refresh,
+        tail_refresh=(scan_mode in ("atc", "eod")),
+        scan_mode=scan_mode,
+    )
     cleaned = clean_market_data(bundle, config)
     features = build_feature_universe(cleaned)
 
@@ -120,7 +127,12 @@ def run_pipeline(
     )
 
     vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= scan_date]
-    macro_by_date = build_macro_m9_map(vni_dates, cache_dir=config.cache_dir)
+    macro_by_date = build_macro_m9_map(
+        vni_dates,
+        cache_dir=config.cache_dir,
+        force_refresh_latest=(scan_mode in ("atc", "eod") or bool(force_refresh)),
+    )
+    eff_session_mode = str(bundle.audit_info.get("scan_mode") or "EOD_FINAL")
 
     paper_payload = build_paper_trading_payload(
         cleaned,
@@ -128,12 +140,29 @@ def run_pipeline(
         config=config,
         force_recompute_shadow=True,
         macro_by_date=macro_by_date,
+        session_mode=eff_session_mode,
+    )
+    mkt_dist_map = build_market_distribution_map(cleaned.vnindex_df)
+    atc_watchlist = build_atc_buy_watchlist(
+        cleaned=cleaned,
+        records=all_records,
+        market_ctx=market_ctx,
+        audit_info=bundle.audit_info,
+        macro_latest=macro_by_date.get(scan_date),
+        mkt_dist_latest=mkt_dist_map.get(scan_date),
+        paper_live=paper_payload.get("live"),
+        config=config,
     )
 
     return {
         "scan_date": scan_date,
+        "scan_mode": eff_session_mode,
+        "is_provisional": bool(bundle.audit_info.get("is_provisional", False)),
+        "scan_timestamp_ict": str(bundle.audit_info.get("scan_timestamp_ict") or ""),
         "evaluated_count": len(all_records),
         "qualifying_count": len(qualifying),
+        "atc_buy_ready_count": atc_watchlist["buy_ready_count"],
+        "atc_buy_ready_codes": [x["code"] for x in atc_watchlist["buy_ready"]],
         "top15_codes": [r.score.code for r in top15_records],
         "stage2_top15_codes": [r.score.code for r in rankings["stage2_top15"]],
         "stage3_top15_codes": [r.score.code for r in rankings["stage3_top15"]],
@@ -153,12 +182,14 @@ def main() -> None:
     parser.add_argument("--refresh", action="store_true", help="Force full re-download from APIs instead of incremental cache")
     parser.add_argument("--skip-backtest", action="store_true", help="Skip historical out-of-sample backtest")
     parser.add_argument("--date", type=str, default=None, help="Historical point-in-time scan date (YYYY-MM-DD)")
+    parser.add_argument("--mode", choices=["auto", "atc", "eod"], default="auto", help="Session mode: atc (14:30 provisional) | eod (15:30 settled repair) | auto")
     args = parser.parse_args()
 
     result = run_pipeline(
         force_refresh=args.refresh,
         run_backtest=not args.skip_backtest,
         target_date=args.date,
+        scan_mode=args.mode,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

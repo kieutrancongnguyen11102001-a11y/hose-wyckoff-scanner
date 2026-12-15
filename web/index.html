@@ -35,8 +35,10 @@
           <input type="text" id="global-ticker-search" placeholder="Tìm mã HOSE (VD: BFC, VCB)..." list="hose-tickers-datalist" />
           <datalist id="hose-tickers-datalist"></datalist>
         </div>
-        <button class="btn btn-primary" id="btn-rescan" title="Quét lại trên cache hiện tại">Quét lại</button>
-        <button class="btn btn-cyan" id="btn-refresh-api" title="Tải cập nhật phiên mới từ API">Cập nhật API</button>
+        <button class="btn btn-primary" id="btn-rescan" title="Quét lại trên cache hiện tại">Quét cache</button>
+        <button class="btn btn-amber" id="btn-scan-atc" title="Quét dữ liệu tạm trong phiên / đầu phiên ATC (14:30) từ VNDirect + SSI để lọc cổ phiếu MUA">Quét ATC (14:30)</button>
+        <button class="btn btn-cyan" id="btn-scan-eod" title="Quét lại lúc 15:30 để sửa dữ liệu tạm 14:30 sang giá chốt phiên chính thức &amp; đối chiếu Bot">Chốt EOD (15:30)</button>
+        <button class="btn scheduler-pill active" id="scheduler-pill" type="button" title="Bật/tắt tự động quét 14:30 (ATC) &amp; 15:30 (sửa dữ liệu EOD) trên Web Local">Tự động 14:30 / 15:30: BẬT</button>
         <span id="static-mode-badge" class="badge" style="display:none;background:var(--cyan-soft);color:var(--cyan);">Tự động cập nhật mỗi ngày (GitHub Pages)</span>
         <a class="btn" id="export-top15-link" href="/api/export/top15" download>CSV Top 15</a>
         <a class="btn" id="export-full-link" href="/api/export/full" download>CSV Toàn sàn</a>
@@ -104,6 +106,36 @@
       </div>
 
       <div class="cycle-breadth-card" id="cycle-breadth-bar"></div>
+
+      <!-- SESSION STATUS & PRE-ATC (14:30) BUY SCREENER -->
+      <div class="panel atc-panel" id="atc-screener-panel">
+        <div class="panel-header">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="panel-title">Bộ lọc MUA đầu phiên ATC (14:30) &amp; Sửa chốt EOD (15:30)</span>
+            <span id="atc-session-badge" class="badge badge-phase-E">--</span>
+            <span id="atc-gate-badge" class="badge">--</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span id="atc-sched-note" class="mono" style="font-size:11px;color:var(--text-secondary);">--</span>
+            <a class="btn" id="export-atc-link" href="/api/export/atc-buy" download style="padding:3px 9px;font-size:11px;">CSV MUA ATC</a>
+            <button class="btn" id="btn-toggle-atc-panel" type="button" style="padding:3px 9px;font-size:11px;">Thu gọn</button>
+          </div>
+        </div>
+        <div class="session-note-strip" id="atc-session-strip" style="display:none;"></div>
+        <div id="atc-panel-body">
+          <div class="atc-toolbar">
+            <div class="chip-row" id="atc-subtabs">
+              <button class="chip active" data-atc-tab="buy_ready">Đạt chuẩn MUA ATC (<span id="atc-cnt-buy">0</span>)</button>
+              <button class="chip" data-atc-tab="near_watch">Theo dõi sát ATC (<span id="atc-cnt-near">0</span>)</button>
+              <button class="chip" data-atc-tab="sell_alerts">Cảnh báo BÁN đang giữ (<span id="atc-cnt-sell">0</span>)</button>
+            </div>
+            <span class="mono" style="font-size:11px;color:var(--text-muted);" id="atc-bot-mode-hint">Web Local: Bot tạm khớp 14:30 &amp; tự sửa giá chốt 15:30</span>
+          </div>
+          <div class="table-wrap" style="max-height:260px;">
+            <table id="atc-watchlist-table"></table>
+          </div>
+        </div>
+      </div>
 
       <div class="workspace-split" id="workspace-split">
         <!-- LEFT: SCREENER LIST -->
@@ -442,7 +474,7 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Bộ Quy tắc Điểm Mua / Điểm Bán Wyckoff (V4.0 — 4 Giai đoạn)</div>
+              <div class="panel-title">Bộ Quy tắc Điểm Mua / Điểm Bán Wyckoff (V4.1 F5 — 3 Chế độ Thị trường)</div>
               <div class="panel-subtitle">Ứng dụng chu kỳ 4 Giai đoạn × 5 Phase (A–E) • tự động chạy mỗi ngày 15:30 ICT</div>
             </div>
           </div>
