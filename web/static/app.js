@@ -703,60 +703,67 @@ function renderStockChartAndDetails(detail) {
   const d3 = cy.distribution_v4 || null;
   const md = cy.markdown || null;
 
+  const kvRow = (label, valueHtml, valCls = "", valStyle = "") => `
+    <div class="kv-row">
+      <span class="k">${label}</span>
+      <span class="v ${valCls}"${valStyle ? ` style="${valStyle}"` : ""}>${valueHtml}</span>
+    </div>
+  `;
+
   if (stageNum === 2 && mk) {
     document.getElementById("det-action-bucket").textContent = mk.action_group || cy.cycle_action;
-    document.getElementById("trade-plan-kv").innerHTML = `
-      <span class="k">Nhãn phân loại GĐ 2</span><span class="v" style="font-size:11px;max-width:210px;">${mk.markup_label || "--"}</span>
-      <span class="k">Hỗ trợ động / Hộp tái TL</span><span class="v mono pos">${mk.support_level}</span>
-      <span class="k">Kháng cự tiếp diễn</span><span class="v mono warn">${mk.resistance_level} (${fmtSign(mk.dist_to_resistance_pct)})</span>
-      <span class="k">Độ sâu chỉnh / Co hẹp KL</span><span class="v mono">${mk.pullback_depth_pct}% • ${mk.pullback_vol_contraction}x</span>
-      <span class="k">Mở rộng vs MA20 / MA50</span><span class="v mono">${fmtSign(mk.ext_ma20_pct)} / ${fmtSign(mk.ext_ma50_pct)}</span>
-      <span class="k">Trailing (Chandelier/MA20/50)</span><span class="v mono" style="color:var(--cyan);">${mk.trailing_chandelier} / ${mk.trailing_ma20} / ${mk.trailing_ma50}</span>
-      <span class="k">Điểm vô hiệu hóa (Rủi ro SL)</span><span class="v mono neg">${mk.invalidation_price} (-${mk.stop_dist_pct}%)</span>
-      <span class="k">Mục tiêu tiếp diễn & R:R</span><span class="v mono" style="color:var(--cyan);">${mk.target_low} – ${mk.target_high} (${mk.expected_rr}x)</span>
-    `;
+    document.getElementById("trade-plan-kv").innerHTML = [
+      kvRow("Nhãn GĐ 2", mk.markup_label || "--", "", "font-size:11px;"),
+      kvRow("Hỗ trợ / Hộp tái TL", mk.support_level, "mono pos"),
+      kvRow("Kháng cự tiếp diễn", `${mk.resistance_level} (${fmtSign(mk.dist_to_resistance_pct)})`, "mono warn"),
+      kvRow("Độ sâu chỉnh / KL", `${mk.pullback_depth_pct}% • ${mk.pullback_vol_contraction}x`, "mono"),
+      kvRow("Mở rộng MA20 / MA50", `${fmtSign(mk.ext_ma20_pct)} / ${fmtSign(mk.ext_ma50_pct)}`, "mono"),
+      kvRow("Trailing (Ch / 20 / 50)", `${mk.trailing_chandelier} / ${mk.trailing_ma20} / ${mk.trailing_ma50}`, "mono", "color:var(--cyan);"),
+      kvRow("Vô hiệu hóa (SL%)", `${mk.invalidation_price} (-${mk.stop_dist_pct}%)`, "mono neg"),
+      kvRow("Mục tiêu & R:R", `${mk.target_low} – ${mk.target_high} (${mk.expected_rr}x)`, "mono", "color:var(--cyan);"),
+    ].join("");
     document.getElementById("det-confirm-rule").innerHTML =
       `<strong>Điều kiện tiếp diễn:</strong> Ưu tiên giải ngân ở vùng BUEC / cuối hộp Tái tích lũy (KL chỉnh ≤ 0.75x nhịp đẩy, cách SL ≤ 10%); nâng chặn lãi theo ${mk.trailing_method} (${mk.trailing_stop}).`;
   } else if (stageNum === 3 && d3) {
     document.getElementById("det-action-bucket").textContent = d3.action_group || cy.cycle_action;
-    document.getElementById("trade-plan-kv").innerHTML = `
-      <span class="k">Nhãn phân phối GĐ 3</span><span class="v" style="font-size:11px;max-width:210px;">${d3.dist_label || "--"}</span>
-      <span class="k">Hỗ trợ đáy hộp (AR)</span><span class="v mono warn">${d3.support_level} (cách đáy ${fmtSign(d3.dist_to_support_pct)})</span>
-      <span class="k">Kháng cự đỉnh hộp (BC)</span><span class="v mono">${d3.resistance_level} (${d3.box_window} phiên)</span>
-      <span class="k">KL Giảm/Tăng • Trùng Tái TL</span><span class="v mono">${d3.down_up_vol_ratio}x • ${d3.reaccum_overlap_pct}%</span>
-      <span class="k">Ngưỡng kích hoạt Breakdown</span><span class="v mono neg">${d3.breakdown_trigger}</span>
-      <span class="k">Trạng thái Phase E</span><span class="v" style="font-size:11px;">${d3.substate_vi || "--"}</span>
-      <span class="k">Hỗ trợ kế tiếp nếu gãy</span><span class="v mono neg">${d3.next_support} (${fmtSign(d3.est_downside_pct)})</span>
-      <span class="k">Điểm vô hiệu hóa phân phối</span><span class="v mono pos">&gt; ${d3.invalidation_price}</span>
-    `;
+    document.getElementById("trade-plan-kv").innerHTML = [
+      kvRow("Nhãn GĐ 3", d3.dist_label || "--", "", "font-size:11px;"),
+      kvRow("Hỗ trợ đáy hộp (AR)", `${d3.support_level} (cách ${fmtSign(d3.dist_to_support_pct)})`, "mono warn"),
+      kvRow("Kháng cự đỉnh (BC)", `${d3.resistance_level} (${d3.box_window}p)`, "mono"),
+      kvRow("KL Giảm/Tăng • Overlap", `${d3.down_up_vol_ratio}x • ${d3.reaccum_overlap_pct}%`, "mono"),
+      kvRow("Ngưỡng Breakdown", d3.breakdown_trigger, "mono neg"),
+      kvRow("Trạng thái Phase E", d3.substate_vi || "--", "", "font-size:11px;"),
+      kvRow("Hỗ trợ kế tiếp", `${d3.next_support} (${fmtSign(d3.est_downside_pct)})`, "mono neg"),
+      kvRow("Hủy kịch bản PP", `&gt; ${d3.invalidation_price}`, "mono pos"),
+    ].join("");
     document.getElementById("det-confirm-rule").innerHTML =
       `<strong>Điều kiện xác nhận Breakdown:</strong> ${d3.confirm_rule}. HOSE không bán khống cơ sở — ưu tiên hạ tỷ trọng / bảo vệ thành quả.`;
   } else if (stageNum === 4 && md) {
     document.getElementById("det-action-bucket").textContent = md.action_note || cy.cycle_action;
-    document.getElementById("trade-plan-kv").innerHTML = `
-      <span class="k">Nhãn Đè giá GĐ 4</span><span class="v" style="font-size:11px;max-width:210px;">${md.markdown_label || "--"}</span>
-      <span class="k">Kháng cự bẫy hồi (Trap)</span><span class="v mono warn">${md.bounce_trap_resistance}</span>
-      <span class="k">Đáy hỗ trợ bị đe dọa</span><span class="v mono neg">${md.threatened_low} (cách đáy ${fmtSign(md.dist_to_low_pct)})</span>
-      <span class="k">Độ dốc MA20 (5p) / MA50 (10p)</span><span class="v mono neg">${fmtSign(md.ma20_slope_5d)} / ${fmtSign(md.ma50_slope_10d)}</span>
-      <span class="k">Giảm &gt;4% (30p) / Sàn (20p)</span><span class="v mono neg">${md.heavy_down_days_30} phiên / ${md.floor_days_20} phiên</span>
-      <span class="k">Tỷ lệ KL Hồi / KL Giảm</span><span class="v mono">${md.up_down_vol_ratio}x</span>
-      <span class="k">Điểm Kiệt sức bán (Exhaustion)</span><span class="v mono" style="color:#c084fc;">${md.exhaustion_score}/100</span>
-      <span class="k">Ngưỡng hủy xu hướng giảm</span><span class="v mono pos">&gt; ${md.invalidation_price}</span>
-    `;
+    document.getElementById("trade-plan-kv").innerHTML = [
+      kvRow("Nhãn GĐ 4", md.markdown_label || "--", "", "font-size:11px;"),
+      kvRow("Kháng cự bẫy hồi", md.bounce_trap_resistance, "mono warn"),
+      kvRow("Đáy bị đe dọa", `${md.threatened_low} (cách ${fmtSign(md.dist_to_low_pct)})`, "mono neg"),
+      kvRow("Dốc MA20 / MA50", `${fmtSign(md.ma20_slope_5d)} / ${fmtSign(md.ma50_slope_10d)}`, "mono neg"),
+      kvRow("Giảm &gt;4% / Sàn", `${md.heavy_down_days_30}p (30p) / ${md.floor_days_20}p (20p)`, "mono neg"),
+      kvRow("KL Hồi / KL Giảm", `${md.up_down_vol_ratio}x`, "mono"),
+      kvRow("Điểm Kiệt sức bán", `${md.exhaustion_score}/100`, "mono", "color:#c084fc;"),
+      kvRow("Hủy xu hướng giảm", `&gt; ${md.invalidation_price}`, "mono pos"),
+    ].join("");
     const missPa = (md.missing_phase_a && md.missing_phase_a.length) ? md.missing_phase_a.join(" • ") : "Tuyệt đối không bắt dao rơi — đứng ngoài chờ tạo nền Phase A.";
     document.getElementById("det-confirm-rule").innerHTML = `<strong>Nguyên tắc an toàn GĐ 4:</strong> ${missPa}`;
   } else {
     document.getElementById("det-action-bucket").textContent = detail.wyckoff.action_bucket;
-    document.getElementById("trade-plan-kv").innerHTML = `
-      <span class="k">Vùng hỗ trợ nền</span><span class="v mono pos">${lv.support_low} – ${lv.support_high}</span>
-      <span class="k">Vùng kháng cự nền</span><span class="v mono warn">${lv.resistance_low} – ${lv.resistance_high}</span>
-      <span class="k">Khoảng cách đến KC</span><span class="v mono">${fmtSign(lv.dist_to_resistance_pct)}</span>
-      <span class="k">Vùng kích hoạt breakout</span><span class="v mono">${lv.trigger_low} – ${lv.trigger_high}</span>
-      <span class="k">Điểm vô hiệu hóa</span><span class="v mono neg">${lv.invalidation}</span>
-      <span class="k">Vùng dừng lỗ tham khảo</span><span class="v mono neg">${lv.stop_low} – ${lv.stop_high}</span>
-      <span class="k">Vùng mục tiêu tham khảo</span><span class="v mono" style="color:var(--cyan);">${lv.target_low} – ${lv.target_high}</span>
-      <span class="k">Tỷ lệ Lợi nhuận / Rủi ro</span><span class="v mono">${lv.expected_rr}x</span>
-    `;
+    document.getElementById("trade-plan-kv").innerHTML = [
+      kvRow("Vùng hỗ trợ nền", `${lv.support_low} – ${lv.support_high}`, "mono pos"),
+      kvRow("Vùng kháng cự nền", `${lv.resistance_low} – ${lv.resistance_high}`, "mono warn"),
+      kvRow("Khoảng cách đến KC", fmtSign(lv.dist_to_resistance_pct), "mono"),
+      kvRow("Vùng kích hoạt nổ", `${lv.trigger_low} – ${lv.trigger_high}`, "mono"),
+      kvRow("Điểm vô hiệu hóa", lv.invalidation, "mono neg"),
+      kvRow("Vùng dừng lỗ", `${lv.stop_low} – ${lv.stop_high}`, "mono neg"),
+      kvRow("Vùng mục tiêu", `${lv.target_low} – ${lv.target_high}`, "mono", "color:var(--cyan);"),
+      kvRow("Tỷ lệ R / R", `${lv.expected_rr}x`, "mono"),
+    ].join("");
     document.getElementById("det-confirm-rule").innerHTML = `<strong>Điều kiện xác nhận:</strong> ${lv.confirm_rule}`;
   }
 
@@ -767,23 +774,27 @@ function renderStockChartAndDetails(detail) {
   }
   document.getElementById("det-warnings-box").textContent = warnList.length ? `Bộ lọc tín hiệu giả / Cảnh báo: ${warnList.join(" • ")}` : "";
 
-  // Derived HOSE Indicators & Institutional Flows KV (Section 1.1)
+  // Derived HOSE Indicators & Institutional Flows KV (Section 1.1) — tidy 2-col wide card
   const sm = detail.summary;
   document.getElementById("det-ssi-bu").textContent =
     sm.ssi_bu_ratio_latest !== null ? `Mua chủ động ${sm.ssi_bu_ratio_latest}% (phiên cuối)` : "Chỉ có OHLCV";
   const clvPct = sm.clv_latest !== undefined ? `${Math.round(sm.clv_latest * 100)}%` : "--";
-  document.getElementById("metrics-flow-kv").innerHTML = `
-    <span class="k">MA20 / MA50 / MA100 / MA200</span><span class="v mono">${sm.ma20} / ${sm.ma50} / ${sm.ma100 ?? "--"} / ${sm.ma200 ?? "--"}</span>
-    <span class="k">Độ dốc MA20 / MA50 / MA100</span><span class="v mono">${fmtSign(sm.ma20_slope_5d)} / ${fmtSign(sm.ma50_slope_10d)} / ${fmtSign(sm.ma100_slope_10d)}</span>
-    <span class="k">Độ mở rộng vs MA20 / MA50</span><span class="v mono">${fmtSign(sm.ext_ma20_pct)} / ${fmtSign(sm.ext_ma50_pct)}</span>
-    <span class="k">CLV đóng nến / RSI(14) / ATR%</span><span class="v mono">${clvPct} • ${sm.rsi14} • ${sm.atr_pct}%</span>
-    <span class="k">RS Rank (20p / 60p) • Dốc RS</span><span class="v mono">${sm.rs_rank_20d ?? "--"}% / ${sm.rs_rank_60d ?? "--"}% • ${fmtSign(sm.rs_slope_10d)}</span>
-    <span class="k">Bộ đếm 20p: PP / Trần / Sàn</span><span class="v mono">${sm.dist_days_20 ?? 0} PP • ${sm.ceil_days_20 ?? 0} Trần • ${sm.floor_days_20 ?? 0} Sàn</span>
-    <span class="k">GTGD TB20 &amp; KL cuối / TB20</span><span class="v mono">${sm.adtv20_bn} tỷ • ${sm.vol_ratio20}x</span>
-    <span class="k">Ngoại / Tự doanh ròng 20p</span><span class="v mono"><span class="${sm.foreign_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.foreign_net_20d_bn, 1, "tỷ")}</span> / <span class="${sm.prop_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.prop_net_20d_bn, 1, "tỷ")}</span></span>
-    <span class="k">Sức chịu phiên VNI giảm</span><span class="v mono ${sm.down_mkt_resilience >= 0 ? "pos" : "neg"}">${fmtSign(sm.down_mkt_resilience, 2, "%/p")}</span>
-    <span class="k">Cycle Router (Hysteresis)</span><span class="v" style="font-size:11px;">${cy.transition_note || "--"}${sm.ex_div_recent ? " • Có GDKHQ gần đây" : ""}</span>
-  `;
+  document.getElementById("metrics-flow-kv").innerHTML = [
+    kvRow("MA20 / 50 / 100 / 200", `${sm.ma20} / ${sm.ma50} / ${sm.ma100 ?? "--"} / ${sm.ma200 ?? "--"}`, "mono"),
+    kvRow("Độ dốc MA20 / 50 / 100", `${fmtSign(sm.ma20_slope_5d)} / ${fmtSign(sm.ma50_slope_10d)} / ${fmtSign(sm.ma100_slope_10d)}`, "mono"),
+    kvRow("Mở rộng MA20 / MA50", `${fmtSign(sm.ext_ma20_pct)} / ${fmtSign(sm.ext_ma50_pct)}`, "mono"),
+    kvRow("CLV / RSI(14) / ATR%", `${clvPct} • ${sm.rsi14} • ${sm.atr_pct}%`, "mono"),
+    kvRow("RS Rank (20p / 60p) • Dốc", `${sm.rs_rank_20d ?? "--"}% / ${sm.rs_rank_60d ?? "--"}% • ${fmtSign(sm.rs_slope_10d)}`, "mono"),
+    kvRow("20p: PP / Trần / Sàn", `${sm.dist_days_20 ?? 0} PP • ${sm.ceil_days_20 ?? 0} Trần • ${sm.floor_days_20 ?? 0} Sàn`, "mono"),
+    kvRow("GTGD TB20 & KL/TB20", `${sm.adtv20_bn} tỷ • ${sm.vol_ratio20}x`, "mono"),
+    kvRow(
+      "Ngoại / Tự doanh (20p)",
+      `<span class="${sm.foreign_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.foreign_net_20d_bn, 1, " tỷ")}</span> / <span class="${sm.prop_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.prop_net_20d_bn, 1, " tỷ")}</span>`,
+      "mono"
+    ),
+    kvRow("Sức chịu VNI giảm", fmtSign(sm.down_mkt_resilience, 2, "%/p"), `mono ${sm.down_mkt_resilience >= 0 ? "pos" : "neg"}`),
+    kvRow("Cycle Router", `${cy.transition_note || "--"}${sm.ex_div_recent ? " • GDKHQ" : ""}`, "", "font-size:11px;"),
+  ].join("");
 
   // Unified 5-Card Phase A -> E checklist for active Stage (1..4)
   const cardsHeadingEl = document.getElementById("phase-cards-heading");
