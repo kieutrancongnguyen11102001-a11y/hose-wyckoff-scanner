@@ -483,7 +483,35 @@ function renderStockChartAndDetails(detail) {
   pBadge.title = cy.cycle_phase_desc || "";
 
   const preBoBadge = document.getElementById("det-prebo-badge");
-  preBoBadge.style.display = (stageNum === 1 && detail.wyckoff.is_pre_breakout) ? "inline-block" : "none";
+  if (stageNum === 1 && detail.wyckoff.is_pre_breakout) {
+    preBoBadge.style.display = "inline-block";
+    preBoBadge.textContent = "PRE-BREAKOUT";
+    preBoBadge.style.background = "var(--emerald-soft)";
+    preBoBadge.style.color = "var(--emerald)";
+  } else if (stageNum === 2 && cy.markup && cy.markup.is_continuation) {
+    preBoBadge.style.display = "inline-block";
+    preBoBadge.textContent = "CONTINUATION";
+    preBoBadge.style.background = "var(--cyan-soft)";
+    preBoBadge.style.color = "var(--cyan)";
+  } else if (stageNum === 3 && cy.distribution_v4 && cy.distribution_v4.is_pre_breakdown) {
+    preBoBadge.style.display = "inline-block";
+    preBoBadge.textContent = "PRE-BREAKDOWN";
+    preBoBadge.style.background = "rgba(249, 115, 22, 0.2)";
+    preBoBadge.style.color = "#fb923c";
+  } else if (stageNum === 4 && cy.markdown) {
+    preBoBadge.style.display = "inline-block";
+    if (cy.markdown.group_type === "LATE_MARKDOWN_WATCHLIST") {
+      preBoBadge.textContent = "WATCHLIST KIỆT SỨC";
+      preBoBadge.style.background = "rgba(168, 85, 247, 0.2)";
+      preBoBadge.style.color = "#c084fc";
+    } else {
+      preBoBadge.textContent = "BLACKLIST ĐÈ GIÁ";
+      preBoBadge.style.background = "var(--rose-soft)";
+      preBoBadge.style.color = "var(--rose)";
+    }
+  } else {
+    preBoBadge.style.display = "none";
+  }
 
   const admBadge = document.getElementById("det-admin-badge");
   if (detail.admin_status && detail.admin_status !== "NRM") {
@@ -600,78 +628,167 @@ function renderStockChartAndDetails(detail) {
     if (el) el.textContent = `${ph}: ${guide[ph] || ph}`;
   });
 
-  // Score breakdown bars
-  const scoreItems = [
-    ["1. Cấu trúc nền & thời gian", detail.scores.base_structure, 20],
-    ["2. Suy yếu áp lực bán", detail.scores.selling_weakness, 20],
-    ["3. Hành vi KL & cung cầu", detail.scores.volume_supply_demand, 15],
-    ["4. Đáy cao dần & gần kháng cự", detail.scores.hl_and_proximity, 15],
-    ["5. Sức mạnh tương đối (RS)", detail.scores.relative_strength, 10],
-    ["6. Dấu hiệu SOS / LPS / Spring", detail.scores.sos_lps_breakout, 10],
-    ["7. Thanh khoản & R/R", detail.scores.liquidity_rr, 10],
-  ];
-  document.getElementById("det-band-short").textContent = detail.wyckoff.stage_label;
-  document.getElementById("score-bars-container").innerHTML = scoreItems
+  // Dynamic 4-Stage 100-point Rubric (Bộ 1..Bộ 4) + mandatory sub-indicators
+  const rubric = cy.stage_rubric || null;
+  const rubricTitleEl = document.getElementById("det-rubric-title");
+  if (rubricTitleEl) {
+    rubricTitleEl.textContent = rubric ? rubric.rubric_title : "Bộ 1 — Thang 100 điểm Tích lũy (GĐ 1)";
+  }
+  document.getElementById("det-band-short").textContent = rubric ? rubric.band : detail.wyckoff.stage_label;
+
+  const rubricBars = rubric && Array.isArray(rubric.bars)
+    ? rubric.bars.map((b, i) => [`${i + 1}. ${b.label}`, b.val, b.max])
+    : [
+        ["1. Cấu trúc nền & thời gian", detail.scores.base_structure, 20],
+        ["2. Suy yếu áp lực bán", detail.scores.selling_weakness, 20],
+        ["3. Hành vi KL & cung cầu", detail.scores.volume_supply_demand, 15],
+        ["4. Đáy cao dần & gần kháng cự", detail.scores.hl_and_proximity, 15],
+        ["5. Sức mạnh tương đối (RS)", detail.scores.relative_strength, 10],
+        ["6. Dấu hiệu SOS / LPS / Spring", detail.scores.sos_lps_breakout, 10],
+        ["7. Thanh khoản & R/R", detail.scores.liquidity_rr, 10],
+      ];
+  const isRiskRubric = Boolean(rubric && rubric.is_risk_rubric);
+  document.getElementById("score-bars-container").innerHTML = rubricBars
     .map(([lbl, val, max]) => {
-      const pct = Math.min(100, (val / max) * 100);
+      const pct = Math.min(100, (val / Math.max(max, 1)) * 100);
       return `
         <div class="score-bar-row">
           <div class="score-bar-head"><span>${lbl}</span><strong class="mono">${val}/${max}</strong></div>
-          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <div class="bar-track"><div class="bar-fill ${isRiskRubric ? "bar-fill-risk" : ""}" style="width:${pct}%"></div></div>
         </div>
       `;
     })
     .join("");
-  document.getElementById("det-bd-risk").textContent = `${detail.scores.breakdown_risk}/100`;
-  document.getElementById("det-dist-risk").textContent = `${detail.scores.distribution_risk}/100`;
 
-  // Trade plan KV
+  const exhWrap = document.getElementById("det-exhaustion-bar-wrap");
+  if (exhWrap) {
+    if (rubric && rubric.exhaustion_score !== null && rubric.exhaustion_score !== undefined) {
+      const exVal = Number(rubric.exhaustion_score);
+      exhWrap.innerHTML = `
+        <div style="margin-top:8px;padding-top:7px;border-top:1px dashed var(--border);">
+          <div class="score-bar-head">
+            <span style="color:#c084fc;font-weight:600;">Chỉ số phụ bắt buộc: Điểm Kiệt sức bán (chuẩn ≥ 70 chuyển GĐ 1)</span>
+            <strong class="mono" style="color:${exVal >= 70 ? "var(--emerald)" : "#c084fc"};">${exVal.toFixed(1)}/100</strong>
+          </div>
+          <div class="bar-track"><div class="bar-fill bar-fill-exhaust" style="width:${Math.min(100, exVal)}%"></div></div>
+        </div>
+      `;
+    } else {
+      exhWrap.innerHTML = "";
+    }
+  }
+
+  const footerEl = document.getElementById("det-rubric-footer");
+  if (footerEl) {
+    const subs = rubric && Array.isArray(rubric.sub_metrics)
+      ? rubric.sub_metrics
+      : [
+          { label: "Rủi ro gãy nền", value: `${detail.scores.breakdown_risk}/100`, warn: detail.scores.breakdown_risk >= 45 },
+          { label: "Rủi ro phân phối", value: `${detail.scores.distribution_risk}/100`, warn: detail.scores.distribution_risk >= 45 },
+        ];
+    footerEl.innerHTML = subs
+      .map((s) => `<span>${s.label}: <strong class="mono ${s.warn ? "warn" : ""}">${s.value}</strong></span>`)
+      .join("");
+  }
+
+  const crossEl = document.getElementById("det-cross-check-note");
+  if (crossEl) {
+    crossEl.textContent = rubric && rubric.cross_check ? rubric.cross_check : "";
+    crossEl.style.display = rubric && rubric.cross_check ? "block" : "none";
+  }
+
+  // Stage-specific Technical & Risk Plan KV
   const lv = detail.levels;
-  document.getElementById("det-action-bucket").textContent = detail.wyckoff.action_bucket;
-  document.getElementById("trade-plan-kv").innerHTML = `
-    <span class="k">Vùng hỗ trợ nền</span><span class="v mono pos">${lv.support_low} – ${lv.support_high}</span>
-    <span class="k">Vùng kháng cự nền</span><span class="v mono warn">${lv.resistance_low} – ${lv.resistance_high}</span>
-    <span class="k">Khoảng cách đến KC</span><span class="v mono">${fmtSign(lv.dist_to_resistance_pct)}</span>
-    <span class="k">Vùng kích hoạt breakout</span><span class="v mono">${lv.trigger_low} – ${lv.trigger_high}</span>
-    <span class="k">Điểm vô hiệu hóa</span><span class="v mono neg">${lv.invalidation}</span>
-    <span class="k">Vùng dừng lỗ tham khảo</span><span class="v mono neg">${lv.stop_low} – ${lv.stop_high}</span>
-    <span class="k">Vùng mục tiêu tham khảo</span><span class="v mono" style="color:var(--cyan);">${lv.target_low} – ${lv.target_high}</span>
-    <span class="k">Tỷ lệ Lợi nhuận / Rủi ro</span><span class="v mono">${lv.expected_rr}x</span>
-  `;
-  document.getElementById("det-confirm-rule").innerHTML = `<strong>Điều kiện xác nhận:</strong> ${lv.confirm_rule}`;
-  const warnList = [...(lv.disqualify_reasons || []), ...(lv.warnings || [])];
+  const mk = cy.markup || null;
+  const d3 = cy.distribution_v4 || null;
+  const md = cy.markdown || null;
+
+  if (stageNum === 2 && mk) {
+    document.getElementById("det-action-bucket").textContent = mk.action_group || cy.cycle_action;
+    document.getElementById("trade-plan-kv").innerHTML = `
+      <span class="k">Nhãn phân loại GĐ 2</span><span class="v" style="font-size:11px;max-width:210px;">${mk.markup_label || "--"}</span>
+      <span class="k">Hỗ trợ động / Hộp tái TL</span><span class="v mono pos">${mk.support_level}</span>
+      <span class="k">Kháng cự tiếp diễn</span><span class="v mono warn">${mk.resistance_level} (${fmtSign(mk.dist_to_resistance_pct)})</span>
+      <span class="k">Độ sâu chỉnh / Co hẹp KL</span><span class="v mono">${mk.pullback_depth_pct}% • ${mk.pullback_vol_contraction}x</span>
+      <span class="k">Mở rộng vs MA20 / MA50</span><span class="v mono">${fmtSign(mk.ext_ma20_pct)} / ${fmtSign(mk.ext_ma50_pct)}</span>
+      <span class="k">Trailing (Chandelier/MA20/50)</span><span class="v mono" style="color:var(--cyan);">${mk.trailing_chandelier} / ${mk.trailing_ma20} / ${mk.trailing_ma50}</span>
+      <span class="k">Điểm vô hiệu hóa (Rủi ro SL)</span><span class="v mono neg">${mk.invalidation_price} (-${mk.stop_dist_pct}%)</span>
+      <span class="k">Mục tiêu tiếp diễn & R:R</span><span class="v mono" style="color:var(--cyan);">${mk.target_low} – ${mk.target_high} (${mk.expected_rr}x)</span>
+    `;
+    document.getElementById("det-confirm-rule").innerHTML =
+      `<strong>Điều kiện tiếp diễn:</strong> Ưu tiên giải ngân ở vùng BUEC / cuối hộp Tái tích lũy (KL chỉnh ≤ 0.75x nhịp đẩy, cách SL ≤ 10%); nâng chặn lãi theo ${mk.trailing_method} (${mk.trailing_stop}).`;
+  } else if (stageNum === 3 && d3) {
+    document.getElementById("det-action-bucket").textContent = d3.action_group || cy.cycle_action;
+    document.getElementById("trade-plan-kv").innerHTML = `
+      <span class="k">Nhãn phân phối GĐ 3</span><span class="v" style="font-size:11px;max-width:210px;">${d3.dist_label || "--"}</span>
+      <span class="k">Hỗ trợ đáy hộp (AR)</span><span class="v mono warn">${d3.support_level} (cách đáy ${fmtSign(d3.dist_to_support_pct)})</span>
+      <span class="k">Kháng cự đỉnh hộp (BC)</span><span class="v mono">${d3.resistance_level} (${d3.box_window} phiên)</span>
+      <span class="k">KL Giảm/Tăng • Trùng Tái TL</span><span class="v mono">${d3.down_up_vol_ratio}x • ${d3.reaccum_overlap_pct}%</span>
+      <span class="k">Ngưỡng kích hoạt Breakdown</span><span class="v mono neg">${d3.breakdown_trigger}</span>
+      <span class="k">Trạng thái Phase E</span><span class="v" style="font-size:11px;">${d3.substate_vi || "--"}</span>
+      <span class="k">Hỗ trợ kế tiếp nếu gãy</span><span class="v mono neg">${d3.next_support} (${fmtSign(d3.est_downside_pct)})</span>
+      <span class="k">Điểm vô hiệu hóa phân phối</span><span class="v mono pos">&gt; ${d3.invalidation_price}</span>
+    `;
+    document.getElementById("det-confirm-rule").innerHTML =
+      `<strong>Điều kiện xác nhận Breakdown:</strong> ${d3.confirm_rule}. HOSE không bán khống cơ sở — ưu tiên hạ tỷ trọng / bảo vệ thành quả.`;
+  } else if (stageNum === 4 && md) {
+    document.getElementById("det-action-bucket").textContent = md.action_note || cy.cycle_action;
+    document.getElementById("trade-plan-kv").innerHTML = `
+      <span class="k">Nhãn Đè giá GĐ 4</span><span class="v" style="font-size:11px;max-width:210px;">${md.markdown_label || "--"}</span>
+      <span class="k">Kháng cự bẫy hồi (Trap)</span><span class="v mono warn">${md.bounce_trap_resistance}</span>
+      <span class="k">Đáy hỗ trợ bị đe dọa</span><span class="v mono neg">${md.threatened_low} (cách đáy ${fmtSign(md.dist_to_low_pct)})</span>
+      <span class="k">Độ dốc MA20 (5p) / MA50 (10p)</span><span class="v mono neg">${fmtSign(md.ma20_slope_5d)} / ${fmtSign(md.ma50_slope_10d)}</span>
+      <span class="k">Giảm &gt;4% (30p) / Sàn (20p)</span><span class="v mono neg">${md.heavy_down_days_30} phiên / ${md.floor_days_20} phiên</span>
+      <span class="k">Tỷ lệ KL Hồi / KL Giảm</span><span class="v mono">${md.up_down_vol_ratio}x</span>
+      <span class="k">Điểm Kiệt sức bán (Exhaustion)</span><span class="v mono" style="color:#c084fc;">${md.exhaustion_score}/100</span>
+      <span class="k">Ngưỡng hủy xu hướng giảm</span><span class="v mono pos">&gt; ${md.invalidation_price}</span>
+    `;
+    const missPa = (md.missing_phase_a && md.missing_phase_a.length) ? md.missing_phase_a.join(" • ") : "Tuyệt đối không bắt dao rơi — đứng ngoài chờ tạo nền Phase A.";
+    document.getElementById("det-confirm-rule").innerHTML = `<strong>Nguyên tắc an toàn GĐ 4:</strong> ${missPa}`;
+  } else {
+    document.getElementById("det-action-bucket").textContent = detail.wyckoff.action_bucket;
+    document.getElementById("trade-plan-kv").innerHTML = `
+      <span class="k">Vùng hỗ trợ nền</span><span class="v mono pos">${lv.support_low} – ${lv.support_high}</span>
+      <span class="k">Vùng kháng cự nền</span><span class="v mono warn">${lv.resistance_low} – ${lv.resistance_high}</span>
+      <span class="k">Khoảng cách đến KC</span><span class="v mono">${fmtSign(lv.dist_to_resistance_pct)}</span>
+      <span class="k">Vùng kích hoạt breakout</span><span class="v mono">${lv.trigger_low} – ${lv.trigger_high}</span>
+      <span class="k">Điểm vô hiệu hóa</span><span class="v mono neg">${lv.invalidation}</span>
+      <span class="k">Vùng dừng lỗ tham khảo</span><span class="v mono neg">${lv.stop_low} – ${lv.stop_high}</span>
+      <span class="k">Vùng mục tiêu tham khảo</span><span class="v mono" style="color:var(--cyan);">${lv.target_low} – ${lv.target_high}</span>
+      <span class="k">Tỷ lệ Lợi nhuận / Rủi ro</span><span class="v mono">${lv.expected_rr}x</span>
+    `;
+    document.getElementById("det-confirm-rule").innerHTML = `<strong>Điều kiện xác nhận:</strong> ${lv.confirm_rule}`;
+  }
+
+  const stageFalseNotes = rubric && Array.isArray(rubric.false_signal_warnings) ? rubric.false_signal_warnings : [];
+  const warnList = [...new Set([...stageFalseNotes, ...(lv.disqualify_reasons || []), ...(lv.warnings || [])])];
   if (detail.upcoming_events && detail.upcoming_events.length) {
     warnList.push(`Sự kiện sắp tới: ${detail.upcoming_events.join("; ")}`);
   }
-  document.getElementById("det-warnings-box").textContent = warnList.length ? `Lưu ý: ${warnList.join(" • ")}` : "";
+  document.getElementById("det-warnings-box").textContent = warnList.length ? `Bộ lọc tín hiệu giả / Cảnh báo: ${warnList.join(" • ")}` : "";
 
-  // Indicators & Flows KV
+  // Derived HOSE Indicators & Institutional Flows KV (Section 1.1)
   const sm = detail.summary;
   document.getElementById("det-ssi-bu").textContent =
     sm.ssi_bu_ratio_latest !== null ? `Mua chủ động ${sm.ssi_bu_ratio_latest}% (phiên cuối)` : "Chỉ có OHLCV";
-  const extraFlowHtml = cy.primary_cycle
-    ? `
-      <span class="k">Mở rộng MA20 / Climax Risk</span><span class="v mono">${fmtSign(cy.markup && cy.markup.ext_ma20_pct, 1)} • ${cy.markup ? cy.markup.climax_risk : "--"}/100</span>
-      <span class="k">Trailing Stop (Chandelier/MA20)</span><span class="v mono" style="color:var(--cyan);">${cy.trailing_stop || "--"} (${cy.trailing_ma20 || "--"})</span>
-      <span class="k">Rủi ro GĐ3 / GĐ4 / Kiệt sức</span><span class="v mono">${cy.distribution_v4 ? cy.distribution_v4.score : "--"} / ${cy.markdown ? cy.markdown.risk_score : "--"} / ${cy.markdown ? cy.markdown.exhaustion_score : "--"}</span>
-      <span class="k">Cơ chế chuyển pha (Hysteresis)</span><span class="v" style="font-size:11px;">${cy.transition_note || "--"}</span>
-    `
-    : "";
+  const clvPct = sm.clv_latest !== undefined ? `${Math.round(sm.clv_latest * 100)}%` : "--";
   document.getElementById("metrics-flow-kv").innerHTML = `
-    <span class="k">MA20 / MA50 / MA200</span><span class="v mono">${sm.ma20} / ${sm.ma50} / ${sm.ma200 ?? "N/A"}</span>
-    <span class="k">RSI(14) / ATR(14)</span><span class="v mono">${sm.rsi14} / ${sm.atr14} (${sm.atr_pct}%)</span>
-    <span class="k">GTGD TB20 phiên</span><span class="v mono">${sm.adtv20_bn} tỷ VND</span>
-    <span class="k">KL phiên cuối / TB20</span><span class="v mono">${sm.vol_ratio20}x (${Number(sm.avg_vol20).toLocaleString()} cp)</span>
-    <span class="k">Khối ngoại ròng 20p</span><span class="v mono ${sm.foreign_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.foreign_net_20d_bn, 2, " tỷ")}</span>
-    <span class="k">Tự doanh ròng 20p</span><span class="v mono ${sm.prop_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.prop_net_20d_bn, 2, " tỷ")}</span>
+    <span class="k">MA20 / MA50 / MA100 / MA200</span><span class="v mono">${sm.ma20} / ${sm.ma50} / ${sm.ma100 ?? "--"} / ${sm.ma200 ?? "--"}</span>
+    <span class="k">Độ dốc MA20 / MA50 / MA100</span><span class="v mono">${fmtSign(sm.ma20_slope_5d)} / ${fmtSign(sm.ma50_slope_10d)} / ${fmtSign(sm.ma100_slope_10d)}</span>
+    <span class="k">Độ mở rộng vs MA20 / MA50</span><span class="v mono">${fmtSign(sm.ext_ma20_pct)} / ${fmtSign(sm.ext_ma50_pct)}</span>
+    <span class="k">CLV đóng nến / RSI(14) / ATR%</span><span class="v mono">${clvPct} • ${sm.rsi14} • ${sm.atr_pct}%</span>
+    <span class="k">RS Rank (20p / 60p) • Dốc RS</span><span class="v mono">${sm.rs_rank_20d ?? "--"}% / ${sm.rs_rank_60d ?? "--"}% • ${fmtSign(sm.rs_slope_10d)}</span>
+    <span class="k">Bộ đếm 20p: PP / Trần / Sàn</span><span class="v mono">${sm.dist_days_20 ?? 0} PP • ${sm.ceil_days_20 ?? 0} Trần • ${sm.floor_days_20 ?? 0} Sàn</span>
+    <span class="k">GTGD TB20 &amp; KL cuối / TB20</span><span class="v mono">${sm.adtv20_bn} tỷ • ${sm.vol_ratio20}x</span>
+    <span class="k">Ngoại / Tự doanh ròng 20p</span><span class="v mono"><span class="${sm.foreign_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.foreign_net_20d_bn, 1, "tỷ")}</span> / <span class="${sm.prop_net_20d_bn >= 0 ? "pos" : "neg"}">${fmtSign(sm.prop_net_20d_bn, 1, "tỷ")}</span></span>
     <span class="k">Sức chịu phiên VNI giảm</span><span class="v mono ${sm.down_mkt_resilience >= 0 ? "pos" : "neg"}">${fmtSign(sm.down_mkt_resilience, 2, "%/p")}</span>
-    ${extraFlowHtml}
+    <span class="k">Cycle Router (Hysteresis)</span><span class="v" style="font-size:11px;">${cy.transition_note || "--"}${sm.ex_div_recent ? " • Có GDKHQ gần đây" : ""}</span>
   `;
 
   // Unified 5-Card Phase A -> E checklist for active Stage (1..4)
   const cardsHeadingEl = document.getElementById("phase-cards-heading");
   if (cardsHeadingEl) {
-    cardsHeadingEl.textContent = `${cyInfo.text} — Bằng chứng 5 Phase (Phase A → Phase E)`;
+    cardsHeadingEl.textContent = `${cyInfo.text} — Checklist dấu hiệu nhận biết 5 Phase (Phase A → Phase E)`;
   }
 
   const phaseCards = detail.phase_cards || [];
@@ -680,26 +797,37 @@ function renderStockChartAndDetails(detail) {
       const badgeCls = card.is_current
         ? cyInfo.cls
         : (card.has_evidence ? "badge-phase-D" : "badge-phase-Undef");
-      const badgeTxt = card.is_current
-        ? "Đang ở đây"
-        : (card.has_evidence ? "Đã xác nhận" : "Chưa rõ");
+      const countTag = card.total_checks ? ` (${card.passed_count}/${card.total_checks})` : "";
+      const badgeTxt = (card.status_badge || (card.is_current ? "PHA HIỆN TẠI" : (card.has_evidence ? "ĐÃ XÁC NHẬN" : "CHƯA RÕ"))) + countTag;
+      const itemsHtml = Array.isArray(card.items) && card.items.length
+        ? card.items
+            .map((it) => `
+              <div class="ev-item">
+                <span class="ev-icon ${it.ok ? "ev-ok" : "ev-no"}">${it.ok ? "✓" : "•"}</span>
+                <div>
+                  <div class="ev-item-title">${it.label}</div>
+                  <div class="ev-item-detail">${it.detail}</div>
+                </div>
+              </div>
+            `)
+            .join("")
+        : `
+          <div class="ev-item">
+            <span class="ev-icon ${card.has_evidence || card.is_current ? "ev-ok" : "ev-no"}">${card.has_evidence || card.is_current ? "✓" : "•"}</span>
+            <div><strong class="ev-item-title">Dữ liệu thực tế:</strong> ${card.evidence}</div>
+          </div>
+        `;
       const missHtml = card.missing
-        ? `<div class="ev-item"><span class="ev-icon ev-no">!</span><div><strong>Lưu ý:</strong> ${card.missing}</div></div>`
+        ? `<div class="phase-missing-note"><strong>! Điều kiện còn thiếu / Lưu ý:</strong> ${card.missing}</div>`
         : "";
       return `
         <div class="phase-box ${card.is_current ? "active-phase" : ""}">
           <div class="phase-box-head">
             <span>${card.phase} — ${card.title}</span>
-            <span class="badge ${badgeCls}">${badgeTxt}</span>
+            <span class="badge ${badgeCls}" style="white-space:nowrap;">${badgeTxt}</span>
           </div>
-          <div class="ev-item">
-            <span class="ev-icon ${card.has_evidence || card.is_current ? "ev-ok" : "ev-no"}">${card.has_evidence || card.is_current ? "✓" : "•"}</span>
-            <div>${card.summary}</div>
-          </div>
-          <div class="ev-item">
-            <span class="ev-icon ev-ok">•</span>
-            <div><strong style="color:#e2e8f0">Dữ liệu thực tế:</strong> ${card.evidence}</div>
-          </div>
+          <div class="phase-box-sub">${card.summary}</div>
+          ${itemsHtml}
           ${missHtml}
         </div>
       `;

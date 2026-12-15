@@ -8,8 +8,11 @@ import pandas as pd
 from chart_engine import build_wyckoff_chart_payload
 from config import DEFAULT_CONFIG
 from cycle_and_phase_classifier import (
+    CYCLE_STAGE_1,
     CYCLE_STAGE_2,
+    CYCLE_STAGE_3,
     CYCLE_STAGE_4,
+    build_stage_phase_cards,
     classify_cycle_and_phase,
 )
 from data_cleaning import StockMetadata, _clean_ohlcv_df
@@ -163,6 +166,20 @@ def test_stage4_markdown_blacklist_exhaustion_and_chart_payload():
     assert len(payload["phase_cards"]) == 5
     assert [c["phase"] for c in payload["phase_cards"]] == ["Phase A", "Phase B", "Phase C", "Phase D", "Phase E"]
     assert sum(1 for c in payload["phase_cards"] if c["is_current"]) == 1
+    for card in payload["phase_cards"]:
+        assert len(card["items"]) >= 3
+        assert card["total_checks"] == len(card["items"])
+        assert 0 <= card["passed_count"] <= card["total_checks"]
+        for it in card["items"]:
+            assert isinstance(it["ok"], bool)
+            assert it["label"] and it["detail"]
+    rubric = payload["cycle"]["stage_rubric"]
+    assert rubric["stage_num"] == 4
+    assert rubric["is_risk_rubric"] is True
+    assert sum(b["max"] for b in rubric["bars"]) == 100
+    assert rubric["exhaustion_score"] == cyc.markdown.exhaustion_score
+    assert "clv_latest" in payload["summary"]
+    assert "ma20_slope_5d" in payload["summary"]
     segs = payload["phase_segments"]
     assert len(segs) >= 1
     for i, sg in enumerate(segs):
@@ -172,3 +189,74 @@ def test_stage4_markdown_blacklist_exhaustion_and_chart_payload():
             assert segs[i - 1]["endDate"] < sg["startDate"]
     times = [m["time"] for m in payload["markers"]]
     assert times == sorted(times)
+
+
+def test_stage1_4_phase_checklists_rubrics_and_stage3_utad_sow():
+    n = 280
+    # Construct a Stage-3 top distribution box after +45% rally with BC, UTAD, and SOW
+    closes = np.linspace(15.0, 20.0, n)
+    closes[n - 100 : n - 45] = np.linspace(20.0, 30.0, 55)
+    for k in range(n - 45, n):
+        closes[k] = 28.8 + 1.4 * np.sin((k - (n - 45)) * 0.45)
+    opens = closes * 0.998
+    highs = np.maximum(opens, closes) * 1.015
+    lows = np.minimum(opens, closes) * 0.985
+    volumes = np.full(n, 450_000.0)
+    volumes[n - 45 :] = 620_000.0
+    # Inject Buying Climax at n-40
+    highs[n - 40] = 31.4
+    closes[n - 40] = 29.6
+    volumes[n - 40] = 1_250_000.0
+    # Inject UTAD false breakout above box top (~30.8) at n-8 followed by pullback & SOW
+    opens[n - 8] = 30.4
+    highs[n - 8] = 31.8
+    lows[n - 8] = 29.4
+    closes[n - 8] = 29.55
+    volumes[n - 8] = 1_100_000.0
+    # Inject SOW heavy down bar at n-3
+    opens[n - 3] = 29.1
+    highs[n - 3] = 29.2
+    lows[n - 3] = 27.5
+    closes[n - 3] = 27.6
+    volumes[n - 3] = 1_050_000.0
+    # Weak LPSY bounce at n-2..n-1
+    closes[n - 2] = 27.85
+    volumes[n - 2] = 310_000.0
+    closes[n - 1] = 27.70
+    volumes[n - 1] = 340_000.0
+    highs[n - 2 : n] = closes[n - 2 : n] * 1.006
+    lows[n - 2 : n] = closes[n - 2 : n] * 0.994
+
+    df = _make_df(closes, volumes, opens=opens, highs=highs, lows=lows)
+    dates = df["date"].tolist()
+    feat = compute_stock_features("DST", df, {d: 1200.0 for d in dates}, {d: 0.001 for d in dates})
+    meta = StockMetadata("DST", "Test Dist", "Chứng khoán", "Brokerage", "", "2020-01-01", True)
+    mkt = _mkt_up(dates[-1])
+
+    st = detect_all_structures(feat, n - 1, DEFAULT_CONFIG)
+    cyc = classify_cycle_and_phase(feat, n - 1, structures=st)
+    assert cyc.distribution_v4.utad_detected is True
+    assert cyc.distribution_v4.utad_vol_ratio >= 1.2
+    assert cyc.distribution_v4.sow_detected is True
+    assert cyc.distribution_v4.risk_score >= 50.0
+
+    # Verify build_stage_phase_cards produces >=3 items on all 5 phases across Stages 1, 2, 3, and 4
+    for forced_num, forced_cycle in [
+        (1, CYCLE_STAGE_1),
+        (2, CYCLE_STAGE_2),
+        (3, CYCLE_STAGE_3),
+        (4, CYCLE_STAGE_4),
+    ]:
+        cyc.primary_cycle = forced_cycle
+        cyc.cycle_stage_num = forced_num
+        cards = build_stage_phase_cards(cyc)
+        assert len(cards) == 5
+        for c in cards:
+            assert len(c["items"]) >= 3
+            assert c["status_badge"] in ("PHA HIỆN TẠI", "ĐÃ XÁC NHẬN", "CÓ DẤU HIỆU", "CHƯA XẢY RA")
+        risk = evaluate_stock_risk(feat, meta, st.accum_base, cyc.wyckoff, mkt, n - 1, DEFAULT_CONFIG)
+        sc = score_stock_candidate(feat, meta, st.accum_base, cyc.wyckoff, risk, mkt, n - 1, DEFAULT_CONFIG)
+        payload = build_wyckoff_chart_payload(feat, meta, st.accum_base, cyc.wyckoff, risk, sc, mkt, n - 1, lookback_bars=200, cycle_cls=cyc)
+        rb = payload["cycle"]["stage_rubric"]
+        assert rb["stage_num"] == forced_num
+        assert sum(b["max"] for b in rb["bars"]) == 100

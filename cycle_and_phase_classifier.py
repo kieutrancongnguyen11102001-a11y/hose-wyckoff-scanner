@@ -139,6 +139,13 @@ class PhaseAEvidence:
     prelim_resistance: float
     confidence: float
     missing_signals: List[str] = field(default_factory=list)
+    deceleration_ok: bool = False
+    has_ps: bool = False
+    has_sc: bool = False
+    sc_vol_ratio: float = 0.0
+    sc_clv: float = 0.0
+    ar_gain_pct: float = 0.0
+    st_vol_or_spread_shrinking: bool = False
 
 
 @dataclass
@@ -149,6 +156,9 @@ class PhaseBEvidence:
     selling_vol_shrinking: bool
     demand_improving: bool
     no_breakdown: bool
+    recovery_improving: bool = False
+    up_impulse_improving: bool = False
+    not_weak_downtrend_pause: bool = True
 
 
 @dataclass
@@ -164,6 +174,7 @@ class PhaseCEvidence:
     higher_low_detected: bool
     supply_dryup_days: int
     breakdown_hazard: bool
+    effort_no_drop_days: int = 0
 
 
 @dataclass
@@ -178,6 +189,8 @@ class PhaseDEvidence:
     ma_bullish_alignment: bool
     rs_improving: bool
     resistance_absorption: bool
+    shallow_pullback_after_sos: bool = False
+    no_deep_rejection_at_res: bool = False
 
 
 @dataclass
@@ -187,6 +200,9 @@ class PhaseEEvidence:
     breakout_vol_ratio: float
     dist_above_resistance_pct: float
     holding_above_pivot: bool
+    substate_4: str = "NONE"
+    substate_label_vi: str = "Chưa thoát nền"
+    retest_held: bool = False
 
 
 @dataclass
@@ -255,18 +271,37 @@ def _evaluate_phase_a(feat: StockFeatureSeries, base: BaseStructure, idx: int) -
 
     prior_decline_ok = base.prior_decline_pct <= -10.0
 
+    # Check deceleration of prior decline around base entry
+    deceleration_ok = False
+    if start >= 20:
+        early_drop = (float(feat.close[max(0, start - 10)]) / max(float(feat.close[max(0, start - 25)]), 1e-9) - 1.0) * 100.0
+        late_drop = (float(feat.close[min(idx, start + 5)]) / max(float(feat.close[max(0, start - 10)]), 1e-9) - 1.0) * 100.0
+        deceleration_ok = bool(late_drop > early_drop + 1.5 or late_drop >= -3.5)
+    elif prior_decline_ok:
+        deceleration_ok = True
+
     sc_idx_rel: Optional[int] = None
     best_sc_score = -1.0
+    has_ps = False
+    has_sc = False
+    sc_clv = 0.0
     for i in range(len(l_slice)):
+        if l_slice[i] <= base.support_level * 1.05 and v_ratio[i] >= 1.15 and c_pos[i] >= 0.35:
+            has_ps = True
         if l_slice[i] <= base.support_level * 1.03 and v_ratio[i] >= 1.35 and c_pos[i] >= 0.35:
             score = v_ratio[i] * (0.5 + c_pos[i]) * (0.8 + 0.2 * spr_atr[i])
             if score > best_sc_score:
                 best_sc_score = score
                 sc_idx_rel = i
+        if l_slice[i] <= base.support_level * 1.035 and v_ratio[i] >= 1.55 and spr_atr[i] >= 1.10 and c_pos[i] >= 0.42:
+            has_sc = True
 
     has_ps_or_sc = sc_idx_rel is not None
-    low_anchor_rel = sc_idx_rel if sc_idx_rel is not None else int(np.argmin(l_slice))
+    low_anchor_rel = sc_idx_rel if sc_idx_rel is not None else (int(np.argmin(l_slice)) if len(l_slice) else 0)
     prelim_support = float(l_slice[low_anchor_rel]) if len(l_slice) else base.support_level
+    sc_vol_r = float(v_ratio[low_anchor_rel]) if len(v_ratio) else 1.0
+    sc_clv = float(c_pos[low_anchor_rel]) if len(c_pos) else 0.5
+    sc_spr = float(spr_atr[low_anchor_rel]) if len(spr_atr) else 1.0
 
     ar_slice_h = h_slice[low_anchor_rel : min(len(h_slice), low_anchor_rel + 16)]
     prelim_resistance = float(np.max(ar_slice_h)) if len(ar_slice_h) > 0 else base.resistance_level
@@ -274,10 +309,14 @@ def _evaluate_phase_a(feat: StockFeatureSeries, base: BaseStructure, idx: int) -
     has_ar = ar_gain_pct >= 4.5
 
     has_st = False
-    sc_vol_r = float(v_ratio[low_anchor_rel]) if len(v_ratio) else 1.0
+    st_vol_or_spread_shrinking = False
     for j in range(low_anchor_rel + 4, len(l_slice)):
         if l_slice[j] <= prelim_support * 1.035 and c_slice[j] >= prelim_support * 0.985:
-            if v_ratio[j] < max(0.95, sc_vol_r * 0.85):
+            vol_shrunk = bool(v_ratio[j] < max(0.95, sc_vol_r * 0.85))
+            spr_shrunk = bool(spr_atr[j] < max(0.92, sc_spr * 0.82))
+            if vol_shrunk or spr_shrunk:
+                st_vol_or_spread_shrinking = True
+            if vol_shrunk:
                 has_st = True
                 break
 
@@ -288,8 +327,8 @@ def _evaluate_phase_a(feat: StockFeatureSeries, base: BaseStructure, idx: int) -
         conf += 25.0
     if has_ar:
         conf += 25.0
-    if has_st:
-        conf += 20.0
+    if has_st or st_vol_or_spread_shrinking:
+        conf += 20.0 if has_st else 14.0
 
     missing: List[str] = []
     if not prior_decline_ok:
@@ -298,10 +337,10 @@ def _evaluate_phase_a(feat: StockFeatureSeries, base: BaseStructure, idx: int) -
         missing.append("Không có phiên Selling Climax khối lượng đột biến rõ nét (không bắt buộc)")
     if not has_ar:
         missing.append("Nhịp hồi tự động (AR) tạo biên trên chưa rõ")
-    if not has_st:
-        missing.append("Chưa có Secondary Test khối lượng suy giảm về vùng đáy")
+    if not (has_st or st_vol_or_spread_shrinking):
+        missing.append("Chưa có Secondary Test khối lượng/biên độ suy giảm về vùng đáy")
 
-    has_ev = prior_decline_ok and (has_ar or has_st or has_ps_or_sc)
+    has_ev = prior_decline_ok and (has_ar or has_st or st_vol_or_spread_shrinking or has_ps_or_sc)
     return PhaseAEvidence(
         has_evidence=has_ev,
         prior_decline_ok=prior_decline_ok,
@@ -312,6 +351,13 @@ def _evaluate_phase_a(feat: StockFeatureSeries, base: BaseStructure, idx: int) -
         prelim_resistance=prelim_resistance,
         confidence=conf,
         missing_signals=missing,
+        deceleration_ok=deceleration_ok,
+        has_ps=has_ps,
+        has_sc=has_sc,
+        sc_vol_ratio=round(sc_vol_r, 2),
+        sc_clv=round(sc_clv, 2),
+        ar_gain_pct=round(ar_gain_pct, 1),
+        st_vol_or_spread_shrinking=st_vol_or_spread_shrinking,
     )
 
 
@@ -325,6 +371,17 @@ def _evaluate_phase_b(feat: StockFeatureSeries, base: BaseStructure, idx: int) -
     breakdown_cnt = int(np.sum(recent_c < base.support_level * 0.97))
     no_bd = breakdown_cnt == 0
 
+    up_imp_ok = bool(base.up_vol_late >= base.up_vol_early * 0.96 or base.up_down_vol_ratio_late >= 1.05)
+    recovery_imp = False
+    if base.found and idx > base.start_idx + 16:
+        mid_i = base.start_idx + (idx - base.start_idx) // 2
+        r_early_up = feat.ret[base.start_idx : mid_i][feat.ret[base.start_idx : mid_i] > 0]
+        r_late_up = feat.ret[mid_i : idx + 1][feat.ret[mid_i : idx + 1] > 0]
+        m_eu = float(np.mean(r_early_up)) if len(r_early_up) else 0.01
+        m_lu = float(np.mean(r_late_up)) if len(r_late_up) else 0.0
+        recovery_imp = bool(m_lu >= m_eu * 0.98 or base.base_position >= 0.52)
+    not_weak_dt = not base.stage4_downtrend_warning
+
     has_ev = duration_ok and no_bd and (vol_shrink or sell_shrink)
     return PhaseBEvidence(
         has_evidence=has_ev,
@@ -333,6 +390,9 @@ def _evaluate_phase_b(feat: StockFeatureSeries, base: BaseStructure, idx: int) -
         selling_vol_shrinking=sell_shrink,
         demand_improving=demand_imp,
         no_breakdown=no_bd,
+        recovery_improving=recovery_imp,
+        up_impulse_improving=up_imp_ok,
+        not_weak_downtrend_pause=not_weak_dt,
     )
 
 
@@ -427,8 +487,18 @@ def _evaluate_phase_c(
     )
     supply_dryup_days = int(np.sum(dryup_mask))
 
+    cpos_base = feat.close_pos[start : idx + 1]
+    effort_no_drop_mask = (
+        (r_base[-tail_n:] <= 0.002)
+        & (r_base[-tail_n:] >= -0.009)
+        & (v_ratio_base[-tail_n:] >= 0.90)
+        & (cpos_base[-tail_n:] >= 0.42)
+        & (l_base[-tail_n:] >= S * 0.985)
+    )
+    effort_no_drop_days = int(np.sum(effort_no_drop_mask))
+
     has_ev = (not breakdown_hazard) and base.found and (
-        spring_detected or (higher_low and supply_dryup_days >= 1)
+        spring_detected or (higher_low and (supply_dryup_days >= 1 or effort_no_drop_days >= 2))
     )
 
     return (
@@ -444,6 +514,7 @@ def _evaluate_phase_c(
             higher_low_detected=higher_low,
             supply_dryup_days=supply_dryup_days,
             breakdown_hazard=breakdown_hazard,
+            effort_no_drop_days=effort_no_drop_days,
         ),
         last_hl,
     )
@@ -523,6 +594,18 @@ def _evaluate_phase_d(
     rs_improving = bool(rs20 > 0.005 or (rs_ma > 0 and feat.rs_line[idx] > rs_ma))
     res_absorption = bool(base.resistance_tests >= 2 and base.base_position >= 0.50)
 
+    shallow_pb_after_sos = False
+    if sos_idx is not None and idx > sos_idx:
+        sos_vr = float(feat.vol_ratio20[sos_idx])
+        pb_vr_all = feat.vol_ratio20[sos_idx + 1 : idx + 1]
+        pb_min_l = float(np.min(feat.low[sos_idx + 1 : idx + 1]))
+        shallow_pb_after_sos = bool(pb_min_l >= S + 0.42 * max(R - S, 1e-9) and float(np.mean(pb_vr_all)) < max(1.0, sos_vr * 0.85))
+    no_deep_rej = bool(
+        base.found
+        and base.resistance_tests >= 1
+        and float(np.min(feat.low[max(base.start_idx, idx - 11) : idx + 1])) >= S + 0.35 * max(R - S, 1e-9)
+    )
+
     has_demand_trigger = bool(
         sos_detected
         or lps_detected
@@ -556,6 +639,8 @@ def _evaluate_phase_d(
         ma_bullish_alignment=ma_align,
         rs_improving=rs_improving,
         resistance_absorption=res_absorption,
+        shallow_pullback_after_sos=shallow_pb_after_sos,
+        no_deep_rejection_at_res=no_deep_rej,
     )
 
 
@@ -564,13 +649,13 @@ def _evaluate_phase_e(
     base: BaseStructure,
     idx: int,
 ) -> PhaseEEvidence:
-    """Assess Phase E (early breakout, extended post-breakout, or failed breakout)."""
+    """Assess Phase E across all 4 required breakout states (early, confirmed, extended, failed)."""
     R = base.resistance_level
     c_now = float(feat.close[idx])
     dist_above = (c_now / R - 1.0) * 100.0 if R > 0 else 0.0
 
     if not base.found:
-        return PhaseEEvidence("NONE", "", 0.0, dist_above, False)
+        return PhaseEEvidence("NONE", "", 0.0, dist_above, False, "NONE", "Chưa hình thành nền", False)
 
     lookback = max(base.start_idx, idx - 12)
     bo_idx: Optional[int] = None
@@ -580,7 +665,7 @@ def _evaluate_phase_e(
             break
 
     if bo_idx is None:
-        return PhaseEEvidence("NONE", "", 0.0, dist_above, False)
+        return PhaseEEvidence("NONE", "", 0.0, dist_above, False, "NONE", "Giá còn trong vùng nền tích lũy", False)
 
     bo_date = str(feat.dates[bo_idx])
     bo_vr = float(np.max(feat.vol_ratio20[bo_idx : idx + 1]))
@@ -588,18 +673,64 @@ def _evaluate_phase_e(
         feat.vol_ratio20[k] >= 1.25 and feat.close_pos[k] >= 0.55 and feat.ret[k] > 0
         for k in range(bo_idx, idx + 1)
     )
+    bars_since_bo = idx - bo_idx
+    retest_held = bool(np.all(feat.close[bo_idx : idx + 1] >= R * 0.992))
 
     if c_now < R * 0.992 and bo_idx < idx:
-        return PhaseEEvidence("E_FAILED_BREAKOUT", bo_date, bo_vr, dist_above, False)
+        return PhaseEEvidence(
+            "E_FAILED_BREAKOUT",
+            bo_date,
+            bo_vr,
+            dist_above,
+            False,
+            "E4_FAILED_BREAKOUT",
+            "(4) Breakout thất bại — giá rơi ngược vào trong nền",
+            False,
+        )
 
     if c_now > R * 1.015:
-        if dist_above <= 5.0 and bo_confirmed and (idx - bo_idx) <= 5:
-            return PhaseEEvidence("E_EARLY_BREAKOUT", bo_date, bo_vr, dist_above, True)
+        if dist_above > 8.0:
+            return PhaseEEvidence(
+                "E_CONFIRMED_EXTENDED",
+                bo_date,
+                bo_vr,
+                dist_above,
+                True,
+                "E3_EXTENDED",
+                f"(3) Đã tăng quá xa khỏi nền (+{dist_above:.1f}% > 8% — R:R hết hấp dẫn)",
+                retest_held,
+            )
+        if dist_above <= 5.0 and bo_confirmed and bars_since_bo <= 5:
+            sub4 = "E2_CONFIRMED_BREAKOUT" if (bars_since_bo >= 2 and retest_held and dist_above >= 2.0) else "E1_EARLY_BREAKOUT"
+            lbl4 = (
+                f"(2) Breakout đã xác nhận (giữ trên KC {bars_since_bo + 1} phiên, +{dist_above:.1f}%)"
+                if sub4 == "E2_CONFIRMED_BREAKOUT"
+                else f"(1) Mới bắt đầu breakout (+{dist_above:.1f}% trên KC, KL {bo_vr:.2f}x)"
+            )
+            return PhaseEEvidence("E_EARLY_BREAKOUT", bo_date, bo_vr, dist_above, True, sub4, lbl4, retest_held)
         if dist_above > 5.0:
-            return PhaseEEvidence("E_CONFIRMED_EXTENDED", bo_date, bo_vr, dist_above, True)
-        return PhaseEEvidence("E_EARLY_BREAKOUT", bo_date, bo_vr, dist_above, True)
+            return PhaseEEvidence(
+                "E_CONFIRMED_EXTENDED",
+                bo_date,
+                bo_vr,
+                dist_above,
+                True,
+                "E2_CONFIRMED_BREAKOUT",
+                f"(2) Breakout đã xác nhận (+{dist_above:.1f}% trên KC, retest giữ vững)",
+                retest_held,
+            )
+        return PhaseEEvidence(
+            "E_EARLY_BREAKOUT",
+            bo_date,
+            bo_vr,
+            dist_above,
+            True,
+            "E1_EARLY_BREAKOUT",
+            f"(1) Mới vượt kháng cự (+{dist_above:.1f}%, cần thêm KL xác nhận)",
+            retest_held,
+        )
 
-    return PhaseEEvidence("NONE", "", 0.0, dist_above, False)
+    return PhaseEEvidence("NONE", "", 0.0, dist_above, False, "NONE", "Giá đang kiểm tra sát kháng cự", False)
 
 
 def classify_wyckoff_phase(
@@ -911,8 +1042,12 @@ def _resolve_canonical_cycle_phase(
     return ph, desc, round(float(wy.phase_confidence), 1), act
 
 
+def _item(label: str, ok: bool, detail: str) -> dict:
+    return {"label": label, "ok": bool(ok), "detail": detail}
+
+
 def build_stage_phase_cards(cycle_cls: "CycleClassification") -> List[dict]:
-    """Build a uniform 5-card (Phase A..E) diagnostic list tailored to the stock's primary Stage (1..4)."""
+    """Build a uniform 5-card (Phase A..E) diagnostic list with detailed quantitative checklists per Stage."""
     s_num = cycle_cls.cycle_stage_num
     cur_ph = cycle_cls.cycle_phase if cycle_cls.cycle_phase in CANONICAL_PHASES else "Phase A"
     cur_idx = CANONICAL_PHASES.index(cur_ph)
@@ -930,100 +1065,579 @@ def build_stage_phase_cards(cycle_cls: "CycleClassification") -> List[dict]:
         has_ev = False
         evidence = ""
         missing = ""
+        items: List[dict] = []
 
         if s_num == 1:
+            base = st.accum_base
+            pa, pb, pc, pd_ev, pe = wy.phase_a, wy.phase_b, wy.phase_c, wy.phase_d, wy.phase_e
             if ph == "Phase A":
-                has_ev = wy.phase_a.has_evidence
-                evidence = (
-                    f"Hỗ trợ {wy.phase_a.prelim_support:.2f}, KC {wy.phase_a.prelim_resistance:.2f}"
-                    + (" • SC/PS" if wy.phase_a.has_ps_or_sc else "")
-                    + (" • AR" if wy.phase_a.has_ar else "")
-                    + (" • ST" if wy.phase_a.has_st else "")
-                ) if has_ev else "Chưa rõ cụm dừng giảm PS/SC/AR"
-                if not wy.phase_a.has_st:
-                    missing = "Thiếu Secondary Test cạn cung"
+                has_ev = pa.has_evidence
+                items = [
+                    _item(
+                        "Nhịp giảm trước & Chững đà rơi",
+                        pa.prior_decline_ok and pa.deceleration_ok,
+                        f"Giảm trước nền {base.prior_decline_pct:.1f}% • {'Tốc độ rơi đã chững lại' if pa.deceleration_ok else 'Chưa giảm tốc rõ'}",
+                    ),
+                    _item(
+                        "Hỗ trợ sơ bộ (PS)",
+                        pa.has_ps or pa.has_ps_or_sc,
+                        f"Vùng hỗ trợ sơ bộ PS quanh {pa.prelim_support:.2f}",
+                    ),
+                    _item(
+                        "Selling Climax (SC — không bắt buộc)",
+                        pa.has_sc or pa.has_ps_or_sc,
+                        f"KL {pa.sc_vol_ratio:.2f}x TB20, đóng cửa phục hồi CLV {pa.sc_clv * 100:.0f}%"
+                        if pa.has_sc
+                        else ("Cụm hấp thụ PS/SC quanh đáy" if pa.has_ps_or_sc else "Không có SC đột biến (hấp thụ êm)"),
+                    ),
+                    _item(
+                        "Automatic Rally (AR) tạo kháng cự",
+                        pa.has_ar,
+                        f"Hồi +{pa.ar_gain_pct:.1f}% xác lập KC sơ bộ {pa.prelim_resistance:.2f}",
+                    ),
+                    _item(
+                        "Secondary Test (ST) lực bán suy giảm",
+                        pa.has_st or pa.st_vol_or_spread_shrinking,
+                        "Quay về test đáy với KL / biên độ thu hẹp đạt chuẩn"
+                        if (pa.has_st or pa.st_vol_or_spread_shrinking)
+                        else "Chưa có nhịp ST cạn cung rõ rệt",
+                    ),
+                ]
+                evidence = f"PS/SC {pa.prelim_support:.2f} → AR {pa.prelim_resistance:.2f} (+{pa.ar_gain_pct:.1f}%) • Tin cậy {pa.confidence:.0f}%"
+                if not (pa.has_st or pa.st_vol_or_spread_shrinking):
+                    missing = "Thiếu Secondary Test (ST) khối lượng / biên độ suy giảm"
+                elif not pa.has_ar:
+                    missing = "Nhịp hồi tự động AR chưa đủ biên độ >=4.5%"
             elif ph == "Phase B":
-                has_ev = wy.phase_b.has_evidence
-                base = st.accum_base
+                has_ev = pb.has_evidence
+                items = [
+                    _item(
+                        "Vùng nền 40–120p xác định rõ",
+                        pb.sideways_duration_ok,
+                        f"{base.window_size} phiên ({base.support_level:.2f}–{base.resistance_level:.2f}), rộng {base.base_width_pct:.1f}%, giữ nền {base.containment_ratio * 100:.0f}%"
+                        if base.found
+                        else "Chưa đủ số phiên đi ngang chuẩn 40–120p",
+                    ),
+                    _item(
+                        "Biên độ & ATR thu hẹp cuối nền",
+                        pb.volatility_shrinking,
+                        f"ATR cuối/đầu = {base.volatility_contraction:.2f}x • Biên nến = {base.range_contraction:.2f}x"
+                        if base.found
+                        else "Đang đo độ co hẹp ATR(14)",
+                    ),
+                    _item(
+                        "Khối lượng bán ở nhịp giảm suy yếu",
+                        pb.selling_vol_shrinking,
+                        f"KL giảm cuối/đầu = {base.down_vol_contraction:.2f}x • Test hỗ trợ {base.support_tests} lần"
+                        if base.found
+                        else "Chưa đủ mẫu so sánh KL bán",
+                    ),
+                    _item(
+                        "Phục hồi & xung lực phiên tăng cải thiện",
+                        pb.demand_improving or pb.recovery_improving or pb.up_impulse_improving,
+                        f"KL Tăng/Giảm cuối nền = {base.up_down_vol_ratio_late:.2f}x • Test KC {base.resistance_tests} lần"
+                        if base.found
+                        else "Chưa thấy cầu phiên tăng áp đảo",
+                    ),
+                    _item(
+                        "Giữ đáy nền & không bị khóa xu hướng giảm",
+                        pb.no_breakdown and pb.not_weak_downtrend_pause,
+                        "Không phá đáy KL lớn; tách biệt với đi ngang yếu dưới MA200"
+                        if (pb.no_breakdown and pb.not_weak_downtrend_pause)
+                        else "Cảnh báo: Vi phạm đáy nền hoặc vẫn dưới MA200 dốc xuống",
+                    ),
+                ]
                 evidence = (
                     f"Nền {base.window_size}p ({base.support_level:.2f}–{base.resistance_level:.2f}, rộng {base.base_width_pct:.1f}%)"
                     if base.found
                     else "Đang kiểm tra cấu trúc nền 40–120p"
                 )
-                if base.found and not wy.phase_b.volatility_shrinking:
-                    missing = "ATR cuối nền chưa thu hẹp rõ"
+                if base.found and not pb.volatility_shrinking:
+                    missing = "ATR cuối nền chưa thu hẹp (<1.02x đầu nền)"
+                elif not pb.sideways_duration_ok:
+                    missing = "Cần tích lũy đủ >=40 phiên giữ trong biên hộp"
             elif ph == "Phase C":
-                has_ev = wy.phase_c.has_evidence
+                has_ev = pc.has_evidence
+                items = [
+                    _item(
+                        "Spring / Shakeout rũ bỏ xuyên hỗ trợ",
+                        pc.spring_detected,
+                        f"Ngày {pc.spring_date}: xuyên {pc.spring_penetration_pct:.1f}% ({pc.spring_penetration_atr:.2f} ATR), KL {pc.spring_vol_ratio:.2f}x, vá nền sau {pc.spring_reclaim_bars}p"
+                        if pc.spring_detected
+                        else "Không có Spring (không bắt buộc nếu test HL cạn cung)",
+                    ),
+                    _item(
+                        "Kiểm tra lại sau Spring / Test hỗ trợ",
+                        pc.post_spring_test_ok if pc.spring_detected else (pc.higher_low_detected and pc.supply_dryup_days >= 1),
+                        "Test lại sau Spring với KL thấp & giữ trên hỗ trợ"
+                        if pc.post_spring_test_ok
+                        else ("Test hỗ trợ thành công không cần Spring" if (pc.higher_low_detected and pc.supply_dryup_days >= 1) else "Chưa hoàn tất nhịp test lại đáy"),
+                    ),
+                    _item(
+                        "Cấu trúc đáy sau cao hơn đáy trước (HL)",
+                        pc.higher_low_detected,
+                        f"Đáy gần nhất {wy.last_higher_low:.2f} vs hỗ trợ nền {base.support_level:.2f}",
+                    ),
+                    _item(
+                        "Cạn cung & Hấp thụ (KL có nhưng không rơi sâu)",
+                        pc.supply_dryup_days >= 1 or pc.effort_no_drop_days >= 2,
+                        f"{pc.supply_dryup_days} phiên cạn cung • {pc.effort_no_drop_days} phiên hấp thụ không giảm đáng kể",
+                    ),
+                    _item(
+                        "Không bị gãy nền kéo dài (loại Spring giả)",
+                        not pc.breakdown_hazard,
+                        "Giữ vững cấu trúc nền tích lũy"
+                        if not pc.breakdown_hazard
+                        else "NGUY CƠ PHÁ VỠ NỀN — nằm dưới hỗ trợ nhiều phiên KL tăng",
+                    ),
+                ]
                 evidence = (
-                    f"Spring ngày {wy.phase_c.spring_date}"
-                    if wy.phase_c.spring_detected
-                    else ("Đáy sau cao hơn + Cạn cung" if wy.phase_c.higher_low_detected else "Chưa ghi nhận Spring/HL")
+                    f"Spring ngày {pc.spring_date} (-{pc.spring_penetration_pct:.1f}%)"
+                    if pc.spring_detected
+                    else ("Đáy cao hơn + Cạn cung hấp thụ" if pc.higher_low_detected else "Chưa ghi nhận Spring / HL cạn cung")
                 )
                 if not has_ev:
-                    missing = "Cần nhịp test hỗ trợ cạn cung hoặc HL"
+                    missing = "Cần Spring rút chân nhanh hoặc nhịp test hỗ trợ tạo đáy cao hơn (HL)"
             elif ph == "Phase D":
-                has_ev = wy.phase_d.has_evidence
+                has_ev = pd_ev.has_evidence
+                items = [
+                    _item(
+                        "Đáy nâng dần & Tiến lên nửa trên nền",
+                        pd_ev.higher_lows_structure and pd_ev.in_upper_base,
+                        f"Vị trí trong nền {base.base_position * 100:.0f}% • Cách KC {base.dist_to_resistance_pct:+.1f}%",
+                    ),
+                    _item(
+                        "Sign of Strength (SOS) nến tăng đóng cao",
+                        pd_ev.sos_detected,
+                        f"SOS ngày {pd_ev.sos_date} (cầu chủ động, KL cải thiện)"
+                        if pd_ev.sos_detected
+                        else "Chưa có phiên / cụm phiên SOS bùng nổ gần đây",
+                    ),
+                    _item(
+                        "Chỉnh nông sau SOS & Last Point of Support (LPS)",
+                        pd_ev.lps_detected or pd_ev.shallow_pullback_after_sos,
+                        f"LPS giữ trên {pd_ev.lps_low:.2f} với khối lượng bán thấp"
+                        if pd_ev.lps_detected
+                        else ("Nhịp chỉnh sau SOS nông & KL giảm" if pd_ev.shallow_pullback_after_sos else "Chưa tạo điểm tựa LPS rõ"),
+                    ),
+                    _item(
+                        "Vượt MA ngắn hạn hướng lên & RS cải thiện",
+                        pd_ev.ma_bullish_alignment and pd_ev.rs_improving,
+                        f"Giá/MA20: {'Trên MA hướng lên' if pd_ev.ma_bullish_alignment else 'Chưa vượt MA'} • RS vs VNI: {'Cải thiện' if pd_ev.rs_improving else 'Yếu'}",
+                    ),
+                    _item(
+                        "Kiểm tra KC không bị bán dội ngược sâu",
+                        pd_ev.no_deep_rejection_at_res or pd_ev.resistance_absorption,
+                        f"Test KC {base.resistance_tests} lần • {'Giữ áp sát KC, không dội về đáy' if pd_ev.no_deep_rejection_at_res else 'Chưa hấp thụ sát KC'}",
+                    ),
+                ]
                 evidence = (
-                    ("SOS " + wy.phase_d.sos_date if wy.phase_d.sos_detected else "MA & Cầu dốc lên")
-                    + (f" • LPS {wy.phase_d.lps_low:.2f}" if wy.phase_d.lps_detected else "")
-                ) if has_ev else "Chưa có SOS/LPS áp sát kháng cự"
-                if not wy.phase_d.sos_detected:
-                    missing = "Chờ phiên SOS khối lượng >= 1.3x TB20"
+                    ("SOS " + pd_ev.sos_date if pd_ev.sos_detected else "MA & Cầu dốc lên")
+                    + (f" • LPS {pd_ev.lps_low:.2f}" if pd_ev.lps_detected else "")
+                ) if has_ev else "Chưa hội tụ đủ SOS/LPS ở nửa trên nền"
+                if not pd_ev.sos_detected:
+                    missing = "Chờ phiên SOS tăng mạnh đóng gần đỉnh kèm KL >= 1.25x TB20"
+                elif base.dist_to_resistance_pct > 2.0:
+                    missing = f"Còn cách KC {base.dist_to_resistance_pct:.1f}% — theo dõi LPS / điểm nổ"
             elif ph == "Phase E":
-                has_ev = wy.phase_e.status in ("E_EARLY_BREAKOUT", "E_CONFIRMED_EXTENDED", "E_FAILED_BREAKOUT")
-                evidence = wy.phase_e.status.replace("E_", "") if has_ev else "Giá còn trong nền tích lũy"
-                if wy.phase_e.status == "E_FAILED_BREAKOUT":
-                    missing = "Breakout thất bại quay lại nền"
+                has_ev = pe.status in ("E_EARLY_BREAKOUT", "E_CONFIRMED_EXTENDED", "E_FAILED_BREAKOUT")
+                items = [
+                    _item(
+                        "Giá đóng cửa vượt kháng cự nền",
+                        pe.status in ("E_EARLY_BREAKOUT", "E_CONFIRMED_EXTENDED"),
+                        f"So với KC ({base.resistance_level:.2f}): {pe.dist_above_resistance_pct:+.1f}%",
+                    ),
+                    _item(
+                        "Khối lượng xác nhận mức tăng breakout",
+                        pe.status != "NONE" and pe.breakout_vol_ratio >= 1.25,
+                        f"KL phiên bứt phá tối đa {pe.breakout_vol_ratio:.2f}x TB20"
+                        if pe.status != "NONE"
+                        else "Chưa phát sinh phiên vượt kháng cự",
+                    ),
+                    _item(
+                        "Duy trì trên KC & Retest không xuyên lại nền",
+                        pe.holding_above_pivot and pe.retest_held,
+                        "Giữ vững phía trên kháng cự cũ" if (pe.holding_above_pivot and pe.retest_held) else "Chưa vượt hoặc chưa giữ trên KC",
+                    ),
+                    _item(
+                        "Phân biệt 4 trạng thái Breakout",
+                        pe.substate_4 in ("E1_EARLY_BREAKOUT", "E2_CONFIRMED_BREAKOUT"),
+                        pe.substate_label_vi,
+                    ),
+                ]
+                evidence = pe.substate_label_vi if has_ev else "Giá còn nằm trong vùng nền tích lũy"
+                if pe.status == "E_FAILED_BREAKOUT":
+                    missing = "Breakout thất bại — đã quay ngược vào trong nền"
+                elif pe.substate_4 == "E3_EXTENDED":
+                    missing = "Đã tăng xa >8% khỏi nền — R:R mua nền không còn hấp dẫn"
+                elif not has_ev:
+                    missing = f"Cần đóng cửa > {base.resistance_level * 1.015:.2f} với KL >= 1.4x TB20"
+
         elif s_num == 2:
             rebox = st.reaccum_box
             if ph == "Phase A":
                 has_ev = idx_ph <= cur_idx or mk.markup_state == "NHIP_1_BUEC"
-                evidence = f"Mép nền hỗ trợ {mk.support_level:.2f} • Hấp thụ áp lực chốt sau breakout" if has_ev else default_sum
+                items = [
+                    _item(
+                        "Vượt KC nền cũ & quay lại kiểm tra (BUEC)",
+                        mk.markup_state == "NHIP_1_BUEC" or mk.buec_holding_above_base or idx_ph < cur_idx,
+                        f"Hỗ trợ mép nền / động {mk.support_level:.2f} • Không xuyên sâu lại nền cũ",
+                    ),
+                    _item(
+                        "Biên độ nến thu hẹp khi test lại",
+                        mk.buec_spread_shrinking,
+                        "Biên độ nến (Spread/ATR) co hẹp lành mạnh" if mk.buec_spread_shrinking else "Biên độ nến còn dao động rộng",
+                    ),
+                    _item(
+                        "Khối lượng kiểm tra thấp hơn TB 20 phiên",
+                        mk.buec_vol_below_ma20,
+                        "KL nhịp lùi < 1.0x TB20 (áp lực chốt lời yếu)" if mk.buec_vol_below_ma20 else "KL nhịp lùi chưa xuống dưới TB20",
+                    ),
+                    _item(
+                        "Rủi ro dừng lỗ trong ngưỡng an toàn (<=10%)",
+                        mk.stop_dist_pct <= 10.0,
+                        f"Vô hiệu hóa {mk.invalidation_price:.2f} (cách giá hiện tại -{mk.stop_dist_pct:.1f}%)",
+                    ),
+                ]
+                evidence = f"Hỗ trợ BUEC {mk.support_level:.2f} • Rủi ro SL -{mk.stop_dist_pct:.1f}%"
+                if is_current and not mk.buec_vol_below_ma20:
+                    missing = "Chờ khối lượng test mép nền giảm xuống dưới TB 20 phiên"
             elif ph == "Phase B":
                 has_ev = rebox.found or idx_ph <= cur_idx
+                items = [
+                    _item(
+                        "Nhịp đẩy trước hộp 15–35%+ (Mini Phase A–E)",
+                        rebox.found and rebox.prior_advance_pct >= 12.0,
+                        f"Nhịp tăng trước +{rebox.prior_advance_pct:.1f}% • Hộp {rebox.window_size} phiên (thử 15/25/40/60p)"
+                        if rebox.found
+                        else "Đang đẩy theo kênh MA, chưa đóng hộp ngang 15–60p",
+                    ),
+                    _item(
+                        "Độ rộng nền Tái tích lũy hẹp (<= 12–15%)",
+                        rebox.found and rebox.width_pct <= 15.0,
+                        f"Biên {rebox.support_level:.2f}–{rebox.resistance_level:.2f} (rộng {rebox.width_pct:.1f}%, giữ hộp {rebox.containment_ratio * 100:.0f}%)"
+                        if rebox.found
+                        else "Chưa hình thành hộp hẹp <=15%",
+                    ),
+                    _item(
+                        "ATR(14) thu hẹp dần về cuối hộp",
+                        rebox.found and rebox.atr_contraction <= 1.02,
+                        f"Tỷ lệ co hẹp ATR cuối/đầu = {rebox.atr_contraction:.2f}x"
+                        if rebox.found
+                        else "Đang theo dõi quá trình siết biên ATR",
+                    ),
+                    _item(
+                        "Không xuất hiện >= 3 phiên phân phối",
+                        mk.dist_days_20 < 3,
+                        f"Ghi nhận {mk.dist_days_20} phiên phân phối trong 20 phiên gần nhất",
+                    ),
+                ]
                 evidence = (
                     f"Hộp Tái tích lũy {rebox.window_size}p ({rebox.support_level:.2f}–{rebox.resistance_level:.2f}, rộng {rebox.width_pct:.1f}%)"
                     if rebox.found
                     else default_sum
                 )
+                if rebox.found and rebox.atr_contraction > 1.02:
+                    missing = "Cần biên độ ATR cuối hộp siết chặt hơn nữa"
             elif ph == "Phase C":
-                has_ev = is_current or idx_ph < cur_idx
-                evidence = f"Cách MA20 {mk.ext_ma20_pct:+.1f}% • Test cầu vùng hỗ trợ động"
+                has_ev = is_current or idx_ph < cur_idx or (rebox.found and rebox.has_mini_spring)
+                items = [
+                    _item(
+                        "Độ sâu nhịp chỉnh nông (ưu tiên <= 8–12%)",
+                        mk.pullback_depth_pct <= 12.0,
+                        f"Độ sâu nhịp điều chỉnh gần nhất: {mk.pullback_depth_pct:.1f}%",
+                    ),
+                    _item(
+                        "KL điều chỉnh thấp hơn >=25% so với nhịp đẩy",
+                        mk.pullback_vol_contraction <= 0.75,
+                        f"KL chỉnh / KL nhịp đẩy = {mk.pullback_vol_contraction:.2f}x (chuẩn <= 0.75x)",
+                    ),
+                    _item(
+                        "Mini-Spring hoặc test hỗ trợ động MA20/MA50",
+                        (rebox.found and rebox.has_mini_spring) or (-1.5 <= mk.ext_ma20_pct <= 5.5),
+                        "Xuất hiện Mini-Spring rũ bỏ ngắn trong hộp"
+                        if (rebox.found and rebox.has_mini_spring)
+                        else f"Độ mở rộng so với MA20: {mk.ext_ma20_pct:+.1f}%",
+                    ),
+                    _item(
+                        "Đạt chuẩn nhóm ưu tiên CONTINUATION",
+                        mk.is_continuation,
+                        "ĐẠT nhóm CONTINUATION / PULLBACK ENTRY" if mk.is_continuation else "Chưa hội tụ trọn vẹn bộ lọc Continuation",
+                    ),
+                ]
+                evidence = f"Chỉnh sâu {mk.pullback_depth_pct:.1f}% • KL chỉnh/đẩy {mk.pullback_vol_contraction:.2f}x • MA20 {mk.ext_ma20_pct:+.1f}%"
+                if mk.pullback_vol_contraction > 0.75:
+                    missing = "Cần khối lượng điều chỉnh cạn thêm (<= 75% nhịp đẩy trước)"
             elif ph == "Phase D":
                 has_ev = idx_ph <= cur_idx
-                evidence = f"{mk.hh_hl_count} cặp HH/HL • Cách KC {mk.dist_to_resistance_pct:+.1f}% • Chặn lãi {mk.trailing_stop:.2f}"
+                items = [
+                    _item(
+                        "Cấu trúc Đỉnh/Đáy cao dần (HH / HL)",
+                        mk.hh_hl_count >= 1,
+                        f"{mk.hh_hl_count} cặp HH/HL hợp lệ trong 90 phiên",
+                    ),
+                    _item(
+                        "MA20, MA50, MA100 sắp xếp hướng lên đồng thuận",
+                        mk.ma_aligned_rising,
+                        "MA20 > MA50 > MA100 cùng dốc lên" if mk.ma_aligned_rising else "Các đường MA chưa đồng thuận tuyệt đối",
+                    ),
+                    _item(
+                        "KL mở rộng phiên tăng & co hẹp tự nhiên khi chỉnh",
+                        mk.up_down_vol_ratio_20 >= 1.05,
+                        f"Tỷ lệ KL TB phiên tăng / phiên giảm (20p) = {mk.up_down_vol_ratio_20:.2f}x",
+                    ),
+                    _item(
+                        "SOS tiếp diễn & Sức mạnh RS nhóm dẫn dắt",
+                        max(mk.rs_rank_20d, mk.rs_rank_60d) >= 60.0,
+                        f"RS Rank 20p: {mk.rs_rank_20d:.0f}% | 60p: {mk.rs_rank_60d:.0f}%"
+                        + (" • Có SOS hộp tái tích lũy" if mk.reaccum_sos_detected else ""),
+                    ),
+                    _item(
+                        "Quản trị nâng chặn lãi (Trailing Stop)",
+                        mk.active,
+                        f"{mk.trailing_method}: {mk.trailing_stop:.2f} (MA20 {mk.trailing_ma20:.2f} | MA50 {mk.trailing_ma50:.2f})",
+                    ),
+                ]
+                evidence = f"{mk.hh_hl_count} cặp HH/HL • Cách KC {mk.dist_to_resistance_pct:+.1f}% • Trailing {mk.trailing_stop:.2f}"
                 if cur_idx < 3 and mk.dist_to_resistance_pct > 1.5:
-                    missing = f"Còn cách đỉnh hộp {mk.dist_to_resistance_pct:.1f}% để kích hoạt sóng đẩy"
+                    missing = f"Còn cách kháng cự tiếp diễn {mk.dist_to_resistance_pct:.1f}% — chờ SOS vượt đỉnh hộp"
             elif ph == "Phase E":
-                has_ev = is_current
-                evidence = f"Climax Risk {mk.climax_risk:.0f}/100 • Cách MA20 {mk.ext_ma20_pct:+.1f}% / MA50 {mk.ext_ma50_pct:+.1f}%"
+                has_ev = is_current or mk.climax_risk >= 55.0
+                items = [
+                    _item(
+                        "Chạy dốc xa MA20 (>15%) hoặc MA50 (>30%)",
+                        mk.ext_ma20_pct >= 15.0 or mk.ext_ma50_pct >= 30.0,
+                        f"Cách MA20 {mk.ext_ma20_pct:+.1f}% • Cách MA50 {mk.ext_ma50_pct:+.1f}%",
+                    ),
+                    _item(
+                        "Nhiều phiên tăng trần / biên rộng hưng phấn",
+                        mk.ceil_days_20 >= 2,
+                        f"{mk.ceil_days_20} phiên tăng trần trong 20 phiên gần nhất",
+                    ),
+                    _item(
+                        "Khối lượng cực đại nhưng giá đóng cửa suy yếu",
+                        mk.clv_weakening_at_high,
+                        "Phát hiện nến KL >=1.8x đóng lùi sâu (CLV < 45%)" if mk.clv_weakening_at_high else "Chưa xuất hiện nến xả cao trào CLV thấp",
+                    ),
+                    _item(
+                        "Điểm rủi ro chạy nước rút (Climax Risk)",
+                        mk.climax_risk >= 55.0,
+                        f"Climax Risk {mk.climax_risk:.0f}/100 ({'Cảnh báo chuyển giao GĐ 3 Phân phối — Không mua mới' if mk.climax_risk >= 55 else 'Chưa quá nóng'})",
+                    ),
+                ]
+                evidence = f"Climax Risk {mk.climax_risk:.0f}/100 • Mở rộng MA20 {mk.ext_ma20_pct:+.1f}% / MA50 {mk.ext_ma50_pct:+.1f}%"
+                if is_current:
+                    missing = "Vùng cảnh báo chuyển sang GĐ 3 (Phân phối) — ưu tiên chốt lời từng phần"
+
         elif s_num == 3:
             if ph == "Phase A":
-                has_ev = d3.buying_climax or idx_ph <= cur_idx
-                evidence = f"Hộp đỉnh {d3.box_window}p ({d3.support_level:.2f}–{d3.resistance_level:.2f})"
+                has_ev = d3.buying_climax or d3.psy_detected or idx_ph <= cur_idx
+                items = [
+                    _item(
+                        "Nhịp tăng đáng kể trước vùng đỉnh (>=20–25%)",
+                        d3.prior_rally_pct >= 22.0,
+                        f"Mức tăng tích lũy trước vùng đỉnh: +{d3.prior_rally_pct:.1f}%",
+                    ),
+                    _item(
+                        "Preliminary Supply (PSY) lực bán chặn đầu tiên",
+                        d3.psy_detected,
+                        "Xuất hiện lực cung chặn sớm KL tăng trước đỉnh" if d3.psy_detected else "Chưa tách biệt phiên PSY riêng lẻ",
+                    ),
+                    _item(
+                        "Buying Climax (BC) cao trào mua hưng phấn",
+                        d3.buying_climax,
+                        "Phát hiện BC biên rộng KL cực đại, đóng lùi sâu / đảo chiều kế tiếp"
+                        if d3.buying_climax
+                        else "Đỉnh phân phối tù, không có phiên BC đơn lẻ",
+                    ),
+                    _item(
+                        "Automatic Reaction (AR) tạo hỗ trợ đáy hộp",
+                        d3.ar_detected,
+                        f"Nhịp bán AR -{d3.ar_drop_pct:.1f}% xác lập đáy hộp {d3.support_level:.2f}",
+                    ),
+                    _item(
+                        "Secondary Test (ST) hồi đỉnh BC xung lực yếu",
+                        d3.st_detected,
+                        "Giá hồi test vùng đỉnh BC với KL / động lượng suy giảm" if d3.st_detected else "Chưa hoàn tất nhịp ST vùng đỉnh",
+                    ),
+                ]
+                evidence = f"Hộp đỉnh {d3.box_window}p ({d3.support_level:.2f}–{d3.resistance_level:.2f}) sau nhịp tăng +{d3.prior_rally_pct:.0f}%"
             elif ph == "Phase B":
                 has_ev = d3.churning or idx_ph <= cur_idx
-                evidence = f"KL giảm/tăng {d3.down_up_vol_ratio:.2f}x • Giao thoa tái tích lũy {d3.reaccum_overlap_pct:.0f}%"
+                items = [
+                    _item(
+                        "Khung dao động đỉnh lỏng lẻo / ATR mở rộng",
+                        d3.atr_expanding,
+                        f"Cửa sổ {d3.box_window}p (thử 30/50/80/100p) • Biên rộng {d3.box_width_pct:.1f}%",
+                    ),
+                    _item(
+                        "Phiên Churning (KL lớn, giá đứng yên / đóng thấp)",
+                        d3.churning_count >= 2 or d3.upper_wick_count >= 2,
+                        f"{d3.churning_count} phiên churning • {d3.upper_wick_count} phiên râu trên dài • {d3.dist_days_20}p phân phối/20p",
+                    ),
+                    _item(
+                        "KL trung bình phiên giảm > phiên tăng",
+                        d3.down_up_vol_ratio > 1.0,
+                        f"Tỷ lệ KL Giảm / Tăng = {d3.down_up_vol_ratio:.2f}x",
+                    ),
+                    _item(
+                        "Kiểm tra chéo Phân phối vs. Tái tích lũy",
+                        d3.reaccum_overlap_pct < 65.0,
+                        f"Xác suất nhầm Tái tích lũy: {d3.reaccum_overlap_pct:.0f}% ({'Phân phối rõ' if d3.reaccum_overlap_pct < 65 else 'Cảnh giác nhầm Tái tích lũy'})",
+                    ),
+                ]
+                evidence = f"Churning {d3.churning_count}p • KL giảm/tăng {d3.down_up_vol_ratio:.2f}x • Overlap Tái TL {d3.reaccum_overlap_pct:.0f}%"
             elif ph == "Phase C":
-                has_ev = d3.utad_detected or is_current
-                evidence = "Phát hiện bẫy vượt đỉnh UTAD kéo ngược" if d3.utad_detected else default_sum
+                has_ev = d3.utad_detected or d3.lh_weak_test_detected or is_current
+                items = [
+                    _item(
+                        "Upthrust / UTAD vượt giả đỉnh hộp kích FOMO",
+                        d3.utad_detected,
+                        f"Vượt giả +{d3.utad_excess_pct:.1f}% trên đỉnh hộp {d3.resistance_level:.2f} rồi đóng ngược vào nền"
+                        if d3.utad_detected
+                        else "Không có cú nhử vượt đỉnh UTAD",
+                    ),
+                    _item(
+                        "4 chỉ tiêu UTAD (số phiên lùi, KL, test sau)",
+                        d3.utad_detected and 1 <= d3.utad_pullback_bars <= 3,
+                        f"Kéo ngược trong {d3.utad_pullback_bars}p • KL {d3.utad_vol_ratio:.2f}x TB20 • Phiên test sau {'suy yếu' if d3.utad_next_test_weak else 'đang theo dõi'}"
+                        if d3.utad_detected
+                        else "Chỉ áp dụng khi phát sinh UT / UTAD",
+                    ),
+                    _item(
+                        "Nếu không UTAD: Hồi test KC yếu tạo đỉnh thấp hơn",
+                        d3.lh_weak_test_detected,
+                        "Hồi kiểm tra kháng cự tạo LH kèm khối lượng suy kiệt"
+                        if d3.lh_weak_test_detected
+                        else "Chưa ghi nhận mẫu hình test LH cạn cầu thay thế",
+                    ),
+                    _item(
+                        "Suy kiệt lực cầu ở các nhịp hồi vùng cao",
+                        d3.weak_rally_vol,
+                        "Khối lượng các nhịp hồi lên kháng cự suy giảm rõ" if d3.weak_rally_vol else "Cầu vùng cao vẫn còn đối ứng",
+                    ),
+                ]
+                evidence = (
+                    f"Bẫy UTAD vượt +{d3.utad_excess_pct:.1f}%, lùi trong {d3.utad_pullback_bars}p (KL {d3.utad_vol_ratio:.2f}x)"
+                    if d3.utad_detected
+                    else ("Test KC yếu tạo đỉnh thấp hơn (LH) cạn cầu" if d3.lh_weak_test_detected else default_sum)
+                )
             elif ph == "Phase D":
                 has_ev = d3.sow_detected or d3.lpsy_detected or idx_ph <= cur_idx
-                evidence = f"Cách đáy hộp {d3.dist_to_support_pct:.1f}% • SOW={d3.sow_detected}, LPSY={d3.lpsy_detected}"
-                if cur_idx < 3:
-                    missing = f"Chờ phản ứng tại đáy hộp {d3.breakdown_trigger:.2f}"
+                items = [
+                    _item(
+                        "Cấu trúc đỉnh thấp dần (LH) & Ép sát đáy hộp",
+                        d3.lh_count >= 1 and d3.dist_to_support_pct <= 5.5,
+                        f"{d3.lh_count} nhịp đỉnh thấp dần • Cách đáy hộp {d3.dist_to_support_pct:+.1f}%",
+                    ),
+                    _item(
+                        "Sign of Weakness (SOW) giảm mạnh biên rộng KL vọt",
+                        d3.sow_detected,
+                        "Phát hiện SOW đóng gần đáy phiên, KL >= 1.5x TB20" if d3.sow_detected else "Chưa xuất hiện nến SOW gãy mạnh",
+                    ),
+                    _item(
+                        "Last Point of Supply (LPSY) hồi yếu dưới MA20/50",
+                        d3.lpsy_detected,
+                        "Nhịp hồi kỹ thuật KL thấp, biên hẹp bị chặn dưới MA20/giữa hộp"
+                        if d3.lpsy_detected
+                        else "Chưa hình thành nhịp hồi yếu LPSY sau SOW",
+                    ),
+                    _item(
+                        "RS gãy xu hướng & Cảnh báo PRE-BREAKDOWN",
+                        d3.is_pre_breakdown,
+                        f"{d3.rs_status} • {'THUỘC NHÓM CẢNH BÁO PRE-BREAKDOWN' if d3.is_pre_breakdown else 'Theo dõi sát phản ứng đáy hộp'}",
+                    ),
+                ]
+                evidence = f"Cách đáy hộp {d3.dist_to_support_pct:.1f}% • SOW={'Có' if d3.sow_detected else 'Chưa'} • LPSY={'Có' if d3.lpsy_detected else 'Chưa'}"
+                if cur_idx < 4:
+                    missing = f"Kích hoạt Breakdown nếu đóng cửa < {d3.breakdown_trigger:.2f}"
             elif ph == "Phase E":
-                has_ev = is_current
-                evidence = f"Ngưỡng gãy {d3.breakdown_trigger:.2f} • Rủi ro giảm ước tính {d3.est_downside_pct:.1f}%"
+                has_ev = is_current or d3.dist_phase == "Phase E (Dist)"
+                items = [
+                    _item(
+                        "Đóng cửa xuyên thủng hỗ trợ đáy hộp",
+                        d3.dist_phase == "Phase E (Dist)",
+                        f"Ngưỡng gãy {d3.breakdown_trigger:.2f} (đáy hộp AR {d3.support_level:.2f})",
+                    ),
+                    _item(
+                        "Hồi kiểm tra lại đáy hộp cũ (kháng cự) thất bại",
+                        d3.failed_retest_floor,
+                        "Nhịp hồi test đáy cũ bị bán dội xuống xác nhận gãy"
+                        if d3.failed_retest_floor
+                        else "Chưa có nhịp pullback test lại đáy hộp cũ",
+                    ),
+                    _item(
+                        "Phân biệt 4 trạng thái Breakdown",
+                        d3.phase_e_substate in ("E1_EARLY_BREAKDOWN", "E2_CONFIRMED_BREAKDOWN", "E3_OVERSOLD_DROP"),
+                        d3.phase_e_substate_vi,
+                    ),
+                    _item(
+                        "Vùng hỗ trợ kế tiếp & Mức hủy kịch bản",
+                        d3.dist_phase == "Phase E (Dist)",
+                        f"Hỗ trợ kế {d3.next_support_if_broken:.2f} ({d3.est_downside_pct:+.1f}%) • Hủy PP nếu > {d3.invalidation_price:.2f}",
+                    ),
+                ]
+                evidence = f"{d3.phase_e_substate_vi} • Mục tiêu giảm {d3.next_support_if_broken:.2f} ({d3.est_downside_pct:+.1f}%)"
                 if not is_current:
-                    missing = f"Hủy phân phối nếu đóng vững > {d3.invalidation_price:.2f}"
+                    missing = f"Hủy kịch bản phân phối nếu vượt dứt khoát > {d3.invalidation_price:.2f}"
+
         else:
             rdbox = st.redist_box
             if ph == "Phase A":
-                has_ev = md.heavy_down_days_30 >= 1 or idx_ph <= cur_idx
-                evidence = f"{md.heavy_down_days_30} phiên bán mạnh >4% (30p), {md.floor_days_20} phiên sàn (20p)"
+                has_ev = md.broke_floor_or_ma_high_vol or md.heavy_down_days_30 >= 1 or idx_ph <= cur_idx
+                items = [
+                    _item(
+                        "Xuyên thủng nền Phân phối hoặc MA50/MA200 KL lớn",
+                        md.broke_floor_or_ma_high_vol,
+                        "Phá vỡ hỗ trợ lớn / MA50-MA200 kèm áp lực bán mạnh"
+                        if md.broke_floor_or_ma_high_vol
+                        else "Đã đi qua nhịp gãy khởi đầu",
+                    ),
+                    _item(
+                        "Phiên giảm biên rộng (>4%) hoặc giảm sàn ±7%",
+                        md.heavy_down_days_30 >= 1 or md.floor_days_20 >= 1,
+                        f"{md.heavy_down_days_30} phiên giảm >4% (30p) • {md.floor_days_20} phiên chạm sàn (20p)",
+                    ),
+                    _item(
+                        "Loại trừ nhịp chỉnh kỹ thuật trong Uptrend dài hạn",
+                        md.active,
+                        "Xác nhận xu hướng giảm chủ đạo (không còn giữ MA100/200 dốc lên)"
+                        if md.active
+                        else "Giá vẫn trên MA100/MA200 hướng lên",
+                    ),
+                    _item(
+                        "Phân nhóm phòng thủ BLACKLIST",
+                        md.group_type == "BLACKLIST_AVOID",
+                        "BLACKLIST — Cấm bắt dao rơi sớm" if md.group_type == "BLACKLIST_AVOID" else md.action_note,
+                    ),
+                ]
+                evidence = f"{md.heavy_down_days_30} phiên bán >4% (30p) • {md.floor_days_20} phiên sàn (20p)"
             elif ph == "Phase B":
                 has_ev = rdbox.found or idx_ph <= cur_idx
+                items = [
+                    _item(
+                        "Chững lại đi ngang 10–35p sau nhịp rơi 15–30%",
+                        rdbox.found,
+                        f"Hộp {rdbox.window_size}p ({rdbox.support_level:.2f}–{rdbox.resistance_level:.2f}) sau nhịp rơi {rdbox.prior_drop_pct:.1f}%"
+                        if rdbox.found
+                        else "Giá trượt giảm trực tiếp, không tạo hộp nghỉ 10–35p",
+                    ),
+                    _item(
+                        "Nhịp hồi không vượt được MA20 / MA50",
+                        (rdbox.found and rdbox.capped_below_ma20_or_ma50) or md.rejection_count_ma >= 1,
+                        f"Kháng cự bẫy hồi {md.bounce_trap_resistance:.2f} ({md.rejection_count_ma} lần bị từ chối tại MA)",
+                    ),
+                    _item(
+                        "KL ở các phiên xanh thấp hơn rõ rệt TB20",
+                        md.redist_green_vol_weak,
+                        f"Tỷ lệ KL phiên hồi / phiên giảm = {md.up_down_vol_ratio:.2f}x",
+                    ),
+                    _item(
+                        "Không tạo được cấu trúc đáy cao dần bền vững",
+                        md.redist_no_hl_chain,
+                        "Thiếu chuỗi đáy cao dần (HL) — dễ nhầm là tạo đáy" if md.redist_no_hl_chain else "Đang quan sát phản ứng đáy ngắn hạn",
+                    ),
+                ]
                 evidence = (
                     f"Hộp Tái phân phối {rdbox.window_size}p ({rdbox.support_level:.2f}–{rdbox.resistance_level:.2f})"
                     if rdbox.found
@@ -1031,15 +1645,95 @@ def build_stage_phase_cards(cycle_cls: "CycleClassification") -> List[dict]:
                 )
             elif ph == "Phase C":
                 has_ev = is_current or (rdbox.found and rdbox.mini_utad_detected)
-                evidence = f"Kháng cự bẫy hồi {md.bounce_trap_resistance:.2f} • KL tăng/giảm {md.up_down_vol_ratio:.2f}x"
+                items = [
+                    _item(
+                        "Mini-UTAD chớm vượt MA20/50 rồi bị bán ngược",
+                        (rdbox.found and rdbox.mini_utad_detected) or md.rejection_count_ma >= 2,
+                        "Phát hiện bẫy hồi kỹ thuật (Dead Cat Bounce / Mini-UTAD)"
+                        if ((rdbox.found and rdbox.mini_utad_detected) or md.rejection_count_ma >= 2)
+                        else "Chưa xuất hiện phiên nhử vượt MA",
+                    ),
+                    _item(
+                        "SOW mới đe dọa xuyên thủng đáy gần nhất",
+                        md.redist_new_sow or md.dist_to_low_pct <= 3.5,
+                        f"Đáy hỗ trợ sắp bị đe dọa: {md.threatened_low:.2f} (cách đáy +{md.dist_to_low_pct:.1f}%)",
+                    ),
+                    _item(
+                        "Điều kiện bắt buộc để hủy kịch bản đè giá",
+                        False,
+                        f"Chỉ hủy xu hướng giảm nếu vượt vững > {md.invalidation_price:.2f} kèm cầu xác nhận",
+                    ),
+                ]
+                evidence = f"Kháng cự bẫy hồi {md.bounce_trap_resistance:.2f} • KL hồi/giảm {md.up_down_vol_ratio:.2f}x"
             elif ph == "Phase D":
                 has_ev = idx_ph <= cur_idx
+                items = [
+                    _item(
+                        "Cấu trúc đỉnh thấp hơn & đáy thấp hơn (LH / LL)",
+                        md.lh_ll_count >= 1,
+                        f"{md.lh_ll_count} cặp LH/LL phá đáy mới trong 100 phiên",
+                    ),
+                    _item(
+                        "Giá < MA20 < MA50 < MA100 đều dốc xuống",
+                        md.ma_bear_aligned_falling,
+                        f"Dốc MA20 {md.ma20_slope_5d:+.1f}% • MA50 {md.ma50_slope_10d:+.1f}% • MA100 {md.ma100_slope_10d:+.1f}%",
+                    ),
+                    _item(
+                        "Phiên giảm giữ KL duy trì, phiên hồi yếu ớt",
+                        md.up_down_vol_ratio < 0.95,
+                        f"Tỷ lệ KL Tăng / Giảm 30p = {md.up_down_vol_ratio:.2f}x",
+                    ),
+                    _item(
+                        "Độ yếu tương đối (20% RS yếu nhất sàn HOSE)",
+                        md.rs_bottom_20pct,
+                        f"RS Rank 20p: {md.rs_rank_20d:.0f}% ({'Nhóm 20% yếu nhất sàn' if md.rs_bottom_20pct else 'Yếu hơn trung bình thị trường'})",
+                    ),
+                ]
                 evidence = f"Dốc MA20 {md.ma20_slope_5d:+.1f}% / MA50 {md.ma50_slope_10d:+.1f}% • Đáy đe dọa {md.threatened_low:.2f}"
             elif ph == "Phase E":
-                has_ev = is_current
-                evidence = f"Điểm Kiệt sức bán {md.exhaustion_score:.0f}/100 ({'Đủ chuẩn Watchlist GĐ1' if md.exhaustion_score >= 70 else 'Chưa đủ kiệt sức'})"
+                has_ev = is_current or md.exhaustion_score >= 70.0
+                items = [
+                    _item(
+                        "Rơi sâu xa MA20 (>15%) & RSI(14) quá bán (<30)",
+                        md.ext_ma20_pct <= -15.0 or md.rsi14 <= 30.0,
+                        f"Độ lệch MA20: {md.ext_ma20_pct:+.1f}% • RSI(14) = {md.rsi14:.1f}",
+                    ),
+                    _item(
+                        "Kịch bản 1: Bán tháo cao trào rút chân (SC sơ bộ)",
+                        md.capitulation_sc_prelim,
+                        "KL đột biến >=2.2x TB20 nhưng rút chân đóng phần trên phiên"
+                        if md.capitulation_sc_prelim
+                        else "Chưa có phiên Selling Climax rút chân KL cực đại",
+                    ),
+                    _item(
+                        "Kịch bản 2: Biên giảm thu hẹp, cạn cung & phân kỳ RSI",
+                        md.selling_dryup_divergence,
+                        "Biên độ giảm co hẹp / Phân kỳ dương RSI vùng đáy"
+                        if md.selling_dryup_divergence
+                        else "Chưa có phân kỳ dương hoặc thu hẹp biên giảm rõ",
+                    ),
+                    _item(
+                        "Exhaustion Score >= 70 (Chuyển Watchlist GĐ 1)",
+                        md.exhaustion_score >= 70.0,
+                        f"Điểm Kiệt sức bán: {md.exhaustion_score:.1f}/100 ({'ĐỦ CHUẨN Watchlist Phase A GĐ1 — CẤM MUA SỚM' if md.exhaustion_score >= 70 else 'Chưa đủ 70đ chuyển giao'})",
+                    ),
+                ]
+                evidence = f"Exhaustion Score {md.exhaustion_score:.0f}/100 ({'Watchlist chuyển giao GĐ1' if md.exhaustion_score >= 70 else 'Chưa đủ kiệt sức'})"
                 if md.missing_phase_a_signals:
                     missing = md.missing_phase_a_signals[0]
+                elif md.exhaustion_score < 70.0:
+                    missing = "Tuyệt đối không bắt đáy ở Nhịp 4 — chờ AR + ST xác nhận Phase A GĐ 1"
+
+        passed_cnt = sum(1 for it in items if it["ok"])
+        total_cnt = len(items)
+        if is_current:
+            status_badge = "PHA HIỆN TẠI"
+        elif has_ev and passed_cnt >= max(2, (total_cnt + 1) // 2):
+            status_badge = "ĐÃ XÁC NHẬN"
+        elif passed_cnt >= 1:
+            status_badge = "CÓ DẤU HIỆU"
+        else:
+            status_badge = "CHƯA XẢY RA"
 
         cards.append(
             {
@@ -1048,6 +1742,10 @@ def build_stage_phase_cards(cycle_cls: "CycleClassification") -> List[dict]:
                 "summary": default_sum,
                 "has_evidence": bool(has_ev),
                 "is_current": is_current,
+                "status_badge": status_badge,
+                "passed_count": passed_cnt,
+                "total_checks": total_cnt,
+                "items": items,
                 "evidence": evidence or default_sum,
                 "missing": missing,
             }
@@ -1056,7 +1754,7 @@ def build_stage_phase_cards(cycle_cls: "CycleClassification") -> List[dict]:
 
 
 def _fast_causal_stage_bar(feat: StockFeatureSeries, k: int) -> str:
-    """Fast causal bar-level proxy used purely for 2-3 bar hysteresis verification at [idx-2, idx-1]."""
+    """Fast causal bar-level proxy checking close + volume for 2-3 bar hysteresis verification at [idx-2, idx-1]."""
     c = float(feat.close[k])
     ma20 = float(feat.ma20[k]) if not np.isnan(feat.ma20[k]) else c
     ma50 = float(feat.ma50[k]) if not np.isnan(feat.ma50[k]) else c
@@ -1064,12 +1762,13 @@ def _fast_causal_stage_bar(feat: StockFeatureSeries, k: int) -> str:
     ma200 = float(feat.ma200[k]) if not np.isnan(feat.ma200[k]) else ma100
     s50 = float(feat.ma50_slope_10d[k]) if len(feat.ma50_slope_10d) > k else 0.0
     d20 = int(feat.dist_days_20[k]) if len(feat.dist_days_20) > k else 0
+    vr5 = float(np.mean(feat.vol_ratio20[max(0, k - 4) : k + 1])) if len(feat.vol_ratio20) > k else 1.0
 
     if k >= 60:
         peak80 = float(np.max(feat.high[max(0, k - 79) : k + 1]))
         low140 = float(np.min(feat.low[max(0, k - 140) : max(1, k - 25)]))
         rally = (peak80 / max(low140, 1e-9) - 1.0) * 100.0
-        if rally >= 20.0 and c >= peak80 * 0.78 and (d20 >= 3 or (c < ma20 and c >= ma50 * 0.90)):
+        if rally >= 20.0 and c >= peak80 * 0.78 and (d20 >= 3 or (c < ma20 and c >= ma50 * 0.90 and vr5 >= 0.85)):
             return CYCLE_STAGE_3
 
     if c < ma50 * 0.975 and s50 < -0.15 and c < ma100:
@@ -1095,7 +1794,7 @@ def classify_cycle_and_phase(
 
     raw_cycle = _decide_raw_cycle(wy, st.accum_base, markup, dist_v4, markdown)
 
-    # 2-3 bar causal hysteresis check (unless >= 2.0x volume breakout/breakdown event today)
+    # 2-3 bar causal hysteresis check on close + volume (unless >= 2.0x volume breakout/breakdown event today)
     high_vol_override = bool(feat.vol_ratio20[idx] >= 2.0)
     prev1 = _fast_causal_stage_bar(feat, max(0, idx - 1))
     prev2 = _fast_causal_stage_bar(feat, max(0, idx - 2))
@@ -1103,7 +1802,7 @@ def classify_cycle_and_phase(
     if high_vol_override or votes.count(raw_cycle) >= 2 or prev1 == raw_cycle:
         primary_cycle = raw_cycle
         hyst_ok = True
-        note = "Đột biến KL >=2x xác nhận tức thì" if (high_vol_override and votes.count(raw_cycle) < 2) else "Xác nhận trễ >=2/3 phiên"
+        note = "Đột biến KL >=2x xác nhận tức thì" if (high_vol_override and votes.count(raw_cycle) < 2) else "Xác nhận trễ >=2/3 phiên (giá & KL)"
     elif raw_cycle == CYCLE_STAGE_3 and dist_v4.active and (dist_v4.is_pre_breakdown or dist_v4.risk_score >= 60.0):
         primary_cycle = CYCLE_STAGE_3
         hyst_ok = True
@@ -1113,10 +1812,34 @@ def classify_cycle_and_phase(
         hyst_ok = False
         note = f"Chờ xác nhận trễ sang {CYCLE_NAMES_VI[raw_cycle]} (giữ {CYCLE_NAMES_VI[prev1]})"
 
-    # Exception cross-check: Distribution canceled -> Markup Re-Accum
-    if primary_cycle == CYCLE_STAGE_3 and dist_v4.phase_e_substate == "E4_SPRING_CANCELLED" and markup.active:
+    # Exception flow 1: Distribution canceled by Spring or sustained upside breakout -> Stage 2 Markup / Re-Accum
+    dbox = st.dist_box
+    c_now = float(feat.close[idx])
+    sustained_upside_cancel = bool(
+        dbox.found
+        and c_now > dbox.resistance_level * 1.02
+        and not dist_v4.utad_detected
+        and (
+            feat.vol_ratio20[idx] >= 1.35
+            or (idx >= 1 and float(feat.close[idx - 1]) > dbox.resistance_level * 1.01)
+        )
+    )
+    if primary_cycle == CYCLE_STAGE_3 and markup.active and (
+        dist_v4.phase_e_substate == "E4_SPRING_CANCELLED" or sustained_upside_cancel
+    ):
         primary_cycle = CYCLE_STAGE_2
-        note = "Phá đáy giả (Spring) hủy phân phối -> chuyển GĐ 2 Tái tích lũy"
+        note = (
+            "Vượt đỉnh hộp kèm cầu bền vững hủy Phân phối -> chuyển GĐ 2 Đẩy giá"
+            if sustained_upside_cancel
+            else "Phá đáy giả (Spring) hủy Phân phối -> chuyển GĐ 2 Tái tích lũy"
+        )
+
+    # Exception flow 2: Accumulation failed support breakdown -> Stage 4 Markdown
+    if primary_cycle == CYCLE_STAGE_1 and wy.phase_c.breakdown_hazard and (
+        markdown.active or (st.accum_base.found and c_now < st.accum_base.support_level * 0.965)
+    ):
+        primary_cycle = CYCLE_STAGE_4
+        note = "Thủng đáy nền Tích lũy thất bại -> chuyển GĐ 4 Đè giá"
 
     c_phase, c_desc, c_score, c_action = _resolve_canonical_cycle_phase(
         primary_cycle, wy, markup, dist_v4, markdown

@@ -78,6 +78,22 @@ class MarkupAssessment:
     missing_confirmations: List[str] = field(default_factory=list)
     stage_phase: str = "Phase B"
     stage_phase_desc: str = ""
+    pullback_depth_pct: float = 0.0
+    pullback_vol_contraction: float = 1.0
+    up_down_vol_ratio_20: float = 1.0
+    buec_spread_shrinking: bool = False
+    buec_vol_below_ma20: bool = False
+    buec_holding_above_base: bool = False
+    ma_aligned_rising: bool = False
+    reaccum_sos_detected: bool = False
+    clv_weakening_at_high: bool = False
+    ceil_days_20: int = 0
+    rs_rank_20d: float = 50.0
+    rs_rank_60d: float = 50.0
+    stop_dist_pct: float = 0.0
+    trailing_ma20: float = 0.0
+    trailing_ma50: float = 0.0
+    trailing_chandelier: float = 0.0
 
 
 @dataclass
@@ -122,6 +138,25 @@ class DistributionV4Assessment:
     missing_confirmations: List[str] = field(default_factory=list)
     stage_phase: str = "Phase A"
     stage_phase_desc: str = ""
+    psy_detected: bool = False
+    ar_detected: bool = False
+    ar_drop_pct: float = 0.0
+    st_detected: bool = False
+    atr_expanding: bool = False
+    box_width_pct: float = 0.0
+    prior_rally_pct: float = 0.0
+    churning_count: int = 0
+    upper_wick_count: int = 0
+    dist_days_20: int = 0
+    weak_rally_vol: bool = False
+    utad_excess_pct: float = 0.0
+    utad_pullback_bars: int = 0
+    utad_vol_ratio: float = 0.0
+    utad_next_test_weak: bool = False
+    lh_weak_test_detected: bool = False
+    lh_count: int = 0
+    failed_retest_floor: bool = False
+    phase_e_substate_vi: str = "Chưa thủng hỗ trợ đáy hộp"
 
 
 @dataclass
@@ -156,6 +191,21 @@ class MarkdownAssessment:
     highlights: List[str] = field(default_factory=list)
     stage_phase: str = "Phase A"
     stage_phase_desc: str = ""
+    broke_floor_or_ma_high_vol: bool = False
+    ma_bear_aligned_falling: bool = False
+    ma100_slope_10d: float = 0.0
+    lh_ll_count: int = 0
+    rejection_count_ma: int = 0
+    redist_green_vol_weak: bool = False
+    redist_no_hl_chain: bool = False
+    redist_new_sow: bool = False
+    rs_rank_20d: float = 50.0
+    rs_bottom_20pct: bool = False
+    ext_ma20_pct: float = 0.0
+    rsi14: float = 50.0
+    capitulation_sc_prelim: bool = False
+    selling_dryup_divergence: bool = False
+    bull_rsi_divergence: bool = False
 
 
 # ==================== HELPERS ====================
@@ -226,20 +276,39 @@ def analyze_stage2_markup(
 
     hh_hl, _ = _count_hh_hl(feat, idx, lookback=90)
     ma_stack_bull = bool(ma50 > ma200 * 1.005 and ma50 >= ma100 * 0.99 and s50 > -0.2)
+    ma_aligned_rising = bool(c_now >= ma20 * 0.985 and ma20 > ma50 and ma50 > ma100 and s20 >= -0.15 and s50 > 0.0 and s100 >= -0.15)
     in_uptrend_zone = bool(c_now >= ma50 * 0.95 and (ma_stack_bull or (c_now > ma200 * 1.01 and ma20 > ma50)))
+    clv_arr = feat.clv if len(feat.clv) > idx else feat.close_pos
 
     # BUEC check: broke above Stage-1 resistance in last 18 bars, now gently testing near base top
     base = structures.accum_base
     is_buec = False
+    buec_spread_shrinking = bool(float(np.nanmean(feat.spread_atr[max(0, idx - 3) : idx + 1])) <= 0.98)
+    buec_vol_below_ma20 = bool(float(np.mean(feat.vol_ratio20[max(0, idx - 2) : idx + 1])) < 1.0)
+    buec_holding_above_base = False
     if base.found and idx - base.start_idx >= 30 and c_now >= base.resistance_level * 0.985:
         recent_bo = any(feat.close[k] > base.resistance_level * 1.015 for k in range(max(base.start_idx, idx - 18), idx + 1))
         dist_above_base_r = (c_now / base.resistance_level - 1.0) * 100.0 if base.resistance_level > 0 else 99.0
+        buec_holding_above_base = bool(recent_bo and c_now >= base.resistance_level * 0.985)
         if recent_bo and -1.5 <= dist_above_base_r <= 5.5 and feat.vol_ratio20[idx] <= 1.25 and ma20 >= ma50 * 0.985:
             is_buec = True
 
     rebox: ReaccumBoxStructure = structures.reaccum_box
     dist_days20 = int(feat.dist_days_20[idx]) if len(feat.dist_days_20) > idx else 0
     ceil20 = int(feat.ceil_days_20[idx]) if len(feat.ceil_days_20) > idx else 0
+
+    reaccum_sos_detected = False
+    if rebox.found and idx > rebox.start_idx + 4:
+        half_i = rebox.start_idx + max(2, rebox.window_size // 2)
+        for k in range(min(half_i, idx), idx + 1):
+            if feat.ret[k] >= 0.018 and clv_arr[k] >= 0.60 and feat.vol_ratio20[k] >= 1.22:
+                reaccum_sos_detected = True
+                break
+
+    clv_weakening_at_high = bool(
+        ext20 >= 10.0
+        and np.any((feat.vol_ratio20[max(0, idx - 4) : idx + 1] >= 1.8) & (clv_arr[max(0, idx - 4) : idx + 1] < 0.45))
+    )
 
     # Climax Risk (0-100): overextension above MA20/MA50 + ceiling bursts + weak close on massive vol
     climax = 0.0
@@ -412,7 +481,25 @@ def analyze_stage2_markup(
         total = min(total, 42.0)
 
     # Target group & action classification
-    pb_vol_drop_ok = bool(rebox.found and rebox.down_vol_ratio20 <= rebox.up_vol_ratio20 * 0.78) or (dn_m <= up_m * 0.80)
+    pk_w_start = max(0, idx - 24)
+    pk_idx = pk_w_start + int(np.argmax(feat.high[pk_w_start : idx + 1]))
+    raw_pb_depth = max(0.0, (float(feat.high[pk_idx]) - float(np.min(feat.low[pk_idx : idx + 1]))) / max(float(feat.high[pk_idx]), 1e-9) * 100.0)
+    pullback_depth_pct = round(rebox.width_pct if rebox.found else raw_pb_depth, 2)
+
+    if rebox.found and rebox.start_idx >= 10:
+        imp_slice_v = feat.volume[max(0, rebox.start_idx - 15) : rebox.start_idx]
+        imp_slice_r = feat.ret[max(0, rebox.start_idx - 15) : rebox.start_idx]
+        imp_up = imp_slice_v[imp_slice_r > 0]
+        imp_vol = float(np.mean(imp_up)) if len(imp_up) else float(np.mean(imp_slice_v))
+        box_dn_v = feat.volume[rebox.start_idx : idx + 1][feat.ret[rebox.start_idx : idx + 1] <= 0.002]
+        pb_vol = float(np.mean(box_dn_v)) if len(box_dn_v) else float(np.mean(feat.volume[rebox.start_idx : idx + 1]))
+        ratio_vs_imp = pb_vol / max(imp_vol, 1.0)
+        ratio_in_box = rebox.down_vol_ratio20 / max(rebox.up_vol_ratio20, 0.15)
+        pullback_vol_contraction = round(min(ratio_vs_imp, ratio_in_box), 2)
+    else:
+        pullback_vol_contraction = round(dn_m / max(up_m, 0.15), 2)
+
+    pb_vol_drop_ok = bool(pullback_vol_contraction <= 0.75) or bool(rebox.found and rebox.down_vol_ratio20 <= rebox.up_vol_ratio20 * 0.78) or (dn_m <= up_m * 0.80)
     is_cont = bool(
         active
         and state in ("NHIP_1_BUEC", "NHIP_3_REACCUM", "NHIP_2_SUSTAINED")
@@ -473,15 +560,17 @@ def analyze_stage2_markup(
     elif state == "NHIP_4_OVEREXTENDED" or label == LABEL_M_E:
         m_phase = "Phase E"
         m_phase_desc = "Tăng quá mở rộng / Rủi ro nước rút (Climax)"
-    elif label == LABEL_M_B or (state == "NHIP_2_SUSTAINED" and label == LABEL_M_D):
+    elif (state == "NHIP_3_REACCUM" and label == LABEL_M_B and (reaccum_sos_detected or rebox.box_position >= 0.58)) or (
+        state == "NHIP_2_SUSTAINED" and label == LABEL_M_D
+    ):
         m_phase = "Phase D"
         m_phase_desc = "Sóng đẩy bền vững / Bật tăng tiếp diễn (SOS)"
-    elif label == LABEL_M_C or (rebox.found and rebox.dist_to_resistance_pct <= 4.5):
+    elif label == LABEL_M_C or (state == "NHIP_3_REACCUM" and (rebox.has_mini_spring or pullback_vol_contraction <= 0.78)):
         m_phase = "Phase C"
-        m_phase_desc = "Test cung / Kéo về MA20 cạn cung trước nhịp đẩy"
+        m_phase_desc = "Test cung / Mini-Spring hoặc kéo về MA20 cạn cung"
     else:
         m_phase = "Phase B"
-        m_phase_desc = "Xây hộp Tái tích lũy hấp thụ cung"
+        m_phase_desc = "Xây hộp Tái tích lũy hấp thụ cung chốt lời"
 
     return MarkupAssessment(
         active=active,
@@ -516,6 +605,22 @@ def analyze_stage2_markup(
         missing_confirmations=missing,
         stage_phase=m_phase,
         stage_phase_desc=m_phase_desc,
+        pullback_depth_pct=pullback_depth_pct,
+        pullback_vol_contraction=pullback_vol_contraction,
+        up_down_vol_ratio_20=round(up_dn_20, 2),
+        buec_spread_shrinking=buec_spread_shrinking,
+        buec_vol_below_ma20=buec_vol_below_ma20,
+        buec_holding_above_base=buec_holding_above_base,
+        ma_aligned_rising=ma_aligned_rising,
+        reaccum_sos_detected=reaccum_sos_detected,
+        clv_weakening_at_high=clv_weakening_at_high,
+        ceil_days_20=ceil20,
+        rs_rank_20d=round(rk20, 1),
+        rs_rank_60d=round(rk60, 1),
+        stop_dist_pct=round(stop_dist_pct, 2),
+        trailing_ma20=round(ma20, 2),
+        trailing_ma50=round(ma50, 2),
+        trailing_chandelier=round(chandelier, 2),
     )
 
 
@@ -546,16 +651,104 @@ def analyze_stage3_distribution(
     sow = bool(getattr(p3_dist_ev, "sow_detected", False))
     lpsy = bool(getattr(p3_dist_ev, "lpsy_detected", False))
     churning = bool(getattr(p3_dist_ev, "churning_detected", False) or (dbox.found and dbox.churning_bars >= 3))
+    clv_arr = feat.clv if len(feat.clv) > idx else feat.close_pos
 
-    # Additional 3-bar UTAD & 1.5x SOW check across distribution box
-    if dbox.found and idx >= dbox.start_idx + 15:
-        for k in range(max(dbox.start_idx + 10, idx - 7), idx + 1):
-            if feat.high[k] >= res * 1.01 and feat.close[k] < res * 0.996 and feat.vol_ratio20[k] >= 1.25 and feat.close_pos[k] < 0.45:
-                utad = True
+    w_start = dbox.start_idx if dbox.found else max(0, idx - 34)
+    pre_start = max(0, w_start - 8)
+    box_h_slice = feat.high[pre_start : idx + 1]
+    peak_rel = int(np.argmax(box_h_slice)) if len(box_h_slice) else 0
+    bc_i = pre_start + peak_rel
+    peak_h = float(feat.high[bc_i]) if len(box_h_slice) else res
+
+    # Phase A: PSY, Buying Climax (BC), Automatic Reaction (AR), Secondary Test (ST)
+    psy_detected = False
+    for k in range(pre_start, max(pre_start, bc_i - 1)):
+        if feat.vol_ratio20[k] >= 1.30 and (clv_arr[k] < 0.50 or feat.ret[k] < -0.008) and peak_h > float(feat.high[k]) * 1.015:
+            psy_detected = True
+            break
+
+    bc_vol_r = float(feat.vol_ratio20[bc_i]) if bc_i <= idx else 1.0
+    if not buying_climax:
+        for m in range(max(0, bc_i - 2), min(idx + 1, bc_i + 3)):
+            rev_next = bool(m + 1 <= idx and feat.ret[m + 1] <= -0.018)
+            if feat.vol_ratio20[m] >= 1.75 and feat.spread_atr[m] >= 1.10 and (clv_arr[m] < 0.48 or rev_next):
+                buying_climax = True
+                bc_vol_r = max(bc_vol_r, float(feat.vol_ratio20[m]))
                 break
-        tail_sow = (feat.ret[max(0, idx - 14) : idx + 1] <= -0.02) & (feat.vol_ratio20[max(0, idx - 14) : idx + 1] >= 1.50) & (feat.close_pos[max(0, idx - 14) : idx + 1] < 0.38)
-        if np.sum(tail_sow) >= 1 and c_now < ma20:
-            sow = True
+
+    ar_detected = False
+    ar_drop_pct = 0.0
+    ar_idx = bc_i
+    if bc_i + 1 <= idx:
+        ar_end = min(idx + 1, bc_i + 16)
+        ar_slice_l = feat.low[bc_i + 1 : ar_end]
+        if len(ar_slice_l):
+            ar_rel = int(np.argmin(ar_slice_l))
+            ar_idx = bc_i + 1 + ar_rel
+            ar_low = float(ar_slice_l[ar_rel])
+            ar_drop_pct = round(max(0.0, (peak_h - ar_low) / max(peak_h, 1e-9) * 100.0), 1)
+            ar_detected = bool(ar_drop_pct >= 4.5)
+
+    st_detected = False
+    if ar_detected and ar_idx + 2 <= idx:
+        for q in range(ar_idx + 2, idx + 1):
+            if feat.high[q] >= res * 0.962 and (feat.vol_ratio20[q] < max(1.15, bc_vol_r * 0.88) or clv_arr[q] < 0.45):
+                st_detected = True
+                break
+
+    # Phase C: 4-metric UTAD & No-UTAD Lower-High weak rally test; Phase D: SOW & LPSY across dbox
+    utad_excess_pct = 0.0
+    utad_pullback_bars = 0
+    utad_vol_ratio = 0.0
+    utad_next_test_weak = False
+    ut_scan_start = max(w_start + 8, idx - 22) if dbox.found else max(0, idx - 18)
+    if idx >= ut_scan_start:
+        for k in range(ut_scan_start, idx + 1):
+            if feat.high[k] >= res * 1.008:
+                for m in range(k, min(idx + 1, k + 4)):
+                    max_vr = float(np.max(feat.vol_ratio20[k : m + 1]))
+                    if feat.close[m] < res * 0.996 and max_vr >= 1.22 and (clv_arr[k] < 0.48 or feat.ret[m] <= -0.010):
+                        utad = True
+                        utad_excess_pct = round((float(feat.high[k]) / max(res, 1e-9) - 1.0) * 100.0, 2)
+                        utad_pullback_bars = max(1, int(m - k + (1 if m == k else 0)))
+                        utad_vol_ratio = round(max_vr, 2)
+                        if m + 1 <= idx:
+                            nxt_end = min(idx + 1, m + 5)
+                            utad_next_test_weak = bool(
+                                np.all(feat.close[m + 1 : nxt_end] < res)
+                                and float(np.mean(feat.vol_ratio20[m + 1 : nxt_end])) <= max_vr * 0.92
+                            )
+                        else:
+                            utad_next_test_weak = bool(c_now < res * 0.988)
+                        break
+                if utad_vol_ratio > 0:
+                    break
+    if utad and utad_vol_ratio == 0.0:
+        sp_slice = feat.high[max(0, idx - 18) : idx + 1]
+        sp_k = max(0, idx - 18) + int(np.argmax(sp_slice))
+        utad_excess_pct = round(max(0.5, (float(feat.high[sp_k]) / max(res, 1e-9) - 1.0) * 100.0), 2)
+        utad_pullback_bars = 1
+        utad_vol_ratio = round(float(feat.vol_ratio20[sp_k]), 2)
+        utad_next_test_weak = bool(c_now < res * 0.99)
+
+    sow_last_idx: Optional[int] = None
+    sow_start = max(w_start, idx - 18)
+    for k in range(sow_start, idx + 1):
+        if feat.ret[k] <= -0.02 and feat.vol_ratio20[k] >= 1.48 and clv_arr[k] < 0.38:
+            sow_last_idx = k
+            if c_now < ma20 or (dbox.found and dbox.box_position <= 0.50):
+                sow = True
+    if sow_last_idx is not None and sow_last_idx + 1 <= idx and not lpsy:
+        aft_r = feat.ret[sow_last_idx + 1 : idx + 1]
+        aft_v = feat.vol_ratio20[sow_last_idx + 1 : idx + 1]
+        aft_h = feat.high[sow_last_idx + 1 : idx + 1]
+        up_aft = aft_v[aft_r > 0.002]
+        mid_cap = max(ma20 * 1.008, sup + 0.58 * max(res - sup, atr))
+        if len(up_aft) >= 1 and float(np.mean(up_aft)) <= 0.95 and float(np.max(aft_h)) <= mid_cap and c_now <= ma20:
+            lpsy = True
+
+    hi_pts_60 = _swing_points(feat.high[max(0, idx - 60) : idx + 1], is_high=True, order=3)
+    lh_count = sum(1 for k in range(1, len(hi_pts_60)) if hi_pts_60[k][1] < hi_pts_60[k - 1][1] * 0.995)
 
     _, lh_ll_pairs = _count_hh_hl(feat, idx, lookback=60)
     dist_days_20 = int(feat.dist_days_20[idx]) if len(feat.dist_days_20) > idx else 0
@@ -563,6 +756,21 @@ def analyze_stage3_distribution(
     overlap_pct = dbox.reaccum_overlap_pct if dbox.found else 50.0
     box_pos = dbox.box_position if dbox.found else ((c_now - sup) / max(res - sup, 1e-9))
     dist_sup_pct = ((c_now - sup) / sup * 100.0) if sup > 0 else 0.0
+    box_width_pct = round(dbox.width_pct if dbox.found else ((res - sup) / max(sup, 1e-9) * 100.0), 1)
+    atr_expanding = bool(dbox.found and (dbox.atr_expansion >= 0.98 or dbox.range_expansion >= 1.0 or dbox.width_pct >= 13.5))
+
+    late_start = max(w_start + (idx - w_start) // 2, idx - 16)
+    late_up_v = feat.vol_ratio20[late_start : idx + 1][feat.ret[late_start : idx + 1] > 0.002]
+    weak_rally_vol = bool((len(late_up_v) >= 1 and float(np.mean(late_up_v)) < 0.95) or down_up_ratio >= 1.10)
+    late_max_h = float(np.max(feat.high[late_start : idx + 1])) if late_start <= idx else c_now
+    lh_weak_test_detected = bool(
+        not utad
+        and res > 0
+        and res * 0.935 <= late_max_h < res * 0.998
+        and (lh_count >= 1 or late_max_h < peak_h * 0.992)
+        and weak_rally_vol
+        and c_now < late_max_h * 0.985
+    )
 
     # False-signal guards (Stage 3 Section 5)
     false_notes: List[str] = []
@@ -592,7 +800,7 @@ def analyze_stage3_distribution(
     rs_slp = float(feat.rs_slope_10d[idx]) if len(feat.rs_slope_10d) > idx else 0.0
     rs_below_ma = bool(not np.isnan(feat.rs_ma20[idx]) and feat.rs_line[idx] < feat.rs_ma20[idx])
     s_rs = _clip((5.0 if rs_below_ma else 0.0) + _lin(-rs_slp, -1.0, 5.0, 5.0), 0.0, 10.0)
-    s_pat = _clip((4.0 if utad else 0.0) + (4.0 if sow else 0.0) + (2.0 if lpsy else 0.0), 0.0, 10.0)
+    s_pat = _clip((4.0 if utad else (2.0 if lh_weak_test_detected else 0.0)) + (4.0 if sow else 0.0) + (2.0 if lpsy else 0.0), 0.0, 10.0)
 
     f20 = float(np.sum(feat.foreign_net_val[max(0, idx - 19) : idx + 1])) / 1e9
     p20 = float(np.sum(feat.prop_net_val[max(0, idx - 19) : idx + 1])) / 1e9
@@ -628,7 +836,7 @@ def analyze_stage3_distribution(
                 e_sub = "E1_EARLY_BREAKDOWN"
         elif (sow and lpsy) or (p3_raw_phase == "Phase D (Dist)") or (sow and risk_total >= 58.0):
             dist_phase = "Phase D (Dist)"
-        elif utad or p3_raw_phase == "Phase C (Dist)" or risk_total >= 65.0:
+        elif utad or (lh_weak_test_detected and risk_total >= 56.0) or p3_raw_phase == "Phase C (Dist)" or risk_total >= 65.0:
             dist_phase = "Phase C (Dist)"
         elif (churning or dbox.found) and risk_total >= 50.0:
             dist_phase = "Phase B (Dist)"
@@ -684,6 +892,24 @@ def analyze_stage3_distribution(
     if not missing and active:
         missing.append("Chờ thủng hẳn đáy AR" if dist_phase != "Phase E (Dist)" else "Đã gãy hỗ trợ xác nhận Phase E")
 
+    _e_sub_vi_map = {
+        "E1_EARLY_BREAKDOWN": "(1) Mới bắt đầu phá vỡ nền",
+        "E2_CONFIRMED_BREAKDOWN": "(2) Phá vỡ nền đã được xác nhận",
+        "E3_OVERSOLD_DROP": "(3) Đã giảm sâu quá bán ngắn hạn",
+        "E4_SPRING_CANCELLED": "(4) Phá đáy giả (Spring) — hủy phân phối",
+        "NONE": "Chưa thủng hỗ trợ đáy hộp",
+    }
+    e_sub_vi = _e_sub_vi_map.get(e_sub, "Chưa thủng hỗ trợ đáy hộp")
+    failed_retest_floor = False
+    if broken_floor and idx >= 4:
+        for k in range(max(0, idx - 6), idx):
+            if feat.close[k] < sup * 0.988:
+                for m in range(k + 1, idx + 1):
+                    if feat.high[m] >= sup * 0.982 and feat.close[m] < sup * 0.992:
+                        failed_retest_floor = True
+                        break
+                break
+
     _dist_desc_map = {
         "Phase A (Dist)": ("Phase A", "Chặn đà tăng (PSY / Buying Climax / AR / ST)"),
         "Phase B (Dist)": ("Phase B", "Dao động lỏng đỉnh hộp (Churning)"),
@@ -732,6 +958,25 @@ def analyze_stage3_distribution(
         missing_confirmations=missing,
         stage_phase=d_stage_phase,
         stage_phase_desc=d_stage_desc,
+        psy_detected=psy_detected,
+        ar_detected=ar_detected,
+        ar_drop_pct=ar_drop_pct,
+        st_detected=st_detected,
+        atr_expanding=atr_expanding,
+        box_width_pct=box_width_pct,
+        prior_rally_pct=round(prior_rally, 1),
+        churning_count=int(churn_cnt),
+        upper_wick_count=int(wick_cnt),
+        dist_days_20=dist_days_20,
+        weak_rally_vol=weak_rally_vol,
+        utad_excess_pct=utad_excess_pct,
+        utad_pullback_bars=utad_pullback_bars,
+        utad_vol_ratio=utad_vol_ratio,
+        utad_next_test_weak=utad_next_test_weak,
+        lh_weak_test_detected=lh_weak_test_detected,
+        lh_count=lh_count,
+        failed_retest_floor=failed_retest_floor,
+        phase_e_substate_vi=e_sub_vi,
     )
 
 
@@ -849,6 +1094,27 @@ def analyze_stage4_markdown(
     # Determine Stage 4 State (4 Nhịp) & Label A..F
     low_20 = float(feat.low_20[idx]) if not np.isnan(feat.low_20[idx]) else float(np.min(feat.low[max(0, idx - 19) : idx + 1]))
     recent_floor_break = bool(idx >= 15 and float(np.min(feat.low[idx - 9 : idx + 1])) < float(np.min(feat.low[idx - 35 : idx - 9])) * 0.99 and c_now < ma50)
+    recent_ma_break_hv = bool(
+        idx >= 12
+        and any(
+            feat.close[k] < feat.ma50[k] * 0.99 and feat.vol_ratio20[k] >= 1.30 and feat.ret[k] <= -0.022
+            for k in range(max(1, idx - 12), idx + 1)
+            if not np.isnan(feat.ma50[k])
+        )
+    )
+    broke_floor_or_ma_high_vol = bool(recent_floor_break or recent_ma_break_hv)
+    ma_bear_aligned_falling = bool(c_now < ma20 and ma20 < ma50 and ma50 < ma100 and s20 < 0 and s50 < 0)
+    rs_bottom_20pct = bool(rk20 <= 20.0)
+    redist_green_vol_weak = bool((rdbox.found and rdbox.up_vol_ratio20 < 0.90) or up_m < 0.90)
+    hh_hl_bull_35, _ = _count_hh_hl(feat, idx, lookback=35)
+    redist_no_hl_chain = bool(hh_hl_bull_35 == 0)
+    redist_new_sow = bool(
+        np.any(
+            (feat.ret[max(0, idx - 5) : idx + 1] <= -0.022)
+            & (feat.vol_ratio20[max(0, idx - 5) : idx + 1] >= 1.25)
+            & (feat.close_pos[max(0, idx - 5) : idx + 1] < 0.38)
+        )
+    )
 
     if not in_downtrend or risk_total < 45.0:
         state = "NONE"
@@ -967,4 +1233,19 @@ def analyze_stage4_markdown(
         highlights=hls,
         stage_phase=md_phase,
         stage_phase_desc=md_desc,
+        broke_floor_or_ma_high_vol=broke_floor_or_ma_high_vol,
+        ma_bear_aligned_falling=ma_bear_aligned_falling,
+        ma100_slope_10d=round(s100, 2),
+        lh_ll_count=lh_ll_pairs,
+        rejection_count_ma=rej_cnt,
+        redist_green_vol_weak=redist_green_vol_weak,
+        redist_no_hl_chain=redist_no_hl_chain,
+        redist_new_sow=redist_new_sow,
+        rs_rank_20d=round(rk20, 1),
+        rs_bottom_20pct=rs_bottom_20pct,
+        ext_ma20_pct=round(ext20, 2),
+        rsi14=round(rsi, 1),
+        capitulation_sc_prelim=hammer_sc,
+        selling_dryup_divergence=bool(spread_dry or bull_div),
+        bull_rsi_divergence=bull_div,
     )

@@ -1,7 +1,7 @@
 {
   "strategy_version": "V4-0",
   "start_date": "2026-01-05",
-  "last_processed_date": "2026-12-14",
+  "last_processed_date": "2026-12-15",
   "initial_capital_vnd": 1000000000.0,
   "cash_vnd": 1159770984.0,
   "open_positions": [],
@@ -4524,6 +4524,15 @@
       "nav_vnd": 1159770984.0,
       "nav_index": 115.98,
       "vnindex": 1662.02,
+      "cash_vnd": 1159770984.0,
+      "positions_count": 0,
+      "regime": "DOWNTREND"
+    },
+    {
+      "time": "2026-12-15",
+      "nav_vnd": 1159770984.0,
+      "nav_index": 115.98,
+      "vnindex": 1657.84,
       "cash_vnd": 1159770984.0,
       "positions_count": 0,
       "regime": "DOWNTREND"

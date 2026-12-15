@@ -39,6 +39,123 @@ def _find_date_idx(feat: StockFeatureSeries, date_str: str) -> Optional[int]:
     return feat.date_to_idx.get(date_str)
 
 
+def _build_stage_rubric(
+    cycle_cls: Optional[CycleClassification],
+    score: StockScoreResult,
+    risk: RiskAssessment,
+    wyckoff: WyckoffClassification,
+    base: BaseStructure,
+) -> Optional[Dict[str, Any]]:
+    """Return the active Stage's official 100-point rubric (Bộ 1..Bộ 4) + mandatory sub-indicators."""
+    if cycle_cls is None:
+        return None
+    s_num = cycle_cls.cycle_stage_num
+    if s_num == 2:
+        mk = cycle_cls.markup
+        return {
+            "stage_num": 2,
+            "rubric_title": "Bộ 2 — Thang 100 điểm Đẩy giá & Tái tích lũy (GĐ 2)",
+            "is_risk_rubric": False,
+            "total": mk.score_total,
+            "band": mk.score_band,
+            "target_group": "CONTINUATION / PULLBACK ENTRY" if mk.is_continuation else mk.markup_label,
+            "exhaustion_score": None,
+            "bars": [
+                {"label": "Cấu trúc HH/HL & đồng thuận MA", "val": mk.score_trend_20, "max": 20},
+                {"label": "Chất lượng Tái tích lũy / nhịp chỉnh", "val": mk.score_quality_20, "max": 20},
+                {"label": "Hành vi khối lượng & cung cầu", "val": mk.score_volume_15, "max": 15},
+                {"label": "Độ mở rộng giá & vị trí điểm vào", "val": mk.score_extension_15, "max": 15},
+                {"label": "Sức mạnh tương đối (RS Rank 20/60p)", "val": mk.score_rs_15, "max": 15},
+                {"label": "Thanh khoản & Tỷ lệ R:R tiếp diễn", "val": mk.score_liq_rr_15, "max": 15},
+            ],
+            "sub_metrics": [
+                {"label": "Mở rộng vs MA20", "value": f"{mk.ext_ma20_pct:+.1f}%", "warn": mk.ext_ma20_pct >= 12.0},
+                {"label": "Climax Risk (Nước rút)", "value": f"{mk.climax_risk:.0f}/100", "warn": mk.climax_risk >= 50.0},
+                {"label": "Chặn lãi động", "value": f"{mk.trailing_stop:.2f}", "warn": False},
+            ],
+            "cross_check": f"Đối chiếu Tái tích lũy vs Phân phối: {mk.dist_days_20}p phân phối/20p • KL chỉnh/đẩy {mk.pullback_vol_contraction:.2f}x",
+            "false_signal_warnings": list(mk.false_signal_flags),
+        }
+    if s_num == 3:
+        d3 = cycle_cls.distribution_v4
+        return {
+            "stage_num": 3,
+            "rubric_title": "Bộ 3 — Thang 100 điểm Rủi ro Phân phối (GĐ 3)",
+            "is_risk_rubric": True,
+            "total": d3.risk_score,
+            "band": d3.risk_band,
+            "target_group": "CẢNH BÁO PRE-BREAKDOWN" if d3.is_pre_breakdown else d3.dist_label,
+            "exhaustion_score": None,
+            "bars": [
+                {"label": "Bối cảnh tăng trước & hộp đỉnh lỏng", "val": d3.score_context_20, "max": 20},
+                {"label": "Cường độ cung & phiên phân phối", "val": d3.score_supply_20, "max": 20},
+                {"label": "Mất cân đối KL Giảm / Tăng", "val": d3.score_vol_imb_15, "max": 15},
+                {"label": "Đỉnh thấp dần (LH) & ép sát đáy hộp", "val": d3.score_lh_press_15, "max": 15},
+                {"label": "Suy yếu sức mạnh tương đối (RS)", "val": d3.score_rs_10, "max": 10},
+                {"label": "Dấu hiệu UT/UTAD, SOW & LPSY", "val": d3.score_utad_sow_10, "max": 10},
+                {"label": "Áp lực dòng tiền lớn & trượt giá", "val": d3.score_flow_liq_10, "max": 10},
+            ],
+            "sub_metrics": [
+                {"label": "Độ tin cậy Phase", "value": f"{d3.phase_confidence:.0f}%", "warn": False},
+                {"label": "Trùng Tái tích lũy", "value": f"{d3.reaccum_overlap_pct:.0f}%", "warn": d3.reaccum_overlap_pct >= 65.0},
+                {"label": "Ngưỡng gãy nền", "value": f"{d3.breakdown_trigger:.2f}", "warn": True},
+            ],
+            "cross_check": f"Đối chiếu Phân phối vs Tái tích lũy: Overlap {d3.reaccum_overlap_pct:.0f}% • KL Giảm/Tăng {d3.down_up_vol_ratio:.2f}x",
+            "false_signal_warnings": list(d3.false_signal_notes),
+        }
+    if s_num == 4:
+        md = cycle_cls.markdown
+        return {
+            "stage_num": 4,
+            "rubric_title": "Bộ 4 — Thang 100 điểm Rủi ro Đè giá & Bẫy hồi (GĐ 4)",
+            "is_risk_rubric": True,
+            "total": md.risk_score,
+            "band": md.risk_band,
+            "target_group": "WATCHLIST CHUYỂN GIAO (KIỆT SỨC >=70)" if md.group_type == "LATE_MARKDOWN_WATCHLIST" else "BLACKLIST / TRÁNH BẮT ĐÁY",
+            "exhaustion_score": md.exhaustion_score,
+            "bars": [
+                {"label": "Cấu trúc LH/LL & độ dốc MA giảm", "val": md.score_lh_ll_20, "max": 20},
+                {"label": "Cường độ bán & phiên giảm >4% / sàn", "val": md.score_sell_bars_20, "max": 20},
+                {"label": "Tái phân phối & từ chối tại MA20/50", "val": md.score_redist_15, "max": 15},
+                {"label": "Độ yếu tương đối (20% RS yếu nhất)", "val": md.score_rs_weak_15, "max": 15},
+                {"label": "Rủi ro thanh khoản & bán ròng ngoại", "val": md.score_liq_flow_15, "max": 15},
+                {"label": "Mức độ thiếu vắng tín hiệu tạo đáy", "val": md.score_no_bottom_15, "max": 15},
+            ],
+            "sub_metrics": [
+                {"label": "Kiệt sức bán (Exhaustion)", "value": f"{md.exhaustion_score:.1f}/100", "warn": md.exhaustion_score < 70.0},
+                {"label": "Kháng cự bẫy hồi", "value": f"{md.bounce_trap_resistance:.2f}", "warn": True},
+                {"label": "Hủy xu hướng giảm", "value": f">{md.invalidation_price:.2f}", "warn": False},
+            ],
+            "cross_check": "Đối chiếu Đè giá vs Chỉnh Uptrend: Đã gãy cấu trúc MA50/100 dốc âm" if md.active else "Giữ trên MA100/200 hướng lên — chỉ là nhịp chỉnh",
+            "false_signal_warnings": list(md.false_signal_notes),
+        }
+    return {
+        "stage_num": 1,
+        "rubric_title": "Bộ 1 — Thang 100 điểm Tích lũy (GĐ 1)",
+        "is_risk_rubric": False,
+        "total": score.score_total,
+        "band": score.score_band,
+        "target_group": "NHÓM PRE-BREAKOUT" if wyckoff.is_pre_breakout else wyckoff.stage_label,
+        "exhaustion_score": None,
+        "bars": [
+            {"label": "Cấu trúc nền & thời gian tích lũy", "val": score.score_base_structure, "max": 20},
+            {"label": "Sự suy yếu của áp lực bán", "val": score.score_selling_weakness, "max": 20},
+            {"label": "Hành vi khối lượng & cung cầu", "val": score.score_volume_supply_demand, "max": 15},
+            {"label": "Đáy cao dần & vị trí sát kháng cự", "val": score.score_hl_and_proximity, "max": 15},
+            {"label": "Sức mạnh tương đối (RS vs VNI & ngành)", "val": score.score_relative_strength, "max": 10},
+            {"label": "Dấu hiệu SOS, LPS & khả năng breakout", "val": score.score_sos_lps_breakout, "max": 10},
+            {"label": "Thanh khoản & Tỷ lệ Lợi nhuận/Rủi ro", "val": score.score_liquidity_rr, "max": 10},
+        ],
+        "sub_metrics": [
+            {"label": "Độ tin cậy Phase", "value": f"{wyckoff.phase_confidence:.0f}%", "warn": False},
+            {"label": "Rủi ro gãy nền", "value": f"{risk.breakdown_risk_score:.0f}/100", "warn": risk.breakdown_risk_score >= 45.0},
+            {"label": "Rủi ro phân phối", "value": f"{risk.distribution_risk_score:.0f}/100", "warn": risk.distribution_risk_score >= 45.0},
+        ],
+        "cross_check": "Tách biệt với cổ phiếu yếu đi ngang trong xu hướng giảm (trên/vá MA50-200)" if not base.stage4_downtrend_warning else "Cảnh báo: Đi ngang dưới MA200 dốc xuống (Stage 4)",
+        "false_signal_warnings": list(risk.warnings) + list(risk.disqualify_reasons),
+    }
+
+
 def _add_segment(
     segs: List[Dict[str, Any]],
     feat: StockFeatureSeries,
@@ -637,6 +754,7 @@ def build_wyckoff_chart_payload(
 
     ma20_val = round(float(feat.ma20[idx]), 2) if not np.isnan(feat.ma20[idx]) else score.close
     ma50_val = round(float(feat.ma50[idx]), 2) if not np.isnan(feat.ma50[idx]) else score.close
+    ma100_val = round(float(feat.ma100[idx]), 2) if not np.isnan(feat.ma100[idx]) else None
     ma200_val = round(float(feat.ma200[idx]), 2) if not np.isnan(feat.ma200[idx]) else None
     rsi_val = round(float(feat.rsi14[idx]), 1)
     atr_val = round(float(feat.atr14[idx]), 2) if not np.isnan(feat.atr14[idx]) else 0.0
@@ -748,10 +866,24 @@ def build_wyckoff_chart_payload(
             "pct_change_1d": round(float(feat.ret[idx] * 100.0), 2),
             "ret_20d_pct": round(float((feat.close[idx] / feat.close[idx - 20] - 1.0) * 100.0), 2) if idx >= 20 and feat.close[idx - 20] > 0 else 0.0,
             "rs_20d_pct": round(float(feat.rs_ret_20[idx] * 100.0), 2) if not np.isnan(feat.rs_ret_20[idx]) else 0.0,
+            "rs_rank_20d": round(float(feat.rs_rank_20d[idx]), 1) if len(feat.rs_rank_20d) > idx else 50.0,
+            "rs_rank_60d": round(float(feat.rs_rank_60d[idx]), 1) if len(feat.rs_rank_60d) > idx else 50.0,
+            "rs_slope_10d": round(float(feat.rs_slope_10d[idx]), 2) if len(feat.rs_slope_10d) > idx else 0.0,
             "down_mkt_resilience": risk.down_market_resilience,
             "ma20": ma20_val,
             "ma50": ma50_val,
+            "ma100": ma100_val,
             "ma200": ma200_val,
+            "ma20_slope_5d": round(float(feat.ma20_slope_5d[idx]), 2) if len(feat.ma20_slope_5d) > idx else 0.0,
+            "ma50_slope_10d": round(float(feat.ma50_slope_10d[idx]), 2) if len(feat.ma50_slope_10d) > idx else 0.0,
+            "ma100_slope_10d": round(float(feat.ma100_slope_10d[idx]), 2) if len(feat.ma100_slope_10d) > idx else 0.0,
+            "ext_ma20_pct": round(float(feat.ext_ma20_pct[idx]), 2) if len(feat.ext_ma20_pct) > idx else 0.0,
+            "ext_ma50_pct": round(float(feat.ext_ma50_pct[idx]), 2) if len(feat.ext_ma50_pct) > idx else 0.0,
+            "clv_latest": round(float(feat.clv[idx]), 2) if len(feat.clv) > idx and not np.isnan(feat.clv[idx]) else round(float(feat.close_pos[idx]), 2),
+            "dist_days_20": int(feat.dist_days_20[idx]) if len(feat.dist_days_20) > idx else 0,
+            "ceil_days_20": int(feat.ceil_days_20[idx]) if len(feat.ceil_days_20) > idx else 0,
+            "floor_days_20": int(feat.floor_days_20[idx]) if len(feat.floor_days_20) > idx else 0,
+            "ex_div_recent": bool(idx >= 5 and len(feat.ex_event_flag) > idx and np.any(feat.ex_event_flag[idx - 5 : idx + 1])),
             "rsi14": rsi_val,
             "atr14": atr_val,
             "atr_pct": round(float(atr_val / score.close * 100.0), 2) if score.close > 0 else 0.0,
@@ -804,18 +936,34 @@ def build_wyckoff_chart_payload(
             "hose_stop_distance_pct": risk.hose_stop_distance_pct,
             "hose_limit_trap_risk": risk.hose_limit_trap_risk,
             "t_plus_trap_note": risk.t_plus_trap_note,
+            "stage_rubric": _build_stage_rubric(cycle_cls, score, risk, wyckoff, base),
             "markup": {
                 "score": cycle_cls.markup.score_total,
                 "stage_phase": cycle_cls.markup.stage_phase,
                 "stage_phase_desc": cycle_cls.markup.stage_phase_desc,
+                "markup_label": cycle_cls.markup.markup_label,
                 "action_group": cycle_cls.markup.action_group,
                 "is_continuation": cycle_cls.markup.is_continuation,
                 "ext_ma20_pct": cycle_cls.markup.ext_ma20_pct,
                 "ext_ma50_pct": cycle_cls.markup.ext_ma50_pct,
                 "climax_risk": cycle_cls.markup.climax_risk,
                 "hh_hl_count": cycle_cls.markup.hh_hl_count,
+                "pullback_depth_pct": cycle_cls.markup.pullback_depth_pct,
+                "pullback_vol_contraction": cycle_cls.markup.pullback_vol_contraction,
+                "support_level": cycle_cls.markup.support_level,
+                "resistance_level": cycle_cls.markup.resistance_level,
+                "dist_to_resistance_pct": cycle_cls.markup.dist_to_resistance_pct,
+                "invalidation_price": cycle_cls.markup.invalidation_price,
+                "stop_dist_pct": cycle_cls.markup.stop_dist_pct,
+                "target_low": cycle_cls.markup.target_low,
+                "target_high": cycle_cls.markup.target_high,
+                "expected_rr": cycle_cls.markup.expected_rr,
+                "dist_days_20": cycle_cls.markup.dist_days_20,
                 "trailing_stop": cycle_cls.markup.trailing_stop,
                 "trailing_method": cycle_cls.markup.trailing_method,
+                "trailing_ma20": cycle_cls.markup.trailing_ma20,
+                "trailing_ma50": cycle_cls.markup.trailing_ma50,
+                "trailing_chandelier": cycle_cls.markup.trailing_chandelier,
                 "highlights": cycle_cls.markup.highlights,
                 "false_flags": cycle_cls.markup.false_signal_flags,
             },
@@ -823,26 +971,44 @@ def build_wyckoff_chart_payload(
                 "score": cycle_cls.distribution_v4.risk_score,
                 "phase": cycle_cls.distribution_v4.stage_phase,
                 "stage_phase_desc": cycle_cls.distribution_v4.stage_phase_desc,
+                "dist_label": cycle_cls.distribution_v4.dist_label,
                 "substate": cycle_cls.distribution_v4.phase_e_substate,
+                "substate_vi": cycle_cls.distribution_v4.phase_e_substate_vi,
                 "action_group": cycle_cls.distribution_v4.action_group,
                 "is_pre_breakdown": cycle_cls.distribution_v4.is_pre_breakdown,
                 "reaccum_overlap_pct": cycle_cls.distribution_v4.reaccum_overlap_pct,
+                "box_window": cycle_cls.distribution_v4.box_window,
+                "support_level": cycle_cls.distribution_v4.support_level,
+                "resistance_level": cycle_cls.distribution_v4.resistance_level,
+                "dist_to_support_pct": cycle_cls.distribution_v4.dist_to_support_pct,
+                "down_up_vol_ratio": cycle_cls.distribution_v4.down_up_vol_ratio,
                 "breakdown_trigger": cycle_cls.distribution_v4.breakdown_trigger,
+                "confirm_rule": cycle_cls.distribution_v4.confirm_rule,
                 "invalidation_price": cycle_cls.distribution_v4.invalidation_price,
                 "next_support": cycle_cls.distribution_v4.next_support_if_broken,
                 "est_downside_pct": cycle_cls.distribution_v4.est_downside_pct,
+                "rs_status": cycle_cls.distribution_v4.rs_status,
+                "false_notes": cycle_cls.distribution_v4.false_signal_notes,
             },
             "markdown": {
                 "risk_score": cycle_cls.markdown.risk_score,
                 "exhaustion_score": cycle_cls.markdown.exhaustion_score,
                 "phase": cycle_cls.markdown.stage_phase,
                 "stage_phase_desc": cycle_cls.markdown.stage_phase_desc,
+                "markdown_label": cycle_cls.markdown.markdown_label,
                 "group_type": cycle_cls.markdown.group_type,
                 "action_note": cycle_cls.markdown.action_note,
+                "ma20_slope_5d": cycle_cls.markdown.ma20_slope_5d,
+                "ma50_slope_10d": cycle_cls.markdown.ma50_slope_10d,
+                "heavy_down_days_30": cycle_cls.markdown.heavy_down_days_30,
+                "floor_days_20": cycle_cls.markdown.floor_days_20,
+                "up_down_vol_ratio": cycle_cls.markdown.up_down_vol_ratio,
+                "dist_to_low_pct": cycle_cls.markdown.dist_to_low_pct,
                 "invalidation_price": cycle_cls.markdown.invalidation_price,
                 "threatened_low": cycle_cls.markdown.threatened_low,
                 "bounce_trap_resistance": cycle_cls.markdown.bounce_trap_resistance,
                 "missing_phase_a": cycle_cls.markdown.missing_phase_a_signals,
+                "false_notes": cycle_cls.markdown.false_signal_notes,
                 "highlights": cycle_cls.markdown.highlights,
             },
         } if cycle_cls is not None else None,
