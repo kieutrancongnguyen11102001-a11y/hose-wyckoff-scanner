@@ -1807,17 +1807,315 @@ function fmtSignedVndMillions(v) {
   return `${sign}${m.toFixed(2)} tr`;
 }
 
-function renderW1cCandidate(payload) {
+function buildBotHeroCardHtml({ botClass, badgeClass, botTitle, versionTag, descText, sum, openList, isW1c }) {
+  const retPct = Number(sum.total_return_pct || 0);
+  const vniPct = Number(sum.vnindex_return_pct || 0);
+  const alphaPct = sum.alpha_pct !== undefined ? Number(sum.alpha_pct) : (retPct - vniPct);
+  const initCap = Number(sum.initial_capital_vnd || 1_000_000_000);
+  const netPnlVnd = sum.total_pnl_vnd ?? (Number(sum.nav_vnd || initCap) - initCap);
+  const vniPnlVnd = sum.vnindex_pnl_vnd ?? Math.round(initCap * (vniPct / 100));
+  const alphaPnlVnd = netPnlVnd - vniPnlVnd;
+
+  const wrDisplay = sum.win_rate_pct !== null && sum.win_rate_pct !== undefined
+    ? `${Number(sum.win_rate_pct).toFixed(1)}%`
+    : "Chờ chốt";
+  const wrCls = sum.win_rate_pct == null ? "" : (Number(sum.win_rate_pct) >= 50 ? "pos" : "warn");
+  const leaderExtra = isW1c && Number(sum.leader_closed_count) > 0
+    ? ` • ${sum.leader_closed_count} Leader`
+    : "";
+  const wrSub = sum.closed_count > 0
+    ? `${sum.win_count}T / ${sum.loss_count}B (${sum.closed_count} lệnh${leaderExtra})`
+    : "Chưa có lệnh đóng";
+
+  const heldCodes = (openList || []).map((p) => p.code).join(", ");
+  const heldSummary = (sum.open_count ?? 0) > 0
+    ? `Đang giữ ${sum.open_count} mã (${escHtml(heldCodes)}) • Tiền ${fmtNum(sum.cash_pct, 1)}%`
+    : `100% tiền mặt (0 mã)`;
+
+  return `
+    <div class="bot-hero-card ${botClass}">
+      <div class="bot-hero-head">
+        <div class="bot-hero-title">
+          <span>${escHtml(botTitle)}</span>
+          <span class="badge ${badgeClass}">${escHtml(versionTag)}</span>
+          <span style="font-size:11.5px;font-weight:500;color:var(--text-secondary);">${escHtml(descText)}</span>
+        </div>
+        <span class="badge" style="background:var(--bg-canvas);border:1px solid var(--border);color:var(--text-primary);">${heldSummary}</span>
+      </div>
+      <div class="bot-kpi-mini-grid">
+        <div class="bot-kpi-tile">
+          <div class="kpi-label">Tài sản ròng (NAV)</div>
+          <div class="kpi-value ${retPct >= 0 ? "pos" : "neg"}">${fmtVndMillions(sum.nav_vnd)}</div>
+          <div class="kpi-sub">Lũy kế <strong>${fmtSign(retPct, 2)}</strong> (Vốn 1.00 tỷ)</div>
+        </div>
+        <div class="bot-kpi-tile">
+          <div class="kpi-label">Alpha so với VN-Index</div>
+          <div class="kpi-value ${alphaPct >= 0 ? "pos" : "neg"}">${fmtSign(alphaPct, 2)}</div>
+          <div class="kpi-sub">Vượt VNI ${fmtSignedVndMillions(alphaPnlVnd)} (VNI ${fmtSign(vniPct, 2)})</div>
+        </div>
+        <div class="bot-kpi-tile">
+          <div class="kpi-label">Tỷ lệ Thắng (Win Rate)</div>
+          <div class="kpi-value ${wrCls}">${wrDisplay}</div>
+          <div class="kpi-sub">${wrSub}</div>
+        </div>
+        <div class="bot-kpi-tile">
+          <div class="kpi-label">Tổng Lãi/Lỗ &amp; Profit Factor</div>
+          <div class="kpi-value ${netPnlVnd >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(netPnlVnd)}</div>
+          <div class="kpi-sub">Đã chốt ${fmtSignedVndMillions(sum.realized_pnl_vnd)} • PF <strong>${sum.profit_factor ?? "--"}</strong></div>
+        </div>
+        <div class="bot-kpi-tile">
+          <div class="kpi-label">Max Drawdown &amp; Hiệu quả</div>
+          <div class="kpi-value neg">${fmtNum(sum.max_drawdown_pct, 2)}%</div>
+          <div class="kpi-sub">Sharpe <strong>${fmtNum(sum.sharpe_ratio, 2)}</strong> • Calmar <strong>${sum.calmar_ratio != null ? `${fmtNum(sum.calmar_ratio, 2)}x` : "--"}</strong></div>
+        </div>
+        <div class="bot-kpi-tile">
+          <div class="kpi-label">Thắng VN-Index &amp; Tỷ trọng CP</div>
+          <div class="kpi-value pos">${sum.beat_vni_months ?? 0}/${sum.total_months ?? 0} tháng</div>
+          <div class="kpi-sub">${sum.beat_vni_days ?? 0}/${sum.compare_vni_days ?? 0} phiên (${fmtNum(sum.beat_vni_days_pct, 1)}%) • TB ${fmtNum(sum.avg_exposure_pct, 1)}% CP</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderBotOpenSection(openList, countId, tableId, cardsId, botLabel) {
+  const cntEl = document.getElementById(countId);
+  if (cntEl) cntEl.textContent = String(openList.length);
+  const openTbl = document.getElementById(tableId);
+  const openCards = document.getElementById(cardsId);
+  if (!openTbl) return;
+
+  if (openList.length === 0) {
+    openTbl.innerHTML = `<thead><tr><th>Trạng thái danh mục</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">${escHtml(botLabel)} hiện đang giữ 100% tiền mặt (chưa có mã đạt đủ bộ lọc vào lệnh mới).</td></tr></tbody>`;
+    if (openCards) {
+      openCards.innerHTML = `<div class="m-stock-card" style="text-align:center;color:var(--text-muted);">${escHtml(botLabel)} hiện đang giữ 100% tiền mặt.</div>`;
+    }
+    return;
+  }
+
+  openTbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>Mã</th>
+        <th>Nhãn / Phase</th>
+        <th>Mua @ Giá</th>
+        <th>SL (cp)</th>
+        <th>Hiện tại</th>
+        <th>Lãi/Lỗ tạm tính</th>
+        <th>SL / Mục tiêu</th>
+        <th>T+2.5</th>
+        <th>Lý do chọn MUA</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${openList.map((p) => {
+        const isLeader = String(p.entry_type || "f5") === "leader";
+        const pnlCls = Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg";
+        const tgtTxt = Number(p.target_price) > 0 ? fmtNum(p.target_price, 2) : "MA50/Trail";
+        const tPlusTag = Number(p.earliest_sell_bar_left) > 0
+          ? `<span class="badge badge-warn">Chờ T+${p.earliest_sell_bar_left}</span>`
+          : `<span class="badge badge-pass">Đủ T+</span>`;
+        const typeBadge = isLeader
+          ? `<span class="badge badge-phase-E">Leader</span>`
+          : `<span class="badge ${phaseBadgeClass(p.current_phase)}">${escHtml(p.current_phase)}</span>`;
+        return `
+          <tr>
+            <td><span class="paper-code-link mono" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span></td>
+            <td>${typeBadge} <span class="mono" style="font-size:11px;">${fmtNum(p.current_score, 1)}</span></td>
+            <td class="mono" style="font-size:11px;">${escHtml(p.entry_date)}<br/>@ <strong>${fmtNum(p.entry_adj_price, 2)}</strong></td>
+            <td class="mono">${Number(p.shares || 0).toLocaleString()}</td>
+            <td class="mono">${fmtNum(p.current_adj_price, 2)}</td>
+            <td class="mono ${pnlCls}"><strong>${fmtSign(p.unrealized_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(p.unrealized_pnl_vnd)})</span></td>
+            <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${tgtTxt}</span></td>
+            <td>${tPlusTag}<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${p.bars_held}p</div></td>
+            <td style="white-space:normal;max-width:240px;font-size:11px;color:var(--text-secondary);">${escHtml(p.entry_reason)}</td>
+          </tr>
+        `;
+      }).join("")}
+    </tbody>
+  `;
+
+  if (openCards) {
+    openCards.innerHTML = openList.map((p) => {
+      const isLeader = String(p.entry_type || "f5") === "leader";
+      const pnlCls = Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg";
+      const tgtTxt = Number(p.target_price) > 0 ? fmtNum(p.target_price, 2) : "MA50/Trail";
+      const tPlusTxt = Number(p.earliest_sell_bar_left) > 0 ? `Chờ T+${p.earliest_sell_bar_left}` : "Đủ T+2.5";
+      return `
+        <div class="m-stock-card">
+          <div class="m-card-top">
+            <div class="m-card-left">
+              <span class="m-card-code paper-code-link" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span>
+              <span class="badge ${isLeader ? "badge-phase-E" : phaseBadgeClass(p.current_phase)}">${isLeader ? "Leader" : escHtml(p.current_phase)}</span>
+              <span class="badge badge-info">${Number(p.shares || 0).toLocaleString()} cp</span>
+            </div>
+            <div class="m-card-right">
+              <div class="m-card-price mono ${pnlCls}">${fmtSign(p.unrealized_pnl_pct, 2)}<div style="font-size:10.5px;">${fmtSignedVndMillions(p.unrealized_pnl_vnd)}</div></div>
+            </div>
+          </div>
+          <div class="m-card-meta">
+            <span>Mua: <strong>${escHtml(p.entry_date)}</strong> @ ${fmtNum(p.entry_adj_price, 2)}</span>
+            <span>Hiện tại: <strong>${fmtNum(p.current_adj_price, 2)}</strong></span>
+            <span>SL/TP: <span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${tgtTxt}</span></span>
+            <span>${tPlusTxt} (${p.bars_held}p)</span>
+          </div>
+          <div class="m-card-foot">${escHtml(p.entry_reason)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+}
+
+function renderBotClosedSection(closedList, sum, countId, subId, tableId, cardsId, isW1c) {
+  const cntEl = document.getElementById(countId);
+  if (cntEl) cntEl.textContent = String(closedList.length);
+  const subEl = document.getElementById(subId);
+  if (subEl && sum && sum.closed_count > 0) {
+    const leaderTxt = isW1c && Number(sum.leader_closed_count) > 0
+      ? ` • ${sum.leader_closed_count} lệnh Leader (${fmtSignedVndMillions(sum.leader_pnl_vnd)})`
+      : "";
+    subEl.textContent =
+      `Win Rate ${fmtNum(sum.win_rate_pct, 1)}% (${sum.win_count} thắng / ${sum.loss_count} thua) • TB ${fmtSign(sum.avg_closed_ret_pct, 2)}/lệnh • PF ${fmtNum(sum.profit_factor, 2)}${leaderTxt}`;
+  }
+  const closedTbl = document.getElementById(tableId);
+  const closedCards = document.getElementById(cardsId);
+  if (!closedTbl) return;
+
+  if (closedList.length === 0) {
+    closedTbl.innerHTML = `<thead><tr><th>Lịch sử đóng lệnh</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Chưa có lệnh nào đóng trong sổ này.</td></tr></tbody>`;
+    if (closedCards) {
+      closedCards.innerHTML = `<div class="m-stock-card" style="text-align:center;color:var(--text-muted);">Chưa có lệnh đóng trong sổ này.</div>`;
+    }
+    return;
+  }
+
+  closedTbl.innerHTML = `
+    <thead>
+      <tr>
+        <th>Mã</th>
+        <th>Nhãn</th>
+        <th>Mua → Bán</th>
+        <th>Giá mua → bán</th>
+        <th>Giữ</th>
+        <th>Lãi/Lỗ ròng</th>
+        <th>KQ</th>
+        <th>Lý do BÁN</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${closedList.map((t) => {
+        const isLeader = String(t.entry_phase || "").includes("Leader") || String(t.entry_reason || "").includes("[LEADER");
+        const cls = t.is_win ? "pos" : "neg";
+        const resBadge = t.is_win ? `<span class="badge badge-pass">THẮNG</span>` : `<span class="badge badge-fail">THUA</span>`;
+        const tagBadge = isLeader
+          ? `<span class="badge badge-phase-E">Leader</span>`
+          : `<span class="badge badge-phase-D">Wyckoff</span>`;
+        return `
+          <tr>
+            <td><span class="paper-code-link mono" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span></td>
+            <td>${tagBadge}</td>
+            <td class="mono" style="font-size:11px;">${escHtml(t.entry_date)}<br/>→ ${escHtml(t.exit_date)}</td>
+            <td class="mono">${fmtNum(t.entry_adj_price, 2)} → ${fmtNum(t.exit_adj_price, 2)}</td>
+            <td class="mono">${t.bars_held}p</td>
+            <td class="mono ${cls}"><strong>${fmtSign(t.net_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(t.net_pnl_vnd)})</span></td>
+            <td>${resBadge}</td>
+            <td style="white-space:normal;max-width:230px;font-size:11px;color:var(--text-secondary);">${escHtml(t.exit_reason)}</td>
+          </tr>
+        `;
+      }).join("")}
+    </tbody>
+  `;
+
+  if (closedCards) {
+    closedCards.innerHTML = closedList.map((t) => {
+      const isLeader = String(t.entry_phase || "").includes("Leader") || String(t.entry_reason || "").includes("[LEADER");
+      const cls = t.is_win ? "pos" : "neg";
+      const resBadge = t.is_win ? `<span class="badge badge-pass">THẮNG</span>` : `<span class="badge badge-fail">THUA</span>`;
+      return `
+        <div class="m-stock-card">
+          <div class="m-card-top">
+            <div class="m-card-left">
+              <span class="m-card-code paper-code-link" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span>
+              <span class="badge ${isLeader ? "badge-phase-E" : "badge-phase-D"}">${isLeader ? "Leader" : "Wyckoff"}</span>
+              ${resBadge}
+              <span class="mono" style="font-size:11px;color:var(--text-muted);">${t.bars_held}p</span>
+            </div>
+            <div class="m-card-right">
+              <div class="m-card-price mono ${cls}">${fmtSign(t.net_pnl_pct, 2)}</div>
+            </div>
+          </div>
+          <div class="m-card-meta">
+            <span>Mua: ${escHtml(t.entry_date)} (${fmtNum(t.entry_adj_price, 2)})</span>
+            <span>Bán: ${escHtml(t.exit_date)} (${fmtNum(t.exit_adj_price, 2)})</span>
+            <span class="${cls}">Ròng: ${fmtSignedVndMillions(t.net_pnl_vnd)}</span>
+          </div>
+          <div class="m-card-foot">${escHtml(t.exit_reason)}</div>
+        </div>
+      `;
+    }).join("");
+  }
+}
+
+function renderBotLogSection(logList, logContainerId) {
+  const logEl = document.getElementById(logContainerId);
+  if (!logEl) return;
+  if (!logList || logList.length === 0) {
+    logEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-muted);">Chưa ghi nhận giao dịch nào.</div>`;
+    return;
+  }
+  logEl.innerHTML = logList.map((a) => {
+    const isBuy = a.action === "BUY";
+    const isLeader = String(a.phase || "").includes("Leader") || String(a.reason || "").includes("[LEADER");
+    const actBadge = isBuy
+      ? `<span class="badge badge-pass">MUA EOD</span>`
+      : `<span class="badge badge-fail">BÁN EOD</span>`;
+    const leaderBadge = isLeader ? `<span class="badge badge-phase-E">Leader</span>` : "";
+    const pnlPart = a.pnl_pct !== null && a.pnl_pct !== undefined
+      ? `<span class="mono ${Number(a.pnl_pct) >= 0 ? "pos" : "neg"}" style="font-weight:700;">${fmtSign(a.pnl_pct, 2)}</span>`
+      : `<span class="mono" style="color:var(--text-muted);">${fmtVndMillions(a.value_vnd)}</span>`;
+    return `
+      <div class="paper-log-item">
+        <div class="paper-log-head">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="mono" style="color:var(--text-secondary);font-weight:700;">${escHtml(a.date)}</span>
+            ${actBadge}
+            ${leaderBadge}
+            <span class="paper-code-link mono" data-code="${escHtml(a.code)}">${escHtml(a.code)}</span>
+            <span class="mono" style="font-size:11.5px;">${Number(a.shares || 0).toLocaleString()} cp @ ${fmtNum(a.price, 2)}</span>
+          </div>
+          ${pnlPart}
+        </div>
+        <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">${escHtml(a.reason)}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+function applyPaperBotView(mode) {
+  state.paperBotView = mode || "both";
+  document.querySelectorAll("#paper-bot-view-chips .chip").forEach((ch) => {
+    ch.classList.toggle("active", ch.dataset.botView === state.paperBotView);
+  });
+  const showF5 = state.paperBotView === "both" || state.paperBotView === "f5";
+  const showW1c = state.paperBotView === "both" || state.paperBotView === "w1c";
+  const isSingle = state.paperBotView !== "both";
+  ["paper-dual-open-grid", "paper-dual-closed-grid", "paper-dual-log-grid"].forEach((gid) => {
+    const g = document.getElementById(gid);
+    if (!g) return;
+    g.classList.toggle("single-col", isSingle);
+    g.querySelectorAll('[data-bot-col="f5"]').forEach((el) => { el.style.display = showF5 ? "" : "none"; });
+    g.querySelectorAll('[data-bot-col="w1c"]').forEach((el) => { el.style.display = showW1c ? "" : "none"; });
+  });
+}
+
+function renderDualBenchmarkAndW1c(payload) {
   const benchPanel = document.getElementById("paper-benchmark-panel");
-  const w1cPanel = document.getElementById("paper-w1c-panel");
   const cand = payload && payload.candidate;
   const f5 = (payload && payload.live && payload.live.summary) || {};
   const hasCand = Boolean(cand && cand.live && cand.live.summary);
   const w = hasCand ? (cand.live.summary || {}) : null;
-  const cr = (cand && cand.rules) || {};
 
   if (benchPanel) benchPanel.style.display = "";
-  if (w1cPanel) w1cPanel.style.display = hasCand ? "" : "none";
   const w1cLegend = document.getElementById("paper-legend-w1c");
   if (w1cLegend) w1cLegend.style.display = hasCand ? "" : "none";
 
@@ -2000,8 +2298,8 @@ function renderW1cCandidate(payload) {
         <tr>
           <th>Chỉ tiêu thống kê (${escHtml(refSum.start_date || "--")} → ${escHtml(refSum.last_processed_date || "--")})</th>
           <th>VN-Index (Mua &amp; Giữ 1 tỷ)</th>
-          <th>Bot F5 (V4-1 • Đang chạy)</th>
-          <th>Ứng viên W1c (W1C-1 • Song song)</th>
+          <th>Bot F5 (V4-1 • Wyckoff)</th>
+          <th>Bot W1c (W1C-1 • 25% + Leader)</th>
           <th>Chênh lệch (W1c − F5)</th>
         </tr>
       </thead>
@@ -2035,7 +2333,7 @@ function renderW1cCandidate(payload) {
             <th>Số phiên</th>
             <th>VN-Index</th>
             <th>Bot F5 (Alpha)</th>
-            <th>Ứng viên W1c (Alpha)</th>
+            <th>Bot W1c (Alpha)</th>
             <th>Tỷ trọng CP TB</th>
           </tr>
         </thead>
@@ -2078,7 +2376,7 @@ function renderW1cCandidate(payload) {
             <th>VN-Index</th>
             <th>Bot F5</th>
             <th>Alpha F5</th>
-            <th>Ứng viên W1c</th>
+            <th>Bot W1c</th>
             <th>Alpha W1c</th>
             <th>Dẫn đầu</th>
           </tr>
@@ -2091,7 +2389,7 @@ function renderW1cCandidate(payload) {
             const wR = wm ? Number(wm.bot_return_pct || 0) : -Infinity;
             let leaderBadge = `<span class="badge badge-warn">VN-Index</span>`;
             if (wm && wR >= fR && wR > vR) {
-              leaderBadge = `<span class="badge badge-pass">W1c</span>`;
+              leaderBadge = `<span class="badge badge-pass">Bot W1c</span>`;
             } else if (fR >= wR && fR > vR) {
               leaderBadge = `<span class="badge badge-info">Bot F5</span>`;
             }
@@ -2112,82 +2410,31 @@ function renderW1cCandidate(payload) {
             <td class="mono"><strong>${pctCell(f5Alpha)}</strong><br/><span style="font-size:10px;color:var(--text-muted);">Thắng ${f5.beat_vni_months ?? 0}/${f5.total_months ?? f5Mons.length}T</span></td>
             <td class="mono">${w ? `<strong>${pctCell(w.total_return_pct)}</strong>` : "--"}</td>
             <td class="mono">${w ? `<strong>${pctCell(wAlpha)}</strong><br/><span style="font-size:10px;color:var(--text-muted);">Thắng ${w.beat_vni_months ?? 0}/${w.total_months ?? f5Mons.length}T</span>` : "--"}</td>
-            <td>${w && Number(w.total_return_pct) >= Number(f5.total_return_pct) ? `<span class="badge badge-pass">W1c</span>` : `<span class="badge badge-info">Bot F5</span>`}</td>
+            <td>${w && Number(w.total_return_pct) >= Number(f5.total_return_pct) ? `<span class="badge badge-pass">Bot W1c</span>` : `<span class="badge badge-info">Bot F5</span>`}</td>
           </tr>
         </tbody>
       `;
   }
 
-  if (!hasCand) return;
-
-  // 4. W1c Portfolio, Closed Trades & Action Log Detail Panel
-  const sub = document.getElementById("paper-w1c-subtitle");
-  if (sub) {
-    sub.textContent = `${cr.strategy_version || "W1C"} • ${cr.description_vi || ""} • Leader: cắt lỗ -${cr.leader_stop_loss_pct ?? 10}%, trailing -${cr.leader_trailing_pct ?? 20}%, thoát khi đóng cửa dưới MA50 ${cr.leader_exit_below_ma50_days ?? 2} phiên • Chỉ theo dõi song song, không thay thế Bot F5.`;
-  }
-  const openList = cand.live.open_positions || [];
-  const cntEl = document.getElementById("paper-w1c-open-count");
-  if (cntEl) cntEl.textContent = String(openList.length);
-  const openTbl = document.getElementById("paper-w1c-open");
-  if (openTbl) {
-    openTbl.innerHTML = openList.length === 0
-      ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">W1c đang giữ 100% tiền mặt.</td></tr></tbody>`
-      : `<thead><tr><th>Mã</th><th>Loại</th><th>Ngày mua</th><th>Giá mua</th><th>SL (cp)</th><th>Giá hiện tại</th><th>Lãi/Lỗ tạm tính</th><th>SL / Mục tiêu</th><th>Lý do</th></tr></thead>
-        <tbody>${openList.map((p) => {
-          const isLeader = String(p.entry_type || "f5") === "leader";
-          const tgt = Number(p.target_price) > 0 ? fmtNum(p.target_price, 2) : "Theo MA50/Trail";
-          return `<tr>
-            <td><span class="paper-code-link mono" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span></td>
-            <td><span class="badge ${isLeader ? "badge-phase-E" : "badge-phase-D"}">${isLeader ? "Leader" : "F5"}</span></td>
-            <td class="mono">${escHtml(p.entry_date)}</td>
-            <td class="mono">${fmtNum(p.entry_adj_price, 2)}</td>
-            <td class="mono">${Number(p.shares || 0).toLocaleString()}</td>
-            <td class="mono">${fmtNum(p.current_adj_price, 2)}</td>
-            <td class="mono ${Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg"}"><strong>${fmtSign(p.unrealized_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(p.unrealized_pnl_vnd)})</span></td>
-            <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${tgt}</span></td>
-            <td style="white-space:normal;max-width:280px;font-size:11px;color:var(--text-secondary);">${escHtml(p.entry_reason)}</td>
-          </tr>`;
-        }).join("")}</tbody>`;
-  }
-
-  const wClosedList = cand.live.closed_trades || [];
-  const wClosedCntEl = document.getElementById("paper-w1c-closed-count");
-  if (wClosedCntEl) wClosedCntEl.textContent = String(wClosedList.length);
-  const wClosedTbl = document.getElementById("paper-w1c-closed");
-  if (wClosedTbl) {
-    wClosedTbl.innerHTML = wClosedList.length === 0
-      ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">Chưa có lệnh đã đóng.</td></tr></tbody>`
-      : `<thead><tr><th>Mã</th><th>Loại</th><th>Mua → Bán</th><th>Giữ</th><th>Lãi/Lỗ ròng</th><th>KQ</th><th>Lý do BÁN</th></tr></thead>
-        <tbody>${wClosedList.map((t) => {
-          const isLeader = String(t.entry_phase || "").includes("Leader") || String(t.entry_reason || "").includes("[LEADER");
-          const cls = t.is_win ? "pos" : "neg";
-          const resBadge = t.is_win ? `<span class="badge badge-pass">THẮNG</span>` : `<span class="badge badge-fail">THUA</span>`;
-          return `<tr>
-            <td><span class="paper-code-link mono" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span></td>
-            <td><span class="badge ${isLeader ? "badge-phase-E" : "badge-phase-D"}">${isLeader ? "Leader" : "F5"}</span></td>
-            <td class="mono" style="font-size:11px;">${escHtml(t.entry_date)}<br/>→ ${escHtml(t.exit_date)}</td>
-            <td class="mono">${t.bars_held}p</td>
-            <td class="mono ${cls}"><strong>${fmtSign(t.net_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(t.net_pnl_vnd)})</span></td>
-            <td>${resBadge}</td>
-            <td style="white-space:normal;max-width:240px;font-size:11px;color:var(--text-secondary);">${escHtml(t.exit_reason)}</td>
-          </tr>`;
-        }).join("")}</tbody>`;
-  }
-
-  const logList = (cand.live.action_log || []).slice(0, 80);
-  const logTbl = document.getElementById("paper-w1c-log");
-  if (logTbl) {
-    logTbl.innerHTML = logList.length === 0
-      ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">Chưa có giao dịch.</td></tr></tbody>`
-      : `<thead><tr><th>Ngày</th><th>Lệnh</th><th>Mã</th><th>Giá</th><th>Lãi/Lỗ</th><th>Lý do</th></tr></thead>
-        <tbody>${logList.map((a) => `<tr>
-          <td class="mono">${escHtml(a.date)}</td>
-          <td><span class="${a.action === "BUY" ? "pos" : "neg"}">${a.action === "BUY" ? "MUA" : "BÁN"}</span></td>
-          <td><span class="paper-code-link mono" data-code="${escHtml(a.code)}">${escHtml(a.code)}</span></td>
-          <td class="mono">${fmtNum(a.price, 2)}</td>
-          <td class="mono ${Number(a.pnl_pct) >= 0 ? "pos" : "neg"}">${a.pnl_pct === null || a.pnl_pct === undefined ? "" : fmtSign(a.pnl_pct, 2)}</td>
-          <td style="white-space:normal;max-width:320px;font-size:11px;color:var(--text-secondary);">${escHtml(a.reason)}</td>
-        </tr>`).join("")}</tbody>`;
+  // 4. Render Synchronized Bot W1c Open Positions, Closed Trades & Daily Action Log
+  if (hasCand) {
+    renderBotOpenSection(
+      cand.live.open_positions || [],
+      "paper-w1c-open-count",
+      "paper-w1c-open",
+      "paper-w1c-open-cards",
+      "Bot W1c",
+    );
+    renderBotClosedSection(
+      cand.live.closed_trades || [],
+      w,
+      "paper-w1c-closed-count",
+      "paper-w1c-closed-sub",
+      "paper-w1c-closed",
+      "paper-w1c-closed-cards",
+      true,
+    );
+    renderBotLogSection(cand.live.action_log || [], "paper-w1c-log");
   }
 }
 
@@ -2200,6 +2447,8 @@ function openStockFromPaper(code) {
 function initPaperControls() {
   if (state.paperWired) return;
   state.paperWired = true;
+  state.paperRulesExpanded = false;
+  state.paperBotView = "both";
 
   if (window.WQ_STATIC_MODE) {
     const dlAct = document.getElementById("btn-dl-paper-actions");
@@ -2211,6 +2460,26 @@ function initPaperControls() {
     if (dlW1cAct) dlW1cAct.href = withCacheBust("./data/w1c_actions.csv");
     if (dlW1cTrd) dlW1cTrd.href = withCacheBust("./data/w1c_trades.csv");
   }
+
+  // Toggle Collapsible Dual-Bot Rules Panel (hidden by default)
+  const rulesHeader = document.getElementById("paper-rules-toggle-header");
+  const rulesBody = document.getElementById("paper-rules-body");
+  const rulesBtn = document.getElementById("btn-toggle-paper-rules");
+  if (rulesHeader && rulesBody && rulesBtn) {
+    rulesHeader.addEventListener("click", () => {
+      state.paperRulesExpanded = !state.paperRulesExpanded;
+      rulesBody.style.display = state.paperRulesExpanded ? "block" : "none";
+      rulesBtn.setAttribute("aria-expanded", String(state.paperRulesExpanded));
+      rulesBtn.textContent = state.paperRulesExpanded ? "Ẩn quy tắc 2 Bot ▴" : "Xem quy tắc 2 Bot ▾";
+    });
+  }
+
+  // Dual-Bot Portfolio View Switcher (Both | F5 only | W1c only)
+  document.querySelectorAll("#paper-bot-view-chips .chip").forEach((ch) => {
+    ch.addEventListener("click", () => {
+      applyPaperBotView(ch.dataset.botView || "both");
+    });
+  });
 
   // Delegate click on clickable stock tickers in Tab 5
   const paperPane = document.getElementById("tab-paper");
@@ -2246,88 +2515,117 @@ async function loadPaperTradingData() {
 
 function renderPaperTrading(payload) {
   if (!payload) return;
-  renderW1cCandidate(payload);
   const activeData = payload.live || {};
   const sum = activeData.summary || {};
   const openList = activeData.open_positions || [];
   const closedList = activeData.closed_trades || [];
   const logList = activeData.action_log || [];
   const rules = payload.rules || {};
+  const cand = payload.candidate || null;
+  const hasCand = Boolean(cand && cand.live && cand.live.summary);
+  const w1cSum = hasCand ? cand.live.summary : null;
+  const w1cRules = (cand && cand.rules) || {};
 
-  // Update subtitle context (provisional 14:30 ATC vs settled 15:30 EOD)
+  // Update top banner subtitle context for both bots
   const subEl = document.getElementById("paper-mode-subtitle");
   if (subEl) {
-    let provTag = " • [ĐÃ CẬP NHẬT CHỐT EOD 15:30 ICT]";
+    let provTag = " • [ĐÃ CHỐT SỐ LIỆU EOD 15:30 ICT]";
     if (activeData.provisional_session === "ATC_1430" && activeData.provisional_date) {
-      provTag = " • [BOT ĐÃ KHỚP ATC 14:30 — Chờ 15:30 chỉ cập nhật số liệu]";
+      provTag = " • [2 BOT ĐÃ KHỚP ATC 14:30 — Chờ 15:30 chỉ cập nhật số liệu]";
     } else if (activeData.provisional_session === "INTRADAY_WAIT_ATC" && activeData.provisional_date) {
-      provTag = " • [TRONG PHIÊN — Chờ 14:30 quét vĩ mô & Bot giao dịch ATC]";
+      provTag = " • [TRONG PHIÊN — Chờ 14:30 quét vĩ mô & 2 Bot giao dịch ATC]";
     }
     subEl.textContent =
-      `Thực chiến liên tục (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán${provTag}.`;
+      `Thực chiến song song 2 Bot (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Vốn gốc 1.00 tỷ VNĐ/bot • T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán${provTag}.`;
   }
 
-  // 1. Render KPI cards
-  const accDisplay = sum.win_rate_pct !== null && sum.win_rate_pct !== undefined
-    ? `${Number(sum.win_rate_pct).toFixed(1)}%`
-    : "Chờ chốt";
-  const accCls = sum.win_rate_pct === null || sum.win_rate_pct === undefined
-    ? ""
-    : Number(sum.win_rate_pct) >= 50 ? "pos" : "warn";
-  const accSub = sum.closed_count > 0
-    ? `${sum.win_count} thắng / ${sum.loss_count} thua (${sum.closed_count} lệnh đã bán)`
-    : "Chưa có lệnh đóng";
+  // 1. Render Symmetric Dual-Bot Top KPI Hero Cards (Bot F5 & Bot W1c)
+  const kpiGrid = document.getElementById("paper-kpi-grid");
+  if (kpiGrid) {
+    kpiGrid.classList.toggle("single-col", !hasCand);
+    const f5CardHtml = buildBotHeroCardHtml({
+      botClass: "bot-f5",
+      badgeClass: "badge-info",
+      botTitle: "Bot F5",
+      versionTag: rules.strategy_version || "V4-1",
+      descText: "Wyckoff 3 Chế độ • 0.5–1.5 suất × 20% NAV",
+      sum,
+      openList,
+      isW1c: false,
+    });
+    const w1cCardHtml = hasCand
+      ? buildBotHeroCardHtml({
+          botClass: "bot-w1c",
+          badgeClass: "badge-pass",
+          botTitle: "Bot W1c",
+          versionTag: w1cRules.strategy_version || "W1C-1",
+          descText: "Cố định 25% NAV/mã + 1 Slot Leader UPTREND",
+          sum: w1cSum,
+          openList: cand.live.open_positions || [],
+          isW1c: true,
+        })
+      : "";
+    kpiGrid.innerHTML = f5CardHtml + w1cCardHtml;
+  }
 
-  const retPct = Number(sum.total_return_pct || 0);
-  const vniPct = Number(sum.vnindex_return_pct || 0);
-  const alphaPct = retPct - vniPct;
-  const netPnlVnd = Number(sum.realized_pnl_vnd || 0) + Number(sum.unrealized_pnl_vnd || 0);
+  // 2. Render Collapsible Dual-Bot Rules Panel (Bot F5 | Bot W1c)
+  const liveGuardsEl = document.getElementById("paper-rules-live-guards");
+  if (liveGuardsEl) {
+    const p3Badge = rules.market_part3_warning_today
+      ? `<span class="badge badge-fail">Phân phối TT: ${rules.market_part3_dist_days ?? 0}/20p (Co ${rules.part3_market_max_positions ?? 2} slot)</span>`
+      : `<span class="badge badge-pass">Phân phối TT: An toàn (${rules.market_part3_dist_days ?? 0}/20p)</span>`;
+    const m9Badge = rules.macro_m9_active_today
+      ? `<span class="badge badge-warn">Vĩ mô M9: Kích hoạt (Co ${rules.macro_m9_max_positions ?? 1} slot)</span>`
+      : `<span class="badge badge-info">Vĩ mô M9: Bình thường</span>`;
+    liveGuardsEl.innerHTML = `${p3Badge}${m9Badge}`;
+  }
 
-  document.getElementById("paper-kpi-grid").innerHTML = `
-    <div class="kpi-card">
-      <div class="kpi-label">Tỷ lệ Chính xác (Win Rate)</div>
-      <div class="kpi-value ${accCls}">${accDisplay}</div>
-      <div class="kpi-sub">${accSub}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Tài sản ròng (NAV Mô phỏng)</div>
-      <div class="kpi-value ${retPct >= 0 ? "pos" : "neg"}">${fmtVndMillions(sum.nav_vnd)}</div>
-      <div class="kpi-sub">Lũy kế ${fmtSign(retPct, 2)} (Vốn 1.00 tỷ)</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">So sánh vs VN-Index (Alpha)</div>
-      <div class="kpi-value ${alphaPct >= 0 ? "pos" : "neg"}">${fmtSign(alphaPct, 2)}</div>
-      <div class="kpi-sub">Bot ${fmtSign(retPct, 2)} vs VNI ${fmtSign(vniPct, 2)}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Tổng Lãi/Lỗ &amp; Profit Factor</div>
-      <div class="kpi-value ${netPnlVnd >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(netPnlVnd)}</div>
-      <div class="kpi-sub">Chốt: ${fmtSignedVndMillions(sum.realized_pnl_vnd)} • PF: ${sum.profit_factor ?? "--"}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Trạng thái Nắm giữ</div>
-      <div class="kpi-value" style="color:var(--cyan);">${sum.open_count ?? 0} mã</div>
-      <div class="kpi-sub">Tiền mặt ${fmtNum(sum.cash_pct, 1)}% • CP ${fmtNum(100 - Number(sum.cash_pct || 100), 1)}%</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Max Drawdown &amp; TB Lệnh</div>
-      <div class="kpi-value neg">${fmtNum(sum.max_drawdown_pct, 2)}%</div>
-      <div class="kpi-sub">TB/lệnh đã đóng: ${fmtSign(sum.avg_closed_ret_pct, 2)}</div>
-    </div>
-  `;
+  const rulesEl = document.getElementById("paper-rules-box");
+  if (rulesEl) {
+    const p3MktTxt = rules.market_part3_warning_today
+      ? `<span class="neg">ĐANG CẢNH BÁO (${rules.market_part3_dist_days ?? 0}/20p ≥ 6 → co ${rules.part3_market_max_positions ?? 2} slot)</span>`
+      : `<span class="pos">An toàn (${rules.market_part3_dist_days ?? 0}/20p &lt; 6)</span>`;
+    const m9Txt = rules.macro_m9_active_today
+      ? `<span class="neg">ĐANG KÍCH HOẠT (co ${rules.macro_m9_max_positions ?? 1} slot)</span>`
+      : `<span class="pos">Bình thường</span>`;
 
-  // 2. Render 3-Way Equity Curve Chart (Bot F5 vs Ứng viên W1c vs VN-Index)
+    rulesEl.innerHTML = `
+      <div class="bot-rules-col">
+        <div class="paper-rule-item bot-accent-f5">
+          <div class="paper-rule-title" style="color:var(--cyan);">BOT 1 — Quy tắc Bot F5 (${escHtml(rules.strategy_version || "V4-1")} • Wyckoff 3 Chế độ Chuẩn)</div>
+          <div>
+            • <strong>Điểm MUA GĐ 1 &amp; GĐ 2:</strong> Mua <strong>GĐ 1 • Phase D</strong> (có SOS/LPS/Spring, điểm <strong>≥ ${rules.min_score_normal ?? 70}đ</strong>, cách KC -1.5% → +6%, R/R ≥ ${rules.min_expected_rr ?? 1.75}x, RS chịu VNI &gt; 0). Mở <strong>GĐ 2 • Phase D</strong> (≥ ${rules.part2_min_score ?? 72}đ) khi VNI UPTREND thật (≥ MA20). Chặn GĐ 3 (≥ ${rules.block_stage3_max_risk ?? 60}đ), cấm GĐ 4 và chặn mua trước GDKHQ ≤ ${rules.dividend_guard_lookahead_days ?? 12} ngày.<br/>
+            • <strong>Siết 4 Cổng SIDEWAYS (gồm UPTREND bị hạ cấp khi VNI &lt; MA20):</strong> (1) VNI ≥ MA20, (2) Nến đóng ≥ ${rules.sideways_min_close_pos_pct ?? 60}% biên, (3) Ngoại + Tự doanh 20p ≥ ${rules.sideways_min_inst_net_20d_bn ?? -50} tỷ, (4) Giá ≥ ${rules.sideways_min_ma200_ratio_pct ?? 97}% MA200; tắt đảo hàng.<br/>
+            • <strong>Phân bổ Vốn Linh hoạt &amp; Điểm BÁN (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> UPTREND tối đa <strong>${rules.max_positions_normal ?? 5} slot × ${rules.max_weight_normal_pct ?? 20}% NAV</strong> (≥ 80đ đi <strong>1.5 suất</strong>, 70–78đ đi <strong>0.5 suất</strong>; Target +${rules.min_target_pct_uptrend ?? 10}%, Trailing -${rules.trailing_drawdown_pct_uptrend ?? 7}%/-${rules.trailing_drawdown_after_tp_pct_uptrend ?? 7.5}%). SIDEWAYS tối đa <strong>${rules.max_positions_sideways ?? 2} slot</strong> (Target +${rules.min_target_pct ?? 7}%, Trailing -${rules.trailing_drawdown_pct ?? 6}%/-${rules.trailing_drawdown_after_tp_pct ?? 6.5}%). DOWNTREND/FastBear khóa <strong>0 slot</strong>.<br/>
+            • <strong>Hàng rào TT hôm nay:</strong> Phân phối TT ${p3MktTxt} • Vĩ mô M9 ${m9Txt}.
+          </div>
+        </div>
+      </div>
+      <div class="bot-rules-col">
+        <div class="paper-rule-item bot-accent-w1c">
+          <div class="paper-rule-title" style="color:var(--emerald);">BOT 2 — Quy tắc Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-1")} • Cố định 25% NAV + 1 Slot Leader)</div>
+          <div>
+            • <strong>Giữ nguyên 100% Chế độ Thị trường &amp; Kỷ luật Phòng thủ của F5:</strong> Dùng chung toàn bộ nhận diện chế độ VN-Index (hạ UPTREND → SIDEWAYS khi VNI &lt; MA20, FastBear khóa 0 slot, Vĩ mô M9, Cảnh báo Phân phối TT, 4 bộ lọc SIDEWAYS và chặn cổ tức). Không can thiệp loại Vin hay trừ thỏa thuận vào chỉ số thị trường.<br/>
+            • <strong>Phân bổ Vốn Phẳng Cố định ${w1cRules.max_weight_normal_pct ?? 25}% NAV / Mã:</strong> Bỏ cơ chế co giãn 0.5 / 1.5 suất của F5 — mỗi vị thế mở mới giải ngân đều <strong>${w1cRules.max_weight_normal_pct ?? 25}% NAV</strong> (tối đa ${w1cRules.max_positions_normal ?? 5} slot ở UPTREND, ${w1cRules.max_positions_sideways ?? 2} slot ở SIDEWAYS, 0 slot ở DOWNTREND) giúp tránh dồn vốn sai mã điểm cao giả và ăn đủ sóng mã thắng lớn.<br/>
+            • <strong>Bổ sung ${w1cRules.leader_slots ?? 1} Slot Leader Dẫn dắt (chỉ mở trong UPTREND thật):</strong> Ưu tiên chọn 1 cổ phiếu dẫn sóng thuộc <strong>Top ${w1cRules.leader_top_liquidity ?? 30} thanh khoản khớp lệnh</strong> (GTGD TB20 ≥ ${w1cRules.leader_min_val20_bn ?? 20} tỷ), hạng phần trăm lợi suất 120p <strong>≥ ${w1cRules.leader_min_rank_120d ?? 80}</strong>, <code>Giá &gt; MA20</code>, <code>MA50 &gt; MA200</code>, độ giãn MA20 ≤ 30%.<br/>
+            • <strong>Luật Gồng Sóng &amp; Thoát Lệnh Leader (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> Không chốt non 50% ở +10% và miễn hạ tỷ trọng co slot điều kiện; chỉ thoát khi chạm <strong>Cắt lỗ -${w1cRules.leader_stop_loss_pct ?? 10}%</strong>, <strong>Trailing -${w1cRules.leader_trailing_pct ?? 20}% từ đỉnh</strong>, hoặc <strong>đóng cửa dưới MA50 đủ ${w1cRules.leader_exit_below_ma50_days ?? 2} phiên liên tiếp</strong>.
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 3. Render Full-Width 3-Way Equity Curve Chart (Bot F5 vs Bot W1c vs VN-Index)
   const chartEl = document.getElementById("paper-equity-chart");
   const fbEl = document.getElementById("paper-equity-fallback");
   const metaEl = document.getElementById("paper-chart-meta");
   const navPts = sum.nav_curve || [];
-  const w1cSum = (payload.candidate && payload.candidate.live && payload.candidate.live.summary) || null;
   const w1cPts = (w1cSum && w1cSum.nav_curve) || [];
   const vniPts = sum.vni_curve || [];
 
   if (metaEl) {
-    const w1cMeta = w1cSum ? ` • W1c ${fmtSign(w1cSum.total_return_pct, 2)}` : "";
-    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • F5 ${fmtSign(sum.total_return_pct, 2)}${w1cMeta} vs VNI ${fmtSign(sum.vnindex_return_pct, 2)}`;
+    const w1cMeta = w1cSum ? ` • Bot W1c ${fmtSign(w1cSum.total_return_pct, 2)}` : "";
+    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Bot F5 ${fmtSign(sum.total_return_pct, 2)}${w1cMeta} vs VN-Index ${fmtSign(sum.vnindex_return_pct, 2)}`;
   }
 
   if (!state.charts.paper && chartEl) {
@@ -2364,234 +2662,21 @@ function renderPaperTrading(payload) {
     if (navPts.length <= 1) {
       fbEl.style.display = "block";
       fbEl.innerHTML =
-        `Sổ <strong>Thực chiến Live</strong> vừa khởi tạo ở phiên đóng cửa <strong>${escHtml(sum.start_date || "--")}</strong> (chỉ có 1 điểm dữ liệu: NAV <strong>${navPts[0]?.value ?? 100}</strong> vs VNI <strong>100.0</strong>). Từ các phiên giao dịch tiếp theo (14:30 ATC giao dịch &amp; 15:30 EOD cập nhật số liệu), đường cong sẽ tự vẽ nối tiếp. Bấm <strong>"Kiểm chứng 90 phiên"</strong> ở trên để xem ngay biểu đồ 90 phiên và tỷ lệ chính xác lịch sử.`;
+        `Sổ <strong>Thực chiến Live</strong> vừa khởi tạo ở phiên đóng cửa <strong>${escHtml(sum.start_date || "--")}</strong>. Từ các phiên giao dịch tiếp theo (14:30 ATC giao dịch &amp; 15:30 EOD cập nhật số liệu), đường cong 2 Bot sẽ tự vẽ nối tiếp.`;
     } else {
       fbEl.style.display = "none";
       fbEl.innerHTML = "";
     }
   }
 
-  // 3. Render Automated Rules Card (Wyckoff V4.1 F5 — 3-Regime Adaptive, 4 Stages x 5 Phases A-E)
-  const rulesEl = document.getElementById("paper-rules-box");
-  if (rulesEl) {
-    const p3MktTxt = rules.market_part3_warning_today
-      ? `<span class="neg">ĐANG CẢNH BÁO (${rules.market_part3_dist_days ?? 0}/20p ≥ 6 → co ${rules.part3_market_max_positions ?? 2} slot)</span>`
-      : `<span class="pos">An toàn (${rules.market_part3_dist_days ?? 0}/20p &lt; 6)</span>`;
-    const m9Txt = rules.macro_m9_active_today
-      ? `<span class="neg">ĐANG KÍCH HOẠT (co ${rules.macro_m9_max_positions ?? 1} slot)</span>`
-      : `<span class="pos">Bình thường</span>`;
+  // 4. Render Synchronized Bot F5 Open Positions, Closed Trades & Daily Action Log
+  renderBotOpenSection(openList, "paper-open-count", "paper-open-table", "paper-open-cards", "Bot F5");
+  renderBotClosedSection(closedList, sum, "paper-closed-count", "paper-f5-closed-sub", "paper-closed-table", "paper-closed-cards", false);
+  renderBotLogSection(logList, "paper-action-log");
 
-    rulesEl.innerHTML = `
-      <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--emerald);">1. Điểm MUA Chính thống Wyckoff F5 (V4.1 — Tách UPTREND vs SIDEWAYS)</div>
-        <div>
-          • <strong>GĐ 1 — Tích lũy (Nền đáy 40–120p):</strong> Chỉ mua tại <strong>Phase D</strong> (cầu thắng thế có <strong>SOS / LPS / Spring</strong>), tổng điểm <strong>≥ ${rules.min_score_normal ?? 70}đ</strong>, giá cách kháng cự <strong>-1.5% → +6%</strong> (chớm vượt -1.5% → 0% cần <strong>KL ≥ 1.3x TB20</strong>). Không mua đuổi <strong>Phase E mở rộng</strong>.<br/>
-          • <strong>GĐ 2 — Tái tích lũy &amp; Đẩy giá (Hộp 12–25p / Test MA20):</strong> Chỉ mở khi <strong>VN-Index UPTREND thật</strong> (≥ MA20, không FastBear, không Vĩ mô M9, không phân phối TT), mua <strong>GĐ 2 • Phase D</strong> đạt <strong>≥ ${rules.part2_min_score ?? 72}đ</strong>, nến đóng ≥ 45% biên, tối đa <strong>1.0 suất</strong>.<br/>
-          • <strong>Siết lọc riêng cho SIDEWAYS (gồm UPTREND bị hạ cấp khi VNI &lt; MA20):</strong> Bắt buộc <strong>(1) VNI ≥ MA20</strong> (tạm dừng mua mới khi VNI &lt; MA20), <strong>(2) Nến đóng ≥ ${rules.sideways_min_close_pos_pct ?? 60}%</strong> biên phiên, <strong>(3) Khối ngoại + Tự doanh 20p ≥ ${rules.sideways_min_inst_net_20d_bn ?? -50} tỷ</strong>, <strong>(4) Giá ≥ ${rules.sideways_min_ma200_ratio_pct ?? 97}% MA200</strong>.<br/>
-          • <strong>Chặn Phân phối GĐ 3 &amp; Cấm Đè giá GĐ 4:</strong> Loại <strong>GĐ 3 (rủi ro ≥ ${rules.block_stage3_max_risk ?? 60}đ)</strong> &amp; cấm <strong>GĐ 4</strong>; bắt buộc <strong>RS chịu VNI &gt; 0</strong>, <strong>R/R ≥ ${rules.min_expected_rr ?? 1.75}x</strong>, không dư trần. Tie-break: Điểm → RS chịu VNI → R/R → Pre-BO → Thanh khoản.<br/>
-          • <strong>Chặn MUA cổ tức / cơ cấu giá (từ ${rules.dividend_guard_start_date ?? "2026-12-15"}):</strong> Tự động <strong>chặn Bot MUA mới</strong> mã sắp chia cổ tức tiền/cổ phiếu, thưởng, phát hành thêm (trước GDKHQ ≤ ${rules.dividend_guard_lookahead_days ?? 12} ngày) hoặc vừa GDKHQ 3 phiên (không chặn bán vị thế đang giữ).
-        </div>
-      </div>
-      <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--rose);">2. Điểm BÁN Kỷ luật Wyckoff F5 (Sau T+${rules.t_plus_min_hold_bars ?? 3} &amp; Cờ Pending Sell)</div>
-        <div>
-          • <strong>Chốt lời 50% Target + Trailing 2 lớp theo Regime:</strong><br/>
-            &nbsp;&nbsp;– <strong>UPTREND (VNI ≥ MA20):</strong> Target tối thiểu <strong>+${rules.min_target_pct_uptrend ?? 10}%</strong>; đạt <strong>+${rules.trailing_trigger_pct_uptrend ?? 7}%</strong> bật Trailing (khóa lãi +1.5%), Trailing <strong>-${rules.trailing_drawdown_pct_uptrend ?? 7}%</strong> trước TP / <strong>-${rules.trailing_drawdown_after_tp_pct_uptrend ?? 7.5}%</strong> sau chốt 50%.<br/>
-            &nbsp;&nbsp;– <strong>SIDEWAYS:</strong> Target tối thiểu <strong>+${rules.min_target_pct ?? 7}%</strong>; đạt <strong>+${rules.trailing_trigger_pct ?? 6.5}%</strong> bật Trailing <strong>-${rules.trailing_drawdown_pct ?? 6.0}%</strong> / <strong>-${rules.trailing_drawdown_after_tp_pct ?? 6.5}%</strong> sau chốt 50%.<br/>
-          • <strong>Bán Chốt đỉnh GĐ 3 &amp; Cắt lỗ / Vô hiệu hóa Cấu trúc:</strong> Khi lãi <strong>≥ +${rules.part3_exit_min_profit_pct ?? 4}%</strong> mà chuyển <strong>GĐ 3 (≥ ${rules.stage3_exit_min_risk ?? 65}đ)</strong> + nến yếu → chốt bảo toàn; thủng SL <strong>-${rules.max_stop_loss_pct ?? 7.5}%</strong>, chuyển <strong>GĐ 4 (≥ ${rules.stage4_invalid_min_risk ?? 65}đ)</strong>, gãy nền/&lt;48đ hoặc GĐ 2 thủng MA50 đang âm → cắt ngay.<br/>
-          • <strong>Cắt sớm T+5 &amp; Đảo hàng:</strong> Sau 5p chưa xanh +1% &amp; lỗ &gt; 3% dưới MA20 → cắt sớm; nắm ≥ 10p lỗ &gt; 2.5% dưới MA20 hoặc ≥ ${rules.time_stop_bars ?? 25}p lãi &lt; +2% → cơ cấu. Lệnh đảo hàng (Rotation ≥ 80đ, chênh ≥ 7đ) <strong>chỉ bật ở UPTREND</strong> (tắt hoàn toàn trong SIDEWAYS).
-        </div>
-      </div>
-      <div class="paper-rule-item">
-        <div class="paper-rule-title" style="color:var(--cyan);">3. Quản trị Rủi ro 3 Chế độ &amp; 3 Tầng (F5 • FastBear • Phân phối TT • M9)</div>
-        <div>
-          • <strong>UPTREND thật (VNI ≥ MA20):</strong> Tối đa <strong>${rules.max_positions_normal ?? 5} slot</strong> × ${rules.max_weight_normal_pct ?? 20}% (GĐ 1 ≥ 80đ → <strong>1.5 suất</strong>; GĐ 2 max <strong>1.0 suất</strong>; 70–78đ hoặc sau chốt 50% → <strong>0.5 suất</strong>).<br/>
-          • <strong>SIDEWAYS &amp; Hạ cấp dưới MA20:</strong> Khi VNI UPTREND nhưng <strong>&lt; MA20</strong> → tự hạ cấp về <strong>SIDEWAYS</strong>; siết còn tối đa <strong>${rules.max_positions_sideways ?? 2} slot (40% NAV)</strong> và tạm dừng mua mới dưới MA20.<br/>
-          • <strong>DOWNTREND / FastBear (0 slot):</strong> Khi VNI DOWNTREND hoặc VNI &lt; MA20 kèm giảm 5p &lt; -2% hoặc &lt; 35% mã &gt; MA20 → <strong>khóa 0 slot</strong> (ngừng mua mới).<br/>
-          • <strong>Phân phối TT (Today: ${p3MktTxt}) &amp; Vĩ mô M9 (Today: ${m9Txt}):</strong> ≥ 6 phiên PP/20p co tối đa <strong>${rules.part3_market_max_positions ?? 2} slot</strong>; ≥ 2/3 biến M9 xấu co <strong>${rules.macro_m9_max_positions ?? 1} slot</strong> (+${rules.macro_m9_score_bonus ?? 4}đ). Lô 100 cp, ≤ 5% ADTV20, phí 0.15%/0.25%.
-        </div>
-      </div>
-    `;
-  }
-
-  // 4. Render Open Positions Table & Mobile Cards
-  document.getElementById("paper-open-count").textContent = String(openList.length);
-  const openTbl = document.getElementById("paper-open-table");
-  const openCards = document.getElementById("paper-open-cards");
-
-  if (openList.length === 0) {
-    openTbl.innerHTML = `<thead><tr><th>Trạng thái</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Hiện Bot đang giữ 100% tiền mặt (chưa có mã đạt đủ bộ lọc vào lệnh mới).</td></tr></tbody>`;
-    openCards.innerHTML = `<div class="m-stock-card" style="text-align:center;color:var(--text-muted);">Hiện Bot đang giữ 100% tiền mặt (chưa có mã đạt đủ điều kiện mua).</div>`;
-  } else {
-    openTbl.innerHTML = `
-      <thead>
-        <tr>
-          <th>Mã</th>
-          <th>Ngày mua</th>
-          <th>Giá mua</th>
-          <th>SL (cp)</th>
-          <th>Giá hiện tại</th>
-          <th>Lãi/Lỗ tạm tính</th>
-          <th>SL / Mục tiêu</th>
-          <th>T+2.5 / Giữ</th>
-          <th>Phase &amp; Điểm</th>
-          <th>Lý do Bot chọn MUA</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${openList.map((p) => {
-          const pnlCls = Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg";
-          const tPlusTag = Number(p.earliest_sell_bar_left) > 0
-            ? `<span class="badge badge-warn">Chờ T+${p.earliest_sell_bar_left}</span>`
-            : `<span class="badge badge-pass">Sẵn sàng bán</span>`;
-          return `
-            <tr>
-              <td><span class="paper-code-link mono" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span></td>
-              <td class="mono">${escHtml(p.entry_date)}</td>
-              <td class="mono">${fmtNum(p.entry_adj_price, 2)}</td>
-              <td class="mono">${Number(p.shares).toLocaleString()}</td>
-              <td class="mono">${fmtNum(p.current_adj_price, 2)}</td>
-              <td class="mono ${pnlCls}"><strong>${fmtSign(p.unrealized_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(p.unrealized_pnl_vnd)})</span></td>
-              <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${fmtNum(p.target_price, 2)}</span></td>
-              <td>${tPlusTag}<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${p.bars_held} phiên</div></td>
-              <td><span class="badge ${phaseBadgeClass(p.current_phase)}">${escHtml(p.current_phase)}</span> <span class="mono">${fmtNum(p.current_score, 1)}</span></td>
-              <td style="white-space:normal;max-width:260px;font-size:11px;color:var(--text-secondary);">${escHtml(p.entry_reason)}</td>
-            </tr>
-          `;
-        }).join("")}
-      </tbody>
-    `;
-
-    openCards.innerHTML = openList.map((p) => {
-      const pnlCls = Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg";
-      const tPlusTxt = Number(p.earliest_sell_bar_left) > 0
-        ? `Chờ T+${p.earliest_sell_bar_left}`
-        : `Đủ T+2.5 (có thể bán)`;
-      return `
-        <div class="m-stock-card">
-          <div class="m-card-top">
-            <div class="m-card-left">
-              <span class="m-card-code paper-code-link" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span>
-              <span class="badge ${phaseBadgeClass(p.current_phase)}">${escHtml(p.current_phase)}</span>
-              <span class="badge badge-info">${Number(p.shares).toLocaleString()} cp</span>
-            </div>
-            <div class="m-card-right">
-              <div class="m-card-price mono ${pnlCls}">${fmtSign(p.unrealized_pnl_pct, 2)}<div style="font-size:10.5px;">${fmtSignedVndMillions(p.unrealized_pnl_vnd)}</div></div>
-            </div>
-          </div>
-          <div class="m-card-meta">
-            <span>Mua: <strong>${escHtml(p.entry_date)}</strong> @ ${fmtNum(p.entry_adj_price, 2)}</span>
-            <span>Hiện tại: <strong>${fmtNum(p.current_adj_price, 2)}</strong></span>
-            <span>SL/TP: <span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${fmtNum(p.target_price, 2)}</span></span>
-            <span>${tPlusTxt} (${p.bars_held}p)</span>
-          </div>
-          <div class="m-card-foot">${escHtml(p.entry_reason)}</div>
-        </div>
-      `;
-    }).join("");
-  }
-
-  // 5. Render Closed Trades Table & Mobile Cards
-  document.getElementById("paper-closed-count").textContent = String(closedList.length);
-  const closedTbl = document.getElementById("paper-closed-table");
-  const closedCards = document.getElementById("paper-closed-cards");
-
-  if (closedList.length === 0) {
-    closedTbl.innerHTML = `<thead><tr><th>Lịch sử đóng lệnh</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Chưa có lệnh nào đóng trong sổ này. Bấm "Kiểm chứng 90 phiên" phía trên để xem toàn bộ lệnh đã chốt 90 phiên qua.</td></tr></tbody>`;
-    closedCards.innerHTML = `<div class="m-stock-card" style="text-align:center;color:var(--text-muted);">Chưa có lệnh đóng trong sổ này. Chọn "Kiểm chứng 90 phiên" để xem lịch sử lệnh.</div>`;
-  } else {
-    closedTbl.innerHTML = `
-      <thead>
-        <tr>
-          <th>Mã</th>
-          <th>Mua → Bán</th>
-          <th>Giá mua → bán</th>
-          <th>Giữ</th>
-          <th>Lãi/Lỗ ròng</th>
-          <th>KQ</th>
-          <th>Lý do BÁN</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${closedList.map((t) => {
-          const cls = t.is_win ? "pos" : "neg";
-          const resBadge = t.is_win
-            ? `<span class="badge badge-pass">THẮNG</span>`
-            : `<span class="badge badge-fail">THUA</span>`;
-          return `
-            <tr>
-              <td><span class="paper-code-link mono" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span></td>
-              <td class="mono" style="font-size:11px;">${escHtml(t.entry_date)}<br/>→ ${escHtml(t.exit_date)}</td>
-              <td class="mono">${fmtNum(t.entry_adj_price, 2)} → ${fmtNum(t.exit_adj_price, 2)}</td>
-              <td class="mono">${t.bars_held}p</td>
-              <td class="mono ${cls}"><strong>${fmtSign(t.net_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(t.net_pnl_vnd)})</span></td>
-              <td>${resBadge}</td>
-              <td style="white-space:normal;max-width:250px;font-size:11px;color:var(--text-secondary);">${escHtml(t.exit_reason)}</td>
-            </tr>
-          `;
-        }).join("")}
-      </tbody>
-    `;
-
-    closedCards.innerHTML = closedList.map((t) => {
-      const cls = t.is_win ? "pos" : "neg";
-      const resBadge = t.is_win
-        ? `<span class="badge badge-pass">THẮNG</span>`
-        : `<span class="badge badge-fail">THUA</span>`;
-      return `
-        <div class="m-stock-card">
-          <div class="m-card-top">
-            <div class="m-card-left">
-              <span class="m-card-code paper-code-link" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span>
-              ${resBadge}
-              <span class="mono" style="font-size:11px;color:var(--text-muted);">${t.bars_held} phiên</span>
-            </div>
-            <div class="m-card-right">
-              <div class="m-card-price mono ${cls}">${fmtSign(t.net_pnl_pct, 2)}</div>
-            </div>
-          </div>
-          <div class="m-card-meta">
-            <span>Mua: ${escHtml(t.entry_date)} (${fmtNum(t.entry_adj_price, 2)})</span>
-            <span>Bán: ${escHtml(t.exit_date)} (${fmtNum(t.exit_adj_price, 2)})</span>
-            <span class="${cls}">Ròng: ${fmtSignedVndMillions(t.net_pnl_vnd)}</span>
-          </div>
-          <div class="m-card-foot">${escHtml(t.exit_reason)}</div>
-        </div>
-      `;
-    }).join("");
-  }
-
-  // 6. Render Chronological Action Log
-  const logEl = document.getElementById("paper-action-log");
-  if (logEl) {
-    if (logList.length === 0) {
-      logEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-muted);">Chưa ghi nhận giao dịch nào.</div>`;
-    } else {
-      logEl.innerHTML = logList.map((a) => {
-        const isBuy = a.action === "BUY";
-        const actBadge = isBuy
-          ? `<span class="badge badge-pass">MUA EOD</span>`
-          : `<span class="badge badge-fail">BÁN EOD</span>`;
-        const pnlPart = a.pnl_pct !== null && a.pnl_pct !== undefined
-          ? `<span class="mono ${Number(a.pnl_pct) >= 0 ? "pos" : "neg"}" style="font-weight:700;">${fmtSign(a.pnl_pct, 2)}</span>`
-          : `<span class="mono" style="color:var(--text-muted);">${fmtVndMillions(a.value_vnd)}</span>`;
-        return `
-          <div class="paper-log-item">
-            <div class="paper-log-head">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="mono" style="color:var(--text-secondary);font-weight:700;">${escHtml(a.date)}</span>
-                ${actBadge}
-                <span class="paper-code-link mono" data-code="${escHtml(a.code)}">${escHtml(a.code)}</span>
-                <span class="mono" style="font-size:11.5px;">${Number(a.shares).toLocaleString()} cp @ ${fmtNum(a.price, 2)}</span>
-              </div>
-              ${pnlPart}
-            </div>
-            <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">${escHtml(a.reason)}</div>
-          </div>
-        `;
-      }).join("");
-    }
-  }
+  // 5. Render Dual-Bot Benchmark Tables vs VN-Index & Bot W1c Portfolio Sections
+  renderDualBenchmarkAndW1c(payload);
+  applyPaperBotView(state.paperBotView || "both");
 }
 
 document.addEventListener("DOMContentLoaded", initPaperControls);

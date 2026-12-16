@@ -431,71 +431,83 @@
       </div>
     </section>
 
-    <!-- TAB 5: AUTOMATED EOD PAPER TRADING BOT -->
+    <!-- TAB 5: DUAL AUTOMATED EOD PAPER TRADING BOTS (BOT F5 & BOT W1C) -->
     <section class="tab-pane" id="tab-paper">
       <div class="panel paper-banner">
         <div class="paper-banner-top">
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>Bot Giao dịch Tự động Cuối phiên (EOD Mô phỏng)</span>
-              <span class="badge badge-info" style="font-size:10.5px;">KHÔNG NỐI TIỀN THẬT</span>
+              <span>Hệ thống 2 Bot Giao dịch Tự động Song song (EOD Mô phỏng)</span>
+              <span class="badge badge-info" style="font-size:10.5px;">Bot F5 • V4-1</span>
+              <span class="badge badge-pass" style="font-size:10.5px;">Bot W1c • W1C-1</span>
+              <span class="badge badge-warn" style="font-size:10.5px;">KHÔNG NỐI TIỀN THẬT</span>
             </div>
             <div class="panel-subtitle" id="paper-mode-subtitle">
-              Khớp lệnh mô phỏng bằng giá đóng cửa cuối phiên HOSE (T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán+thuế)
+              Vận hành song song 2 mô hình cùng vốn gốc 1.00 tỷ VNĐ/bot • Khớp giá đóng cửa HOSE (ATC 14:30 giao dịch, 15:30 chốt số liệu EOD, T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán+thuế)
             </div>
           </div>
           <div class="paper-controls">
             <div class="paper-export-group">
-              <a class="btn" id="btn-dl-paper-actions" href="/api/export/paper-actions" target="_blank">CSV Nhật ký lệnh</a>
-              <a class="btn" id="btn-dl-paper-trades" href="/api/export/paper-trades" target="_blank">CSV Lệnh đã chốt</a>
+              <a class="btn" id="btn-dl-paper-actions" href="/api/export/paper-actions" target="_blank" title="Tải nhật ký Mua/Bán Bot F5">CSV F5 Nhật ký</a>
+              <a class="btn" id="btn-dl-paper-trades" href="/api/export/paper-trades" target="_blank" title="Tải lịch sử lệnh chốt Bot F5">CSV F5 Lệnh chốt</a>
+              <a class="btn" id="btn-dl-w1c-actions" href="/api/export/w1c-actions" target="_blank" title="Tải nhật ký Mua/Bán Bot W1c">CSV W1c Nhật ký</a>
+              <a class="btn" id="btn-dl-w1c-trades" href="/api/export/w1c-trades" target="_blank" title="Tải lịch sử lệnh chốt Bot W1c">CSV W1c Lệnh chốt</a>
             </div>
           </div>
         </div>
       </div>
 
-      <section class="kpi-grid" id="paper-kpi-grid"></section>
+      <!-- TOP DUAL-BOT KPI HERO CARDS (SYMMETRIC FOR BOT F5 & BOT W1C) -->
+      <section class="paper-dual-grid" id="paper-kpi-grid" style="margin-top:0;margin-bottom:14px;"></section>
 
-      <div class="paper-top-split">
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <div class="panel-title">Đường cong Tăng trưởng NAV: Bot F5 vs Ứng viên W1c vs VN-Index (Mốc 100)</div>
-              <div class="panel-subtitle" id="paper-chart-meta">--</div>
+      <!-- COLLAPSIBLE DUAL-BOT RULES ACCORDION (HIDDEN BY DEFAULT, EXPAND ON DEMAND) -->
+      <div class="panel" id="paper-rules-panel" style="margin-bottom:14px;">
+        <div class="panel-header paper-rules-toggle-header" id="paper-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>Bộ Quy tắc Giao dịch Tự động của 2 Bot (Bot F5 Wyckoff V4.1 &amp; Bot W1c + Leader)</span>
+              <span id="paper-rules-live-guards" style="display:inline-flex;gap:6px;flex-wrap:wrap;"></span>
             </div>
-            <div class="chart-legend-inline">
-              <span class="legend-item"><span class="legend-line" style="background:#06b6d4;"></span>Bot F5</span>
-              <span class="legend-item" id="paper-legend-w1c"><span class="legend-line" style="background:#10b981;"></span>Ứng viên W1c</span>
-              <span class="legend-item"><span class="legend-line dashed" style="border-color:#f59e0b;"></span>VN-Index</span>
-            </div>
+            <div class="panel-subtitle">Mặc định thu gọn để ưu tiên không gian biểu đồ &amp; thống kê • Bấm vào đây khi cần tra cứu chi tiết luật Mua / Bán / Quản trị rủi ro của 2 Bot</div>
           </div>
-          <div id="paper-equity-chart" class="paper-equity-chart"></div>
-          <div id="paper-equity-fallback" style="display:none;padding:12px 14px;font-size:12px;color:var(--text-secondary);"></div>
+          <button class="btn" id="btn-toggle-paper-rules" type="button" aria-expanded="false">Xem quy tắc 2 Bot ▾</button>
         </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <div class="panel-title">Bộ Quy tắc Điểm Mua / Điểm Bán Wyckoff (V4.1 F5 — 3 Chế độ Thị trường)</div>
-              <div class="panel-subtitle">Ứng dụng chu kỳ 4 Giai đoạn × 5 Phase (A–E) • Bot giao dịch ATC 14:30 (vĩ mô M9), 15:30 chỉ cập nhật số liệu</div>
-            </div>
-          </div>
-          <div id="paper-rules-box" class="paper-rules-box"></div>
+        <div id="paper-rules-body" style="display:none;border-top:1px solid var(--border);">
+          <div id="paper-rules-box" class="paper-dual-grid" style="margin-top:0;padding:12px 14px;"></div>
         </div>
       </div>
 
+      <!-- FULL-WIDTH 3-CURVE EQUITY GROWTH CHART (BOT F5 vs BOT W1C vs VN-INDEX) -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Đường cong Tăng trưởng NAV: Bot F5 vs Bot W1c vs VN-Index (Mốc 100)</div>
+            <div class="panel-subtitle" id="paper-chart-meta">--</div>
+          </div>
+          <div class="chart-legend-inline">
+            <span class="legend-item"><span class="legend-line" style="background:#06b6d4;"></span>Bot F5 (V4-1)</span>
+            <span class="legend-item" id="paper-legend-w1c"><span class="legend-line" style="background:#10b981;"></span>Bot W1c (W1C-1)</span>
+            <span class="legend-item"><span class="legend-line dashed" style="border-color:#f59e0b;"></span>VN-Index</span>
+          </div>
+        </div>
+        <div id="paper-equity-chart" class="paper-equity-chart"></div>
+        <div id="paper-equity-fallback" style="display:none;padding:12px 14px;font-size:12px;color:var(--text-secondary);"></div>
+      </div>
+
+      <!-- BENCHMARK STATISTICAL COMPARISON OF BOTH BOTS VS VN-INDEX -->
       <div class="panel" id="paper-benchmark-panel" style="margin-top:14px;">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Bảng Thống kê Đối chiếu 2 Mô hình (Bot F5 &amp; Ứng viên W1c) so với VN-Index</div>
+            <div class="panel-title">Bảng Thống kê Đối chiếu 2 Bot Giao dịch (Bot F5 &amp; Bot W1c) so với VN-Index</div>
             <div class="panel-subtitle" id="paper-benchmark-subtitle">--</div>
           </div>
         </div>
         <div class="table-wrap"><table id="paper-w1c-compare"></table></div>
-        <div class="paper-bottom-split" style="margin-top:12px;">
+        <div class="paper-dual-grid" style="padding:0 12px 12px;">
           <div class="panel" style="margin:0;">
             <div class="panel-header">
               <div>
-                <div class="panel-title">Hiệu suất 2 Mô hình so với VN-Index theo 3 Chế độ Thị trường</div>
+                <div class="panel-title">Hiệu suất 2 Bot so với VN-Index theo 3 Chế độ Thị trường</div>
                 <div class="panel-subtitle">Phân rã nhân quả theo chế độ đầu phiên (UPTREND • SIDEWAYS • DOWNTREND)</div>
               </div>
             </div>
@@ -504,7 +516,7 @@
           <div class="panel" style="margin:0;">
             <div class="panel-header">
               <div>
-                <div class="panel-title">Thống kê Lợi nhuận &amp; Alpha theo Tháng so với VN-Index</div>
+                <div class="panel-title">Thống kê Lợi nhuận &amp; Alpha 2 Bot theo Tháng so với VN-Index</div>
                 <div class="panel-subtitle">Đối chiếu tỷ suất sinh lời từng tháng và số tháng chiến thắng thị trường chung</div>
               </div>
             </div>
@@ -513,64 +525,91 @@
         </div>
       </div>
 
-      <div class="panel" id="paper-open-panel" style="margin-top:14px;">
-        <div class="panel-header">
+      <!-- VIEW SWITCHER BAR FOR SYNCHRONIZED DUAL-BOT PORTFOLIOS & LOGS -->
+      <div class="panel" style="margin-top:14px;padding:10px 14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <div>
-            <div class="panel-title">Cổ phiếu Bot F5 Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
-            <div class="panel-subtitle">Nhấn vào mã cổ phiếu để mở đồ thị Wyckoff &amp; phân vùng Phase A–E</div>
+            <div class="panel-title">Danh mục Nắm giữ, Lịch sử Lệnh Đã Đóng &amp; Nhật ký Theo Ngày (Đồng bộ 2 Bot)</div>
+            <div class="panel-subtitle">Nhấn vào mã cổ phiếu bất kỳ để mở đồ thị Wyckoff &amp; phân vùng Phase A–E</div>
+          </div>
+          <div class="chip-row" id="paper-bot-view-chips" style="margin:0;">
+            <button class="chip active" type="button" data-bot-view="both">Song song 2 Bot</button>
+            <button class="chip" type="button" data-bot-view="f5">Chỉ Bot F5 (V4-1)</button>
+            <button class="chip" type="button" data-bot-view="w1c">Chỉ Bot W1c (W1C-1)</button>
           </div>
         </div>
-        <div class="table-wrap"><table id="paper-open-table"></table></div>
-        <div id="paper-open-cards" class="paper-mobile-cards"></div>
       </div>
 
-      <div class="paper-bottom-split">
-        <div class="panel" id="paper-closed-panel">
+      <!-- 1. SYNCHRONIZED OPEN POSITIONS (BOT F5 | BOT W1C) -->
+      <div class="paper-dual-grid" id="paper-dual-open-grid">
+        <div class="panel bot-open-panel bot-accent-f5" id="paper-open-panel" data-bot-col="f5" style="margin:0;">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Bot F5 — Lịch sử Lệnh Đã Đóng &amp; Tỷ lệ Chính xác (<span id="paper-closed-count">0</span> lệnh)</div>
-              <div class="panel-subtitle">Tỷ lệ chính xác = Số lệnh chốt lãi ròng &gt; 0 / Tổng lệnh đã bán</div>
+              <div class="panel-title">Bot F5 — Cổ phiếu Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
+              <div class="panel-subtitle">Phân bổ linh hoạt 0.5–1.5 suất × 20% NAV (tối đa 5 slot UPTREND / 2 slot SIDEWAYS)</div>
+            </div>
+          </div>
+          <div class="table-wrap"><table id="paper-open-table"></table></div>
+          <div id="paper-open-cards" class="paper-mobile-cards"></div>
+        </div>
+
+        <div class="panel bot-open-panel bot-accent-w1c" id="paper-w1c-open-panel" data-bot-col="w1c" style="margin:0;">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Bot W1c — Cổ phiếu Đang Nắm giữ (<span id="paper-w1c-open-count">0</span> mã)</div>
+              <div class="panel-subtitle">Phân bổ cố định 25% NAV/mã + 1 slot Leader dẫn dắt trong UPTREND</div>
+            </div>
+          </div>
+          <div class="table-wrap"><table id="paper-w1c-open"></table></div>
+          <div id="paper-w1c-open-cards" class="paper-mobile-cards"></div>
+        </div>
+      </div>
+
+      <!-- 2. SYNCHRONIZED CLOSED TRADES HISTORY (BOT F5 | BOT W1C) -->
+      <div class="paper-dual-grid" id="paper-dual-closed-grid">
+        <div class="panel bot-closed-panel bot-accent-f5" id="paper-closed-panel" data-bot-col="f5" style="margin:0;">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Bot F5 — Lịch sử Lệnh Đã Đóng (<span id="paper-closed-count">0</span> lệnh)</div>
+              <div class="panel-subtitle" id="paper-f5-closed-sub">Tỷ lệ chính xác = Số lệnh chốt lãi ròng &gt; 0 / Tổng lệnh đã bán</div>
             </div>
           </div>
           <div class="table-wrap" style="max-height:460px;"><table id="paper-closed-table"></table></div>
           <div id="paper-closed-cards" class="paper-mobile-cards"></div>
         </div>
 
-        <div class="panel" id="paper-log-panel">
+        <div class="panel bot-closed-panel bot-accent-w1c" id="paper-w1c-closed-panel" data-bot-col="w1c" style="margin:0;">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Bot W1c — Lịch sử Lệnh Đã Đóng (<span id="paper-w1c-closed-count">0</span> lệnh)</div>
+              <div class="panel-subtitle" id="paper-w1c-closed-sub">Bao gồm cả lệnh Wyckoff F5 (25% NAV) và lệnh Leader dẫn dắt</div>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:460px;"><table id="paper-w1c-closed"></table></div>
+          <div id="paper-w1c-closed-cards" class="paper-mobile-cards"></div>
+        </div>
+      </div>
+
+      <!-- 3. SYNCHRONIZED DAILY ACTION LOGS (BOT F5 | BOT W1C) -->
+      <div class="paper-dual-grid" id="paper-dual-log-grid">
+        <div class="panel bot-accent-f5" id="paper-log-panel" data-bot-col="f5" style="margin:0;">
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot F5 — Nhật ký Mua / Bán Theo Ngày</div>
-              <div class="panel-subtitle">Ghi nhận chi tiết ngày mua, ngày bán, giá khớp cuối phiên và lý do</div>
+              <div class="panel-subtitle">Chi tiết ngày mua, ngày bán, khối lượng, giá khớp và lý do hành động</div>
             </div>
           </div>
           <div id="paper-action-log" class="paper-log-list"></div>
         </div>
-      </div>
 
-      <div class="panel" id="paper-w1c-panel" style="margin-top:14px;">
-        <div class="panel-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
-          <div>
-            <div class="panel-title">Chi tiết Danh mục &amp; Lịch sử Giao dịch — Ứng viên W1c (Chạy giấy song song)</div>
-            <div class="panel-subtitle" id="paper-w1c-subtitle">--</div>
+        <div class="panel bot-accent-w1c" id="paper-w1c-panel" data-bot-col="w1c" style="margin:0;">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Bot W1c — Nhật ký Mua / Bán Theo Ngày</div>
+              <div class="panel-subtitle" id="paper-w1c-subtitle">Chi tiết ngày mua, ngày bán, khối lượng, giá khớp và lý do hành động</div>
+            </div>
           </div>
-          <div class="paper-export-group">
-            <a class="btn" id="btn-dl-w1c-actions" href="/api/export/w1c-actions" target="_blank">CSV Nhật ký W1c</a>
-            <a class="btn" id="btn-dl-w1c-trades" href="/api/export/w1c-trades" target="_blank">CSV Lệnh chốt W1c</a>
-          </div>
-        </div>
-        <div class="panel" style="margin:0 0 12px 0;">
-          <div class="panel-header"><div class="panel-title">W1c Đang Nắm giữ (<span id="paper-w1c-open-count">0</span> mã)</div></div>
-          <div class="table-wrap"><table id="paper-w1c-open"></table></div>
-        </div>
-        <div class="paper-bottom-split">
-          <div class="panel" style="margin:0;">
-            <div class="panel-header"><div class="panel-title">W1c — Lịch sử Lệnh Đã Đóng (<span id="paper-w1c-closed-count">0</span> lệnh)</div></div>
-            <div class="table-wrap" style="max-height:440px;"><table id="paper-w1c-closed"></table></div>
-          </div>
-          <div class="panel" style="margin:0;">
-            <div class="panel-header"><div class="panel-title">W1c — Nhật ký Mua / Bán Theo Ngày</div></div>
-            <div class="table-wrap" style="max-height:440px;"><table id="paper-w1c-log"></table></div>
-          </div>
+          <div id="paper-w1c-log" class="paper-log-list"></div>
         </div>
       </div>
     </section>

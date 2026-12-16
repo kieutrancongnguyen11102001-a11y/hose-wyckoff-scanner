@@ -295,6 +295,12 @@ class ScannerService:
     def _load_cached_backtest(self, scan_date: str) -> None:
         json_path = self.config.output_dir / f"backtest_summary_{scan_date}.json"
         csv_path = self.config.output_dir / f"backtest_trades_{scan_date}.csv"
+        if not json_path.exists():
+            candidates = sorted(self.config.output_dir.glob("backtest_summary_*.json"))
+            if candidates:
+                json_path = candidates[-1]
+                matched_date = json_path.stem.replace("backtest_summary_", "")
+                csv_path = self.config.output_dir / f"backtest_trades_{matched_date}.csv"
         if json_path.exists():
             data = json.loads(json_path.read_text(encoding="utf-8"))
             curves = {}

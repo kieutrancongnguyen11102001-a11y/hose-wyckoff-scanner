@@ -69,6 +69,11 @@ def test_web_api_overview_and_stock_chart():
         assert "paper-benchmark-panel" in r_home.text
         assert "paper-regime-vs-vni" in r_home.text
         assert "paper-monthly-vs-vni" in r_home.text
+        assert "paper-rules-toggle-header" in r_home.text
+        assert 'id="paper-rules-body" style="display:none;' in r_home.text
+        assert "paper-dual-open-grid" in r_home.text
+        assert "paper-dual-closed-grid" in r_home.text
+        assert "paper-dual-log-grid" in r_home.text
 
         r_csv = client.get("/api/export/top15")
         assert r_csv.status_code == 200
