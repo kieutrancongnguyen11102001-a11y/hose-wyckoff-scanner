@@ -1808,42 +1808,322 @@ function fmtSignedVndMillions(v) {
 }
 
 function renderW1cCandidate(payload) {
-  const panel = document.getElementById("paper-w1c-panel");
-  if (!panel) return;
+  const benchPanel = document.getElementById("paper-benchmark-panel");
+  const w1cPanel = document.getElementById("paper-w1c-panel");
   const cand = payload && payload.candidate;
-  if (!cand || !cand.live) {
-    panel.style.display = "none";
-    return;
-  }
-  panel.style.display = "";
-  const f5 = (payload.live && payload.live.summary) || {};
-  const w = cand.live.summary || {};
-  const cr = cand.rules || {};
-  const sub = document.getElementById("paper-w1c-subtitle");
-  if (sub) {
-    sub.textContent = `${cr.strategy_version || "W1C"} • ${cr.description_vi || ""} • Leader: cắt lỗ -${cr.leader_stop_loss_pct ?? 10}%, trailing -${cr.leader_trailing_pct ?? 20}%, thoát khi đóng cửa dưới MA50 ${cr.leader_exit_below_ma50_days ?? 2} phiên • Chỉ theo dõi, không thay thế Bot F5.`;
-  }
+  const f5 = (payload && payload.live && payload.live.summary) || {};
+  const hasCand = Boolean(cand && cand.live && cand.live.summary);
+  const w = hasCand ? (cand.live.summary || {}) : null;
+  const cr = (cand && cand.rules) || {};
+
+  if (benchPanel) benchPanel.style.display = "";
+  if (w1cPanel) w1cPanel.style.display = hasCand ? "" : "none";
+  const w1cLegend = document.getElementById("paper-legend-w1c");
+  if (w1cLegend) w1cLegend.style.display = hasCand ? "" : "none";
+
   const pctCell = (v) => {
     if (v === null || v === undefined || Number.isNaN(Number(v))) return "--";
     return `<span class="${Number(v) >= 0 ? "pos" : "neg"}">${fmtSign(v, 2)}</span>`;
   };
-  const numCell = (v, dec = 2) => (v === null || v === undefined ? "--" : fmtNum(v, dec));
-  const alpha = (s) => (s.total_return_pct === undefined ? null : Number(s.total_return_pct || 0) - Number(s.vnindex_return_pct || 0));
-  const rows = [
-    ["Lợi nhuận lũy kế", pctCell(f5.total_return_pct), pctCell(w.total_return_pct)],
-    ["VN-Index cùng kỳ", pctCell(f5.vnindex_return_pct), pctCell(w.vnindex_return_pct)],
-    ["Alpha so với VN-Index", pctCell(alpha(f5)), pctCell(alpha(w))],
-    ["Tỷ lệ thắng (lệnh đã bán)", f5.win_rate_pct == null ? "--" : `${numCell(f5.win_rate_pct, 1)}%`, w.win_rate_pct == null ? "--" : `${numCell(w.win_rate_pct, 1)}%`],
-    ["Profit Factor", numCell(f5.profit_factor), numCell(w.profit_factor)],
-    ["Sụt giảm tối đa", pctCell(f5.max_drawdown_pct), pctCell(w.max_drawdown_pct)],
-    ["Số lệnh đã đóng", numCell(f5.closed_count, 0), numCell(w.closed_count, 0)],
-    ["Đang nắm giữ / Tiền mặt", `${f5.open_count ?? 0} mã • ${numCell(f5.cash_pct, 1)}%`, `${w.open_count ?? 0} mã • ${numCell(w.cash_pct, 1)}%`],
-    ["NAV", fmtVndMillions(f5.nav_vnd), fmtVndMillions(w.nav_vnd)],
-  ];
+  const numCell = (v, dec = 2) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "--" : fmtNum(v, dec));
+  const diffPctCell = (a, b, suffix = " đ%") => {
+    if (a === null || a === undefined || b === null || b === undefined) return "--";
+    const d = Number(a) - Number(b);
+    if (Number.isNaN(d)) return "--";
+    return `<span class="${d >= 0 ? "pos" : "neg"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}${suffix}</span>`;
+  };
+
+  const refSum = w || f5;
+  const initCap = Number(refSum.initial_capital_vnd || 1_000_000_000);
+  const vniRet = Number(refSum.vnindex_return_pct ?? 0);
+  const vniNav = refSum.vnindex_nav_vnd ?? Math.round(initCap * (1 + vniRet / 100));
+  const vniPnl = refSum.vnindex_pnl_vnd ?? Math.round(vniNav - initCap);
+  const vniDd = refSum.vnindex_max_drawdown_pct;
+  const vniCalmar = refSum.vnindex_calmar_ratio;
+  const vniSharpe = refSum.vnindex_sharpe_ratio;
+  const vniVol = refSum.vnindex_volatility_pct;
+  const f5Alpha = f5.alpha_pct !== undefined ? f5.alpha_pct : (Number(f5.total_return_pct || 0) - vniRet);
+  const wAlpha = w ? (w.alpha_pct !== undefined ? w.alpha_pct : (Number(w.total_return_pct || 0) - vniRet)) : null;
+  const f5Pnl = f5.total_pnl_vnd ?? (Number(f5.nav_vnd || initCap) - initCap);
+  const wPnl = w ? (w.total_pnl_vnd ?? (Number(w.nav_vnd || initCap) - initCap)) : null;
+
+  const benchSub = document.getElementById("paper-benchmark-subtitle");
+  if (benchSub) {
+    const vniRangeTxt = refSum.vnindex_start && refSum.vnindex_end
+      ? ` • VN-Index: ${fmtNum(refSum.vnindex_start, 2)} → ${fmtNum(refSum.vnindex_end, 2)} (${fmtSign(vniRet, 2)}, MaxDD ${fmtNum(vniDd, 2)}%)`
+      : ` • VN-Index: ${fmtSign(vniRet, 2)}`;
+    benchSub.textContent =
+      `Chu kỳ ${refSum.start_date || "--"} → ${refSum.last_processed_date || "--"} (${refSum.sessions_count || (refSum.nav_curve || []).length} phiên)${vniRangeTxt} • Quy chuẩn cùng mốc vốn 1.00 tỷ VNĐ.`;
+  }
+
+  // 1. Main 5-column Statistical Comparison Table vs VN-Index
   const cmp = document.getElementById("paper-w1c-compare");
   if (cmp) {
-    cmp.innerHTML = `<thead><tr><th>Chỉ tiêu (${escHtml(w.start_date || "--")} → ${escHtml(w.last_processed_date || "--")})</th><th>Bot F5 (đang chạy)</th><th>Ứng viên W1c</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr><td>${r[0]}</td><td class="mono">${r[1]}</td><td class="mono"><strong>${r[2]}</strong></td></tr>`).join("")}</tbody>`;
+    const ddNote = (ddVal) => {
+      if (ddVal == null || vniDd == null) return pctCell(ddVal);
+      const diff = Number(ddVal) - Number(vniDd);
+      const tag = diff >= 0
+        ? `<span class="pos" style="font-size:10.5px;">(nhẹ hơn VNI +${diff.toFixed(2)} đ%)</span>`
+        : `<span class="neg" style="font-size:10.5px;">(sâu hơn VNI ${diff.toFixed(2)} đ%)</span>`;
+      return `${pctCell(ddVal)}<br/>${tag}`;
+    };
+    const monthSummaryTxt = (s) => {
+      if (!s || !s.total_months) return "--";
+      return `<strong>${s.beat_vni_months ?? 0}/${s.total_months}</strong> tháng thắng VNI (${numCell(s.beat_vni_months_pct, 1)}%)<br/><span style="font-size:10.5px;color:var(--text-muted);">${s.positive_months ?? 0}/${s.total_months} tháng dương</span>`;
+    };
+    const dayHitTxt = (s) => {
+      if (!s || !s.compare_vni_days) return "--";
+      return `${s.beat_vni_days ?? 0}/${s.compare_vni_days} phiên (${numCell(s.beat_vni_days_pct, 1)}%)`;
+    };
+    const monthRangeTxt = (bestV, worstV) => {
+      if (bestV == null || worstV == null) return "--";
+      return `${pctCell(bestV)} / ${pctCell(worstV)}`;
+    };
+    const tradeSummaryTxt = (s, includeLeader = false) => {
+      if (!s || !s.closed_count) return "Chưa có lệnh đóng";
+      const leaderNote = includeLeader && Number(s.leader_closed_count) > 0
+        ? ` • ${s.leader_closed_count} Leader (${fmtSignedVndMillions(s.leader_pnl_vnd)})`
+        : "";
+      return `<strong>${s.closed_count}</strong> lệnh (${s.win_count}T/${s.loss_count}B) • WR <strong>${numCell(s.win_rate_pct, 1)}%</strong>${leaderNote}`;
+    };
+
+    const rows = [
+      [
+        "Vốn gốc quy chuẩn",
+        fmtVndMillions(initCap),
+        fmtVndMillions(f5.initial_capital_vnd ?? initCap),
+        w ? fmtVndMillions(w.initial_capital_vnd ?? initCap) : "--",
+        "—",
+      ],
+      [
+        "Tài sản ròng cuối kỳ (NAV)",
+        `<span class="${vniPnl >= 0 ? "pos" : "neg"}">${fmtVndMillions(vniNav)}</span>`,
+        `<span class="${f5Pnl >= 0 ? "pos" : "neg"}"><strong>${fmtVndMillions(f5.nav_vnd)}</strong></span>`,
+        w ? `<span class="${wPnl >= 0 ? "pos" : "neg"}"><strong>${fmtVndMillions(w.nav_vnd)}</strong></span>` : "--",
+        w ? `<span class="${(w.nav_vnd - f5.nav_vnd) >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(Number(w.nav_vnd || 0) - Number(f5.nav_vnd || 0))}</span>` : "--",
+      ],
+      [
+        "Lãi / Lỗ ròng lũy kế (VNĐ)",
+        `<span class="${vniPnl >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(vniPnl)}</span>`,
+        `<span class="${f5Pnl >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(f5Pnl)}</span>`,
+        w ? `<span class="${wPnl >= 0 ? "pos" : "neg"}"><strong>${fmtSignedVndMillions(wPnl)}</strong></span>` : "--",
+        w ? `<span class="${(wPnl - f5Pnl) >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(wPnl - f5Pnl)}</span>` : "--",
+      ],
+      [
+        "Tỷ suất sinh lời lũy kế (%)",
+        pctCell(vniRet),
+        pctCell(f5.total_return_pct),
+        w ? `<strong>${pctCell(w.total_return_pct)}</strong>` : "--",
+        w ? diffPctCell(w.total_return_pct, f5.total_return_pct) : "--",
+      ],
+      [
+        "Alpha vượt VN-Index (% &amp; giá trị)",
+        `<span style="color:var(--text-muted);">0.00% (Chuẩn)</span>`,
+        `${pctCell(f5Alpha)} <span style="font-size:10.5px;color:var(--text-muted);">(${fmtSignedVndMillions(f5Pnl - vniPnl)})</span>`,
+        w ? `<strong>${pctCell(wAlpha)}</strong> <span style="font-size:10.5px;color:var(--text-muted);">(${fmtSignedVndMillions(wPnl - vniPnl)})</span>` : "--",
+        w ? diffPctCell(wAlpha, f5Alpha) : "--",
+      ],
+      [
+        "Sụt giảm tối đa (Max Drawdown)",
+        pctCell(vniDd),
+        ddNote(f5.max_drawdown_pct),
+        w ? ddNote(w.max_drawdown_pct) : "--",
+        w ? diffPctCell(w.max_drawdown_pct, f5.max_drawdown_pct) : "--",
+      ],
+      [
+        "Tỷ số Sinh lời / Rủi ro (Calmar = Ret / |MaxDD|)",
+        vniCalmar == null ? "--" : `<span class="${vniCalmar >= 0 ? "pos" : "neg"}">${numCell(vniCalmar)}x</span>`,
+        f5.calmar_ratio == null ? "--" : `<span class="pos">${numCell(f5.calmar_ratio)}x</span>`,
+        w && w.calmar_ratio != null ? `<span class="pos"><strong>${numCell(w.calmar_ratio)}x</strong></span>` : "--",
+        w && w.calmar_ratio != null && f5.calmar_ratio != null ? diffPctCell(w.calmar_ratio, f5.calmar_ratio, "x") : "--",
+      ],
+      [
+        "Sharpe Ratio &amp; Information Ratio (năm hóa 250p)",
+        vniSharpe == null ? "--" : `<span class="${vniSharpe >= 0 ? "pos" : "neg"}">Sharpe ${numCell(vniSharpe)}</span>`,
+        `Sharpe <strong>${numCell(f5.sharpe_ratio)}</strong> • IR ${numCell(f5.information_ratio)}`,
+        w ? `Sharpe <strong>${numCell(w.sharpe_ratio)}</strong> • IR <strong>${numCell(w.information_ratio)}</strong>` : "--",
+        w && w.sharpe_ratio != null && f5.sharpe_ratio != null ? diffPctCell(w.sharpe_ratio, f5.sharpe_ratio, "") : "--",
+      ],
+      [
+        "Biến động năm hóa (Volatility) &amp; Beta vs VNI",
+        `${numCell(vniVol)}% • Beta 1.00`,
+        `${numCell(f5.annual_volatility_pct)}% • Beta ${numCell(f5.beta_vs_vnindex)}`,
+        w ? `${numCell(w.annual_volatility_pct)}% • Beta ${numCell(w.beta_vs_vnindex)}` : "--",
+        w ? `${diffPctCell(w.annual_volatility_pct, f5.annual_volatility_pct)} Vol` : "--",
+      ],
+      [
+        "Số tháng thắng VN-Index / Tháng có lãi",
+        `${refSum.vni_positive_months ?? 0}/${refSum.total_months ?? 0} tháng dương`,
+        monthSummaryTxt(f5),
+        w ? monthSummaryTxt(w) : "--",
+        w ? `${(w.beat_vni_months ?? 0) - (f5.beat_vni_months ?? 0) >= 0 ? "+" : ""}${(w.beat_vni_months ?? 0) - (f5.beat_vni_months ?? 0)} tháng` : "--",
+      ],
+      [
+        "Biên độ Tháng tốt nhất / Tháng xấu nhất",
+        monthRangeTxt(refSum.vni_best_month_pct, refSum.vni_worst_month_pct),
+        monthRangeTxt(f5.best_month_pct, f5.worst_month_pct),
+        w ? monthRangeTxt(w.best_month_pct, w.worst_month_pct) : "--",
+        w ? diffPctCell(w.best_month_pct, f5.best_month_pct) : "--",
+      ],
+      [
+        "Tỷ lệ Phiên thắng VN-Index (Daily Hit Rate)",
+        `<span style="color:var(--text-muted);">Chuẩn tham chiếu</span>`,
+        dayHitTxt(f5),
+        w ? `<strong>${dayHitTxt(w)}</strong>` : "--",
+        w && w.beat_vni_days_pct != null && f5.beat_vni_days_pct != null ? diffPctCell(w.beat_vni_days_pct, f5.beat_vni_days_pct) : "--",
+      ],
+      [
+        "Tỷ trọng cổ phiếu bình quân &amp; Hiện tại",
+        "100.0% CP (Mua &amp; Giữ)",
+        `TB ${numCell(f5.avg_exposure_pct, 1)}% CP • Nay: ${f5.open_count ?? 0} mã (Tiền ${numCell(f5.cash_pct, 1)}%)`,
+        w ? `TB ${numCell(w.avg_exposure_pct, 1)}% CP • Nay: ${w.open_count ?? 0} mã (Tiền ${numCell(w.cash_pct, 1)}%)` : "--",
+        w ? diffPctCell(w.avg_exposure_pct, f5.avg_exposure_pct) : "--",
+      ],
+      [
+        "Số lệnh đã đóng &amp; Tỷ lệ thắng (Win Rate)",
+        "Mua &amp; Giữ chỉ số",
+        tradeSummaryTxt(f5, false),
+        w ? tradeSummaryTxt(w, true) : "--",
+        w && w.win_rate_pct != null && f5.win_rate_pct != null ? diffPctCell(w.win_rate_pct, f5.win_rate_pct) : "--",
+      ],
+      [
+        "Profit Factor &amp; Lãi ròng TB / lệnh",
+        "—",
+        `PF <strong>${numCell(f5.profit_factor)}</strong> • TB ${pctCell(f5.avg_closed_ret_pct)}/lệnh`,
+        w ? `PF <strong>${numCell(w.profit_factor)}</strong> • TB ${pctCell(w.avg_closed_ret_pct)}/lệnh` : "--",
+        w && w.profit_factor != null && f5.profit_factor != null ? diffPctCell(w.profit_factor, f5.profit_factor, " PF") : "--",
+      ],
+    ];
+
+    cmp.innerHTML = `
+      <thead>
+        <tr>
+          <th>Chỉ tiêu thống kê (${escHtml(refSum.start_date || "--")} → ${escHtml(refSum.last_processed_date || "--")})</th>
+          <th>VN-Index (Mua &amp; Giữ 1 tỷ)</th>
+          <th>Bot F5 (V4-1 • Đang chạy)</th>
+          <th>Ứng viên W1c (W1C-1 • Song song)</th>
+          <th>Chênh lệch (W1c − F5)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map((r) => `<tr><td>${r[0]}</td><td class="mono">${r[1]}</td><td class="mono">${r[2]}</td><td class="mono">${r[3]}</td><td class="mono">${r[4]}</td></tr>`).join("")}
+      </tbody>
+    `;
+  }
+
+  // 2. 3-Regime Breakdown Table vs VN-Index
+  const regTbl = document.getElementById("paper-regime-vs-vni");
+  if (regTbl) {
+    const f5Regs = f5.regime_vs_vnindex || [];
+    const wRegsMap = {};
+    ((w && w.regime_vs_vnindex) || []).forEach((x) => { wRegsMap[x.regime] = x; });
+    const regLabels = {
+      UPTREND: `<span class="badge badge-pass">UPTREND</span>`,
+      SIDEWAYS: `<span class="badge badge-warn">SIDEWAYS</span>`,
+      DOWNTREND: `<span class="badge badge-fail">DOWNTREND</span>`,
+    };
+    const fmtBotVsVni = (retVal, alphaVal) => {
+      if (retVal === null || retVal === undefined) return "--";
+      return `<strong>${pctCell(retVal)}</strong><br/><span style="font-size:10.5px;">Alpha ${pctCell(alphaVal)}</span>`;
+    };
+    regTbl.innerHTML = f5Regs.length === 0
+      ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">Chưa đủ dữ liệu phân rã theo chế độ thị trường.</td></tr></tbody>`
+      : `
+        <thead>
+          <tr>
+            <th>Chế độ TT</th>
+            <th>Số phiên</th>
+            <th>VN-Index</th>
+            <th>Bot F5 (Alpha)</th>
+            <th>Ứng viên W1c (Alpha)</th>
+            <th>Tỷ trọng CP TB</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${f5Regs.map((fr) => {
+            const wr = wRegsMap[fr.regime] || null;
+            return `<tr>
+              <td>${regLabels[fr.regime] || escHtml(fr.regime)}</td>
+              <td class="mono">${fr.sessions}p <span style="font-size:10.5px;color:var(--text-muted);">(${numCell(fr.sessions_pct, 1)}%)</span></td>
+              <td class="mono">${pctCell(fr.vni_return_pct)}</td>
+              <td class="mono">${fmtBotVsVni(fr.bot_return_pct, fr.alpha_pct)}</td>
+              <td class="mono">${wr ? fmtBotVsVni(wr.bot_return_pct, wr.alpha_pct) : "--"}</td>
+              <td class="mono" style="font-size:11px;">F5: ${numCell(fr.avg_exposure_pct, 1)}%${wr ? `<br/>W1c: ${numCell(wr.avg_exposure_pct, 1)}%` : ""}</td>
+            </tr>`;
+          }).join("")}
+          <tr style="border-top:1px solid var(--border-strong);background:rgba(6,182,212,0.05);">
+            <td><strong>Tổng toàn kỳ</strong></td>
+            <td class="mono"><strong>${refSum.sessions_count || (refSum.nav_curve || []).length}p</strong></td>
+            <td class="mono"><strong>${pctCell(vniRet)}</strong></td>
+            <td class="mono">${fmtBotVsVni(f5.total_return_pct, f5Alpha)}</td>
+            <td class="mono">${w ? fmtBotVsVni(w.total_return_pct, wAlpha) : "--"}</td>
+            <td class="mono" style="font-size:11px;">F5: ${numCell(f5.avg_exposure_pct, 1)}%${w ? `<br/>W1c: ${numCell(w.avg_exposure_pct, 1)}%` : ""}</td>
+          </tr>
+        </tbody>
+      `;
+  }
+
+  // 3. Monthly Breakdown Table vs VN-Index
+  const monTbl = document.getElementById("paper-monthly-vs-vni");
+  if (monTbl) {
+    const f5Mons = f5.monthly_vs_vnindex || [];
+    const wMonsMap = {};
+    ((w && w.monthly_vs_vnindex) || []).forEach((x) => { wMonsMap[x.month] = x; });
+    monTbl.innerHTML = f5Mons.length === 0
+      ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">Chưa có thống kê theo tháng.</td></tr></tbody>`
+      : `
+        <thead>
+          <tr>
+            <th>Tháng</th>
+            <th>VN-Index</th>
+            <th>Bot F5</th>
+            <th>Alpha F5</th>
+            <th>Ứng viên W1c</th>
+            <th>Alpha W1c</th>
+            <th>Dẫn đầu</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${f5Mons.map((fm) => {
+            const wm = wMonsMap[fm.month] || null;
+            const vR = Number(fm.vni_return_pct || 0);
+            const fR = Number(fm.bot_return_pct || 0);
+            const wR = wm ? Number(wm.bot_return_pct || 0) : -Infinity;
+            let leaderBadge = `<span class="badge badge-warn">VN-Index</span>`;
+            if (wm && wR >= fR && wR > vR) {
+              leaderBadge = `<span class="badge badge-pass">W1c</span>`;
+            } else if (fR >= wR && fR > vR) {
+              leaderBadge = `<span class="badge badge-info">Bot F5</span>`;
+            }
+            return `<tr>
+              <td class="mono"><strong>${escHtml(fm.month)}</strong> <span style="font-size:10.5px;color:var(--text-muted);">(${fm.sessions}p)</span></td>
+              <td class="mono">${pctCell(fm.vni_return_pct)}</td>
+              <td class="mono">${pctCell(fm.bot_return_pct)}</td>
+              <td class="mono">${pctCell(fm.alpha_pct)}</td>
+              <td class="mono">${wm ? `<strong>${pctCell(wm.bot_return_pct)}</strong>` : "--"}</td>
+              <td class="mono">${wm ? pctCell(wm.alpha_pct) : "--"}</td>
+              <td>${leaderBadge}</td>
+            </tr>`;
+          }).join("")}
+          <tr style="border-top:1px solid var(--border-strong);background:rgba(16,185,129,0.06);">
+            <td><strong>Lũy kế (${f5.total_months ?? f5Mons.length}T)</strong></td>
+            <td class="mono"><strong>${pctCell(vniRet)}</strong></td>
+            <td class="mono"><strong>${pctCell(f5.total_return_pct)}</strong></td>
+            <td class="mono"><strong>${pctCell(f5Alpha)}</strong><br/><span style="font-size:10px;color:var(--text-muted);">Thắng ${f5.beat_vni_months ?? 0}/${f5.total_months ?? f5Mons.length}T</span></td>
+            <td class="mono">${w ? `<strong>${pctCell(w.total_return_pct)}</strong>` : "--"}</td>
+            <td class="mono">${w ? `<strong>${pctCell(wAlpha)}</strong><br/><span style="font-size:10px;color:var(--text-muted);">Thắng ${w.beat_vni_months ?? 0}/${w.total_months ?? f5Mons.length}T</span>` : "--"}</td>
+            <td>${w && Number(w.total_return_pct) >= Number(f5.total_return_pct) ? `<span class="badge badge-pass">W1c</span>` : `<span class="badge badge-info">Bot F5</span>`}</td>
+          </tr>
+        </tbody>
+      `;
+  }
+
+  if (!hasCand) return;
+
+  // 4. W1c Portfolio, Closed Trades & Action Log Detail Panel
+  const sub = document.getElementById("paper-w1c-subtitle");
+  if (sub) {
+    sub.textContent = `${cr.strategy_version || "W1C"} • ${cr.description_vi || ""} • Leader: cắt lỗ -${cr.leader_stop_loss_pct ?? 10}%, trailing -${cr.leader_trailing_pct ?? 20}%, thoát khi đóng cửa dưới MA50 ${cr.leader_exit_below_ma50_days ?? 2} phiên • Chỉ theo dõi song song, không thay thế Bot F5.`;
   }
   const openList = cand.live.open_positions || [];
   const cntEl = document.getElementById("paper-w1c-open-count");
@@ -1852,23 +2132,49 @@ function renderW1cCandidate(payload) {
   if (openTbl) {
     openTbl.innerHTML = openList.length === 0
       ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">W1c đang giữ 100% tiền mặt.</td></tr></tbody>`
-      : `<thead><tr><th>Mã</th><th>Loại</th><th>Ngày mua</th><th>Giá mua</th><th>Giá hiện tại</th><th>Lãi/Lỗ</th><th>SL / Mục tiêu</th><th>Lý do</th></tr></thead>
+      : `<thead><tr><th>Mã</th><th>Loại</th><th>Ngày mua</th><th>Giá mua</th><th>SL (cp)</th><th>Giá hiện tại</th><th>Lãi/Lỗ tạm tính</th><th>SL / Mục tiêu</th><th>Lý do</th></tr></thead>
         <tbody>${openList.map((p) => {
           const isLeader = String(p.entry_type || "f5") === "leader";
-          const tgt = Number(p.target_price) > 0 ? fmtNum(p.target_price, 2) : "—";
+          const tgt = Number(p.target_price) > 0 ? fmtNum(p.target_price, 2) : "Theo MA50/Trail";
           return `<tr>
             <td><span class="paper-code-link mono" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span></td>
             <td><span class="badge ${isLeader ? "badge-phase-E" : "badge-phase-D"}">${isLeader ? "Leader" : "F5"}</span></td>
             <td class="mono">${escHtml(p.entry_date)}</td>
             <td class="mono">${fmtNum(p.entry_adj_price, 2)}</td>
+            <td class="mono">${Number(p.shares || 0).toLocaleString()}</td>
             <td class="mono">${fmtNum(p.current_adj_price, 2)}</td>
-            <td class="mono ${Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg"}">${fmtSign(p.unrealized_pnl_pct, 2)}</td>
+            <td class="mono ${Number(p.unrealized_pnl_pct) >= 0 ? "pos" : "neg"}"><strong>${fmtSign(p.unrealized_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(p.unrealized_pnl_vnd)})</span></td>
             <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(p.stop_price, 2)}</span> / <span class="pos">${tgt}</span></td>
             <td style="white-space:normal;max-width:280px;font-size:11px;color:var(--text-secondary);">${escHtml(p.entry_reason)}</td>
           </tr>`;
         }).join("")}</tbody>`;
   }
-  const logList = (cand.live.action_log || []).slice(0, 40);
+
+  const wClosedList = cand.live.closed_trades || [];
+  const wClosedCntEl = document.getElementById("paper-w1c-closed-count");
+  if (wClosedCntEl) wClosedCntEl.textContent = String(wClosedList.length);
+  const wClosedTbl = document.getElementById("paper-w1c-closed");
+  if (wClosedTbl) {
+    wClosedTbl.innerHTML = wClosedList.length === 0
+      ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">Chưa có lệnh đã đóng.</td></tr></tbody>`
+      : `<thead><tr><th>Mã</th><th>Loại</th><th>Mua → Bán</th><th>Giữ</th><th>Lãi/Lỗ ròng</th><th>KQ</th><th>Lý do BÁN</th></tr></thead>
+        <tbody>${wClosedList.map((t) => {
+          const isLeader = String(t.entry_phase || "").includes("Leader") || String(t.entry_reason || "").includes("[LEADER");
+          const cls = t.is_win ? "pos" : "neg";
+          const resBadge = t.is_win ? `<span class="badge badge-pass">THẮNG</span>` : `<span class="badge badge-fail">THUA</span>`;
+          return `<tr>
+            <td><span class="paper-code-link mono" data-code="${escHtml(t.code)}">${escHtml(t.code)}</span></td>
+            <td><span class="badge ${isLeader ? "badge-phase-E" : "badge-phase-D"}">${isLeader ? "Leader" : "F5"}</span></td>
+            <td class="mono" style="font-size:11px;">${escHtml(t.entry_date)}<br/>→ ${escHtml(t.exit_date)}</td>
+            <td class="mono">${t.bars_held}p</td>
+            <td class="mono ${cls}"><strong>${fmtSign(t.net_pnl_pct, 2)}</strong><br/><span style="font-size:10.5px;">(${fmtSignedVndMillions(t.net_pnl_vnd)})</span></td>
+            <td>${resBadge}</td>
+            <td style="white-space:normal;max-width:240px;font-size:11px;color:var(--text-secondary);">${escHtml(t.exit_reason)}</td>
+          </tr>`;
+        }).join("")}</tbody>`;
+  }
+
+  const logList = (cand.live.action_log || []).slice(0, 80);
   const logTbl = document.getElementById("paper-w1c-log");
   if (logTbl) {
     logTbl.innerHTML = logList.length === 0
@@ -1879,7 +2185,7 @@ function renderW1cCandidate(payload) {
           <td><span class="${a.action === "BUY" ? "pos" : "neg"}">${a.action === "BUY" ? "MUA" : "BÁN"}</span></td>
           <td><span class="paper-code-link mono" data-code="${escHtml(a.code)}">${escHtml(a.code)}</span></td>
           <td class="mono">${fmtNum(a.price, 2)}</td>
-          <td class="mono">${a.pnl_pct === null || a.pnl_pct === undefined ? "" : fmtSign(a.pnl_pct, 2)}</td>
+          <td class="mono ${Number(a.pnl_pct) >= 0 ? "pos" : "neg"}">${a.pnl_pct === null || a.pnl_pct === undefined ? "" : fmtSign(a.pnl_pct, 2)}</td>
           <td style="white-space:normal;max-width:320px;font-size:11px;color:var(--text-secondary);">${escHtml(a.reason)}</td>
         </tr>`).join("")}</tbody>`;
   }
@@ -1898,8 +2204,12 @@ function initPaperControls() {
   if (window.WQ_STATIC_MODE) {
     const dlAct = document.getElementById("btn-dl-paper-actions");
     const dlTrd = document.getElementById("btn-dl-paper-trades");
+    const dlW1cAct = document.getElementById("btn-dl-w1c-actions");
+    const dlW1cTrd = document.getElementById("btn-dl-w1c-trades");
     if (dlAct) dlAct.href = withCacheBust("./data/paper_actions.csv");
     if (dlTrd) dlTrd.href = withCacheBust("./data/paper_trades.csv");
+    if (dlW1cAct) dlW1cAct.href = withCacheBust("./data/w1c_actions.csv");
+    if (dlW1cTrd) dlW1cTrd.href = withCacheBust("./data/w1c_trades.csv");
   }
 
   // Delegate click on clickable stock tickers in Tab 5
@@ -2006,15 +2316,18 @@ function renderPaperTrading(payload) {
     </div>
   `;
 
-  // 2. Render Equity Curve Chart
+  // 2. Render 3-Way Equity Curve Chart (Bot F5 vs Ứng viên W1c vs VN-Index)
   const chartEl = document.getElementById("paper-equity-chart");
   const fbEl = document.getElementById("paper-equity-fallback");
   const metaEl = document.getElementById("paper-chart-meta");
   const navPts = sum.nav_curve || [];
+  const w1cSum = (payload.candidate && payload.candidate.live && payload.candidate.live.summary) || null;
+  const w1cPts = (w1cSum && w1cSum.nav_curve) || [];
   const vniPts = sum.vni_curve || [];
 
   if (metaEl) {
-    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"})`;
+    const w1cMeta = w1cSum ? ` • W1c ${fmtSign(w1cSum.total_return_pct, 2)}` : "";
+    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • F5 ${fmtSign(sum.total_return_pct, 2)}${w1cMeta} vs VNI ${fmtSign(sum.vnindex_return_pct, 2)}`;
   }
 
   if (!state.charts.paper && chartEl) {
@@ -2027,6 +2340,7 @@ function renderPaperTrading(payload) {
     });
     state.charts.paperSeries = [
       state.charts.paper.addLineSeries({ color: "#06b6d4", lineWidth: 2.2, priceLineVisible: false }),
+      state.charts.paper.addLineSeries({ color: "#10b981", lineWidth: 2.2, priceLineVisible: false }),
       state.charts.paper.addLineSeries({ color: "#f59e0b", lineWidth: 1.6, lineStyle: 2, priceLineVisible: false }),
     ];
     new ResizeObserver(() => {
@@ -2036,9 +2350,10 @@ function renderPaperTrading(payload) {
     }).observe(chartEl);
   }
 
-  if (state.charts.paper && state.charts.paperSeries.length === 2) {
+  if (state.charts.paper && state.charts.paperSeries.length === 3) {
     state.charts.paperSeries[0].setData(navPts);
-    state.charts.paperSeries[1].setData(vniPts);
+    state.charts.paperSeries[1].setData(w1cPts);
+    state.charts.paperSeries[2].setData(vniPts);
     if (chartEl.clientWidth > 0) {
       state.charts.paper.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
     }

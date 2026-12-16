@@ -59,6 +59,16 @@ def test_web_api_overview_and_stock_chart():
         assert cand["live"]["summary"]["initial_capital_vnd"] == 1_000_000_000.0
         assert paper["live"]["summary"]["initial_capital_vnd"] == 1_000_000_000.0
         assert len(paper["live"]["summary"]["nav_curve"]) >= 60
+        for s_block in (paper["live"]["summary"], cand["live"]["summary"]):
+            assert "vnindex_max_drawdown_pct" in s_block
+            assert "vnindex_nav_vnd" in s_block
+            assert "sharpe_ratio" in s_block and "vnindex_sharpe_ratio" in s_block
+            assert "calmar_ratio" in s_block and "beta_vs_vnindex" in s_block
+            assert len(s_block["regime_vs_vnindex"]) == 3
+            assert len(s_block["monthly_vs_vnindex"]) >= 1
+        assert "paper-benchmark-panel" in r_home.text
+        assert "paper-regime-vs-vni" in r_home.text
+        assert "paper-monthly-vs-vni" in r_home.text
 
         r_csv = client.get("/api/export/top15")
         assert r_csv.status_code == 200
@@ -68,6 +78,10 @@ def test_web_api_overview_and_stock_chart():
         assert r_pa.status_code == 200
         r_pt = client.get("/api/export/paper-trades")
         assert r_pt.status_code == 200
+        r_wa = client.get("/api/export/w1c-actions")
+        assert r_wa.status_code == 200
+        r_wt = client.get("/api/export/w1c-trades")
+        assert r_wt.status_code == 200
 
         r_atc = client.get("/api/atc-watchlist")
         assert r_atc.status_code == 200

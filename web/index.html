@@ -459,11 +459,12 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Đường cong Tăng trưởng NAV Bot vs VN-Index (Mốc 100)</div>
+              <div class="panel-title">Đường cong Tăng trưởng NAV: Bot F5 vs Ứng viên W1c vs VN-Index (Mốc 100)</div>
               <div class="panel-subtitle" id="paper-chart-meta">--</div>
             </div>
             <div class="chart-legend-inline">
-              <span class="legend-item"><span class="legend-line" style="background:#06b6d4;"></span>NAV Bot</span>
+              <span class="legend-item"><span class="legend-line" style="background:#06b6d4;"></span>Bot F5</span>
+              <span class="legend-item" id="paper-legend-w1c"><span class="legend-line" style="background:#10b981;"></span>Ứng viên W1c</span>
               <span class="legend-item"><span class="legend-line dashed" style="border-color:#f59e0b;"></span>VN-Index</span>
             </div>
           </div>
@@ -482,10 +483,40 @@
         </div>
       </div>
 
+      <div class="panel" id="paper-benchmark-panel" style="margin-top:14px;">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Bảng Thống kê Đối chiếu 2 Mô hình (Bot F5 &amp; Ứng viên W1c) so với VN-Index</div>
+            <div class="panel-subtitle" id="paper-benchmark-subtitle">--</div>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="paper-w1c-compare"></table></div>
+        <div class="paper-bottom-split" style="margin-top:12px;">
+          <div class="panel" style="margin:0;">
+            <div class="panel-header">
+              <div>
+                <div class="panel-title">Hiệu suất 2 Mô hình so với VN-Index theo 3 Chế độ Thị trường</div>
+                <div class="panel-subtitle">Phân rã nhân quả theo chế độ đầu phiên (UPTREND • SIDEWAYS • DOWNTREND)</div>
+              </div>
+            </div>
+            <div class="table-wrap"><table id="paper-regime-vs-vni"></table></div>
+          </div>
+          <div class="panel" style="margin:0;">
+            <div class="panel-header">
+              <div>
+                <div class="panel-title">Thống kê Lợi nhuận &amp; Alpha theo Tháng so với VN-Index</div>
+                <div class="panel-subtitle">Đối chiếu tỷ suất sinh lời từng tháng và số tháng chiến thắng thị trường chung</div>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:380px;"><table id="paper-monthly-vs-vni"></table></div>
+          </div>
+        </div>
+      </div>
+
       <div class="panel" id="paper-open-panel" style="margin-top:14px;">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Cổ phiếu Bot Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
+            <div class="panel-title">Cổ phiếu Bot F5 Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
             <div class="panel-subtitle">Nhấn vào mã cổ phiếu để mở đồ thị Wyckoff &amp; phân vùng Phase A–E</div>
           </div>
         </div>
@@ -497,7 +528,7 @@
         <div class="panel" id="paper-closed-panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Lịch sử Lệnh Đã Đóng &amp; Tỷ lệ Chính xác (<span id="paper-closed-count">0</span> lệnh)</div>
+              <div class="panel-title">Bot F5 — Lịch sử Lệnh Đã Đóng &amp; Tỷ lệ Chính xác (<span id="paper-closed-count">0</span> lệnh)</div>
               <div class="panel-subtitle">Tỷ lệ chính xác = Số lệnh chốt lãi ròng &gt; 0 / Tổng lệnh đã bán</div>
             </div>
           </div>
@@ -508,7 +539,7 @@
         <div class="panel" id="paper-log-panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Nhật ký Mua / Bán Theo Ngày</div>
+              <div class="panel-title">Bot F5 — Nhật ký Mua / Bán Theo Ngày</div>
               <div class="panel-subtitle">Ghi nhận chi tiết ngày mua, ngày bán, giá khớp cuối phiên và lý do</div>
             </div>
           </div>
@@ -517,21 +548,28 @@
       </div>
 
       <div class="panel" id="paper-w1c-panel" style="margin-top:14px;">
-        <div class="panel-header">
+        <div class="panel-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
           <div>
-            <div class="panel-title">Ứng viên W1c — Chạy giấy song song với Bot F5</div>
+            <div class="panel-title">Chi tiết Danh mục &amp; Lịch sử Giao dịch — Ứng viên W1c (Chạy giấy song song)</div>
             <div class="panel-subtitle" id="paper-w1c-subtitle">--</div>
           </div>
+          <div class="paper-export-group">
+            <a class="btn" id="btn-dl-w1c-actions" href="/api/export/w1c-actions" target="_blank">CSV Nhật ký W1c</a>
+            <a class="btn" id="btn-dl-w1c-trades" href="/api/export/w1c-trades" target="_blank">CSV Lệnh chốt W1c</a>
+          </div>
         </div>
-        <div class="table-wrap"><table id="paper-w1c-compare"></table></div>
+        <div class="panel" style="margin:0 0 12px 0;">
+          <div class="panel-header"><div class="panel-title">W1c Đang Nắm giữ (<span id="paper-w1c-open-count">0</span> mã)</div></div>
+          <div class="table-wrap"><table id="paper-w1c-open"></table></div>
+        </div>
         <div class="paper-bottom-split">
           <div class="panel" style="margin:0;">
-            <div class="panel-header"><div class="panel-title">W1c đang nắm giữ (<span id="paper-w1c-open-count">0</span> mã)</div></div>
-            <div class="table-wrap"><table id="paper-w1c-open"></table></div>
+            <div class="panel-header"><div class="panel-title">W1c — Lịch sử Lệnh Đã Đóng (<span id="paper-w1c-closed-count">0</span> lệnh)</div></div>
+            <div class="table-wrap" style="max-height:440px;"><table id="paper-w1c-closed"></table></div>
           </div>
           <div class="panel" style="margin:0;">
-            <div class="panel-header"><div class="panel-title">W1c — Nhật ký Mua / Bán gần nhất</div></div>
-            <div class="table-wrap" style="max-height:420px;"><table id="paper-w1c-log"></table></div>
+            <div class="panel-header"><div class="panel-title">W1c — Nhật ký Mua / Bán Theo Ngày</div></div>
+            <div class="table-wrap" style="max-height:440px;"><table id="paper-w1c-log"></table></div>
           </div>
         </div>
       </div>

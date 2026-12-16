@@ -1283,7 +1283,7 @@ def _step_day_portfolio(
 
 
 def summarize_paper_ledger(ledger: Dict[str, Any]) -> Dict[str, Any]:
-    """Compute live accuracy, P&L, drawdown, and benchmark comparison from a ledger."""
+    """Compute live accuracy, P&L, drawdown, and detailed VN-Index benchmark statistics from a ledger."""
     init_cap = float(ledger.get("initial_capital_vnd", 1_000_000_000.0))
     cash = float(ledger.get("cash_vnd", init_cap))
     open_pos = ledger.get("open_positions", [])
@@ -1293,6 +1293,7 @@ def summarize_paper_ledger(ledger: Dict[str, Any]) -> Dict[str, Any]:
     holdings_val = sum(float(p["shares"]) * float(p["current_adj_price"]) * 1000.0 for p in open_pos)
     nav = cash + holdings_val
     total_ret_pct = (nav / init_cap - 1.0) * 100.0 if init_cap > 0 else 0.0
+    total_pnl_vnd = round(nav - init_cap, 0)
 
     n_closed = len(closed)
     wins = [t for t in closed if t["is_win"]]
@@ -1302,38 +1303,188 @@ def summarize_paper_ledger(ledger: Dict[str, Any]) -> Dict[str, Any]:
     realized_pnl_vnd = round(sum(float(t["net_pnl_vnd"]) for t in closed), 0)
     unrealized_pnl_vnd = round(sum(float(p["unrealized_pnl_vnd"]) for p in open_pos), 0)
 
+    leader_closed = [
+        t for t in closed
+        if "Leader" in str(t.get("entry_phase", "")) or "[LEADER" in str(t.get("entry_reason", ""))
+    ]
+    leader_closed_count = len(leader_closed)
+    leader_pnl_vnd = round(sum(float(t["net_pnl_vnd"]) for t in leader_closed), 0)
+
     gross_win = sum(float(t["net_pnl_vnd"]) for t in wins)
     gross_loss = abs(sum(float(t["net_pnl_vnd"]) for t in losses))
     profit_factor = round(gross_win / gross_loss, 2) if gross_loss > 0 else (99.0 if gross_win > 0 else None)
 
     max_dd_pct = 0.0
+    vni_max_dd_pct = 0.0
+    vni_ret_pct = 0.0
+    vni_start = 0.0
+    vni_end = 0.0
+    vni_curve: List[Dict[str, Any]] = []
+    annual_vol_pct: Optional[float] = None
+    vni_vol_pct: Optional[float] = None
+    sharpe_ratio: Optional[float] = None
+    vni_sharpe_ratio: Optional[float] = None
+    information_ratio: Optional[float] = None
+    beta_vs_vni: Optional[float] = None
+    corr_vs_vni: Optional[float] = None
+    beat_vni_days = 0
+    compare_vni_days = 0
+    beat_vni_days_pct: Optional[float] = None
+    avg_exposure_pct = 0.0
+    monthly_vs_vnindex: List[Dict[str, Any]] = []
+    regime_vs_vnindex: List[Dict[str, Any]] = []
+
     if nav_hist:
         arr = np.array([float(x["nav_vnd"]) for x in nav_hist], dtype=np.float64)
         peaks = np.maximum.accumulate(arr)
         dds = (arr / np.maximum(peaks, 1.0) - 1.0) * 100.0
         max_dd_pct = round(float(np.min(dds)), 2)
 
-    vni_ret_pct = 0.0
-    vni_curve: List[Dict[str, Any]] = []
-    if nav_hist:
-        vni0 = float(nav_hist[0]["vnindex"])
-        vni_last = float(nav_hist[-1]["vnindex"])
-        vni_ret_pct = round((vni_last / vni0 - 1.0) * 100.0, 2) if vni0 > 0 else 0.0
-        vni_curve = [{"time": x["time"], "value": round((float(x["vnindex"]) / vni0) * 100.0, 2)} for x in nav_hist]
+        vni_arr = np.array([float(x["vnindex"]) for x in nav_hist], dtype=np.float64)
+        vni_peaks = np.maximum.accumulate(vni_arr)
+        vni_dds = (vni_arr / np.maximum(vni_peaks, 1e-6) - 1.0) * 100.0
+        vni_max_dd_pct = round(float(np.min(vni_dds)), 2)
+
+        vni_start = float(vni_arr[0])
+        vni_end = float(vni_arr[-1])
+        vni_ret_pct = round((vni_end / vni_start - 1.0) * 100.0, 2) if vni_start > 0 else 0.0
+        vni_curve = [
+            {"time": x["time"], "value": round((float(x["vnindex"]) / vni_start) * 100.0, 2) if vni_start > 0 else 100.0}
+            for x in nav_hist
+        ]
+
+        cash_arr = np.array([float(x.get("cash_vnd", 0.0)) for x in nav_hist], dtype=np.float64)
+        eq_pcts = np.clip((1.0 - cash_arr / np.maximum(arr, 1.0)) * 100.0, 0.0, 100.0)
+        avg_exposure_pct = round(float(np.mean(eq_pcts)), 1)
+
+        nav_full = np.insert(arr, 0, init_cap if init_cap > 0 else arr[0])
+        vni_full = np.insert(vni_arr, 0, vni_start if vni_start > 0 else 1.0)
+        r_nav = nav_full[1:] / np.maximum(nav_full[:-1], 1.0) - 1.0
+        r_vni = vni_full[1:] / np.maximum(vni_full[:-1], 1e-6) - 1.0
+
+        if len(r_nav) >= 2:
+            sd_nav = float(np.std(r_nav, ddof=1))
+            sd_vni = float(np.std(r_vni, ddof=1))
+            annual_vol_pct = round(sd_nav * np.sqrt(250.0) * 100.0, 2)
+            vni_vol_pct = round(sd_vni * np.sqrt(250.0) * 100.0, 2)
+            sharpe_ratio = round((float(np.mean(r_nav)) / sd_nav) * np.sqrt(250.0), 2) if sd_nav > 1e-12 else 0.0
+            vni_sharpe_ratio = round((float(np.mean(r_vni)) / sd_vni) * np.sqrt(250.0), 2) if sd_vni > 1e-12 else 0.0
+
+            active_diff = r_nav - r_vni
+            sd_diff = float(np.std(active_diff, ddof=1))
+            information_ratio = round((float(np.mean(active_diff)) / sd_diff) * np.sqrt(250.0), 2) if sd_diff > 1e-12 else 0.0
+
+            var_vni = float(np.var(r_vni, ddof=1))
+            if var_vni > 1e-12:
+                cov_nv = float(np.cov(r_nav, r_vni)[0, 1])
+                beta_vs_vni = round(cov_nv / var_vni, 2)
+                corr_vs_vni = round(cov_nv / (sd_nav * sd_vni), 2) if (sd_nav > 1e-12 and sd_vni > 1e-12) else 0.0
+
+            # Compare session-by-session returns after day-0 initial entry bar
+            compare_vni_days = int(len(r_nav) - 1)
+            beat_vni_days = int(np.sum(r_nav[1:] > r_vni[1:]))
+            beat_vni_days_pct = round(beat_vni_days / compare_vni_days * 100.0, 1) if compare_vni_days > 0 else None
+
+        # Monthly & Causal Ex-Ante 3-Regime Breakdown vs VN-Index
+        month_buckets: Dict[str, List[float]] = {}
+        reg_buckets: Dict[str, List[Any]] = {
+            "UPTREND": [1.0, 1.0, 0, []],
+            "SIDEWAYS": [1.0, 1.0, 0, []],
+            "DOWNTREND": [1.0, 1.0, 0, []],
+        }
+        prev_nav = init_cap if init_cap > 0 else float(arr[0])
+        prev_vni = vni_start if vni_start > 0 else 1.0
+        prev_reg = str(nav_hist[0].get("regime") or "SIDEWAYS")
+        prev_eq = 0.0
+
+        for i_bar, snap in enumerate(nav_hist):
+            cur_nav = float(snap["nav_vnd"])
+            cur_vni = float(snap["vnindex"])
+            g_nav = cur_nav / max(prev_nav, 1.0)
+            g_vni = cur_vni / max(prev_vni, 1e-6)
+
+            ym = str(snap.get("time") or "")[:7]
+            if ym:
+                if ym not in month_buckets:
+                    month_buckets[ym] = [1.0, 1.0, 0.0]
+                month_buckets[ym][0] *= g_nav
+                month_buckets[ym][1] *= g_vni
+                month_buckets[ym][2] += 1.0
+
+            reg_key = prev_reg if prev_reg in reg_buckets else "SIDEWAYS"
+            reg_buckets[reg_key][0] *= g_nav
+            reg_buckets[reg_key][1] *= g_vni
+            reg_buckets[reg_key][2] += 1
+            reg_buckets[reg_key][3].append(prev_eq if i_bar > 0 else float(eq_pcts[0]))
+
+            prev_nav = cur_nav
+            prev_vni = cur_vni
+            prev_reg = str(snap.get("regime") or "SIDEWAYS")
+            prev_eq = float(eq_pcts[i_bar])
+
+        for ym in sorted(month_buckets.keys()):
+            b_ret = (month_buckets[ym][0] - 1.0) * 100.0
+            v_ret = (month_buckets[ym][1] - 1.0) * 100.0
+            monthly_vs_vnindex.append({
+                "month": ym,
+                "sessions": int(month_buckets[ym][2]),
+                "bot_return_pct": round(b_ret, 2),
+                "vni_return_pct": round(v_ret, 2),
+                "alpha_pct": round(b_ret - v_ret, 2),
+                "beat_vni": bool(b_ret > v_ret),
+            })
+
+        n_total_bars = max(len(nav_hist), 1)
+        for reg_name in ("UPTREND", "SIDEWAYS", "DOWNTREND"):
+            rb = reg_buckets[reg_name]
+            cnt = int(rb[2])
+            b_ret = (rb[0] - 1.0) * 100.0 if cnt > 0 else 0.0
+            v_ret = (rb[1] - 1.0) * 100.0 if cnt > 0 else 0.0
+            regime_vs_vnindex.append({
+                "regime": reg_name,
+                "sessions": cnt,
+                "sessions_pct": round(cnt / n_total_bars * 100.0, 1),
+                "bot_return_pct": round(b_ret, 2),
+                "vni_return_pct": round(v_ret, 2),
+                "alpha_pct": round(b_ret - v_ret, 2),
+                "avg_exposure_pct": round(float(np.mean(rb[3])), 1) if rb[3] else 0.0,
+                "beat_vni": bool(b_ret > v_ret) if cnt > 0 else False,
+            })
 
     nav_curve = [{"time": x["time"], "value": float(x["nav_index"])} for x in nav_hist]
+    vnindex_nav_vnd = round(init_cap * (1.0 + vni_ret_pct / 100.0), 0)
+    vnindex_pnl_vnd = round(vnindex_nav_vnd - init_cap, 0)
+    calmar_ratio = round(total_ret_pct / abs(max_dd_pct), 2) if abs(max_dd_pct) > 0.01 else None
+    vni_calmar_ratio = round(vni_ret_pct / abs(vni_max_dd_pct), 2) if abs(vni_max_dd_pct) > 0.01 else None
+
+    total_months = len(monthly_vs_vnindex)
+    positive_months = sum(1 for m in monthly_vs_vnindex if m["bot_return_pct"] > 0)
+    vni_positive_months = sum(1 for m in monthly_vs_vnindex if m["vni_return_pct"] > 0)
+    beat_vni_months = sum(1 for m in monthly_vs_vnindex if m["beat_vni"])
+    best_month_pct = max((m["bot_return_pct"] for m in monthly_vs_vnindex), default=None)
+    worst_month_pct = min((m["bot_return_pct"] for m in monthly_vs_vnindex), default=None)
+    vni_best_month_pct = max((m["vni_return_pct"] for m in monthly_vs_vnindex), default=None)
+    vni_worst_month_pct = min((m["vni_return_pct"] for m in monthly_vs_vnindex), default=None)
 
     return {
         "start_date": ledger.get("start_date"),
         "last_processed_date": ledger.get("last_processed_date"),
+        "sessions_count": len(nav_hist),
         "initial_capital_vnd": init_cap,
         "nav_vnd": round(nav, 0),
+        "total_pnl_vnd": total_pnl_vnd,
         "cash_vnd": round(cash, 0),
         "holdings_value_vnd": round(holdings_val, 0),
         "cash_pct": round((cash / nav * 100.0) if nav > 0 else 100.0, 1),
+        "avg_exposure_pct": avg_exposure_pct,
         "total_return_pct": round(total_ret_pct, 2),
+        "vnindex_start": round(vni_start, 2),
+        "vnindex_end": round(vni_end, 2),
         "vnindex_return_pct": vni_ret_pct,
+        "vnindex_nav_vnd": vnindex_nav_vnd,
+        "vnindex_pnl_vnd": vnindex_pnl_vnd,
         "alpha_pct": round(total_ret_pct - vni_ret_pct, 2),
+        "alpha_pnl_vnd": round(total_pnl_vnd - vnindex_pnl_vnd, 0),
         "realized_pnl_vnd": realized_pnl_vnd,
         "unrealized_pnl_vnd": unrealized_pnl_vnd,
         "open_count": len(open_pos),
@@ -1343,7 +1494,34 @@ def summarize_paper_ledger(ledger: Dict[str, Any]) -> Dict[str, Any]:
         "win_rate_pct": win_rate_pct,
         "avg_closed_ret_pct": avg_pnl_pct,
         "profit_factor": profit_factor,
+        "leader_closed_count": leader_closed_count,
+        "leader_pnl_vnd": leader_pnl_vnd,
         "max_drawdown_pct": max_dd_pct,
+        "vnindex_max_drawdown_pct": vni_max_dd_pct,
+        "drawdown_diff_vs_vni_pct": round(max_dd_pct - vni_max_dd_pct, 2),
+        "calmar_ratio": calmar_ratio,
+        "vnindex_calmar_ratio": vni_calmar_ratio,
+        "annual_volatility_pct": annual_vol_pct,
+        "vnindex_volatility_pct": vni_vol_pct,
+        "sharpe_ratio": sharpe_ratio,
+        "vnindex_sharpe_ratio": vni_sharpe_ratio,
+        "information_ratio": information_ratio,
+        "beta_vs_vnindex": beta_vs_vni,
+        "correlation_vs_vnindex": corr_vs_vni,
+        "beat_vni_days": beat_vni_days,
+        "compare_vni_days": compare_vni_days,
+        "beat_vni_days_pct": beat_vni_days_pct,
+        "total_months": total_months,
+        "positive_months": positive_months,
+        "vni_positive_months": vni_positive_months,
+        "beat_vni_months": beat_vni_months,
+        "beat_vni_months_pct": round(beat_vni_months / total_months * 100.0, 1) if total_months > 0 else None,
+        "best_month_pct": best_month_pct,
+        "worst_month_pct": worst_month_pct,
+        "vni_best_month_pct": vni_best_month_pct,
+        "vni_worst_month_pct": vni_worst_month_pct,
+        "monthly_vs_vnindex": monthly_vs_vnindex,
+        "regime_vs_vnindex": regime_vs_vnindex,
         "nav_curve": nav_curve,
         "vni_curve": vni_curve,
     }
