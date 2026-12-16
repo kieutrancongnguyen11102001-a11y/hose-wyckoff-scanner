@@ -52,6 +52,11 @@ def test_web_api_overview_and_stock_chart():
         assert paper["rules"]["strategy_version"] == "V4-1"
         assert paper["rules"]["max_positions_sideways"] == 2
         assert paper["rules"]["min_target_pct_uptrend"] == 10.0
+        cand = paper.get("candidate") or {}
+        assert cand.get("name") == "W1c"
+        assert cand["rules"]["strategy_version"] == "W1C-1"
+        assert cand["rules"]["max_weight_normal_pct"] == 25.0 and cand["rules"]["leader_slots"] == 1
+        assert cand["live"]["summary"]["initial_capital_vnd"] == 1_000_000_000.0
         assert paper["live"]["summary"]["initial_capital_vnd"] == 1_000_000_000.0
         assert len(paper["live"]["summary"]["nav_curve"]) >= 60
 
@@ -68,6 +73,9 @@ def test_web_api_overview_and_stock_chart():
         assert r_atc.status_code == 200
         atc = r_atc.json()
         assert "market_gate" in atc and "buy_ready" in atc and "near_watch" in atc and "sell_alerts" in atc
+        for item in (atc["buy_ready"][:2] + atc["near_watch"][:2]):
+            item_det = client.get(f"/api/stock/{item['code']}").json()
+            assert item["score"] == round(float(item_det["cycle"]["cycle_score"]), 1)
 
         r_sch = client.get("/api/scheduler/status")
         assert r_sch.status_code == 200

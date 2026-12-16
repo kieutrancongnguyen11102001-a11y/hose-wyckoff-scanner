@@ -17,6 +17,7 @@ from paper_trader import (
     _is_eod_ceiling_locked,
     _is_eod_floor_locked,
     _safe_float,
+    check_dividend_buy_block,
     compute_regime_buy_gates,
     resolve_effective_market_context,
 )
@@ -45,6 +46,9 @@ def _check_stock_buy_gaps(
     if st_num == 4:
         gaps.append("Đang ở GĐ 4 Đè giá")
         return gaps
+    div_block = check_dividend_buy_block(feat, rk, idx, rules)
+    if div_block:
+        gaps.append(div_block)
     if cc is not None and (cc.distribution_v4.risk_score >= rules.block_stage3_max_risk or (st_num == 3 and cc.distribution_v4.active)):
         gaps.append(f"Cảnh báo Phân phối GĐ 3 ({cc.distribution_v4.risk_score:.0f}đ)")
 
@@ -190,7 +194,7 @@ def build_atc_buy_watchlist(
         px_adj = float(r.feat.close[r.idx])
         px_raw = float(r.feat.raw_close[r.idx])
         rr_val = round(float(getattr(r.risk, "bot_capped_rr", r.risk.expected_rr)), 2)
-        eff_score = round(float(cc.cycle_score if cc is not None else r.score.score_total), 1)
+        eff_score = round(float(r.score.score_total if (cc is None or st_num == 1) else cc.cycle_score), 1)
         is_p2 = r.score.current_phase.endswith("(Re-Accum)") or st_num == 2
 
         if ok_bot_live or ok_setup:

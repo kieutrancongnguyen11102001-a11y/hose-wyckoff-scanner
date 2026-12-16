@@ -109,6 +109,10 @@ def export_static_site(
         shutil.copy2(paper_trades_csv, out_dir / "data" / "paper_trades.csv")
     if paper_actions_csv.exists():
         shutil.copy2(paper_actions_csv, out_dir / "data" / "paper_actions.csv")
+    for w1c_name in ("w1c_trades.csv", "w1c_actions.csv"):
+        w1c_csv = svc.config.base_dir / "paper_trading" / w1c_name
+        if w1c_csv.exists():
+            shutil.copy2(w1c_csv, out_dir / "data" / w1c_name)
     for slug, fn_prefix in [
         ("stage2", "hose_stage2_top15"),
         ("stage3", "hose_stage3_dist_top15"),

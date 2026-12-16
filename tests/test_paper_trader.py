@@ -875,3 +875,192 @@ def test_f5_uptrend_widened_target_and_trailing_vs_sideways(monkeypatch):
     assert len(res_sw["open_positions"]) == 0  # Exits in SIDEWAYS (-6.82% >= 6.0% trail)
     assert "TRAILING STOP" in res_sw["closed_trades"][0]["exit_reason"]
 
+
+def test_dividend_buy_guard_blocks_only_from_start_date_without_blocking_sells():
+    from types import SimpleNamespace
+    from data_cleaning import _is_price_adjusting_event
+    from indicator_engine import MarketContext
+    from paper_trader import _evaluate_buy_signal, check_dividend_buy_block
+
+    assert _is_price_adjusting_event({"type": "DIVIDEND", "typeDesc": "Cổ tức bằng tiền", "note": "1000 đ/cp"}) is True
+    assert _is_price_adjusting_event({"type": "STOCKDIV", "typeDesc": "Cổ tức bằng cổ phiếu", "note": "100:20"}) is True
+    assert _is_price_adjusting_event({"type": "KINDDIV", "typeDesc": "Cổ phiếu thưởng", "note": "100:7"}) is True
+    assert _is_price_adjusting_event({"type": "ISSUE", "typeDesc": "Phát hành thêm", "note": "100:10"}) is True
+    assert _is_price_adjusting_event({"type": "meetingRight", "typeDesc": "Chốt quyền ĐHCĐ", "note": "Họp 2026"}) is False
+    assert _is_price_adjusting_event({"type": "LISTED", "typeDesc": "GD bổ sung", "note": "1,000,000 CP"}) is False
+
+    cleaned, features = _make_synthetic_market(n_bars=270)
+    feat = features["AAA"]
+    b_dates = pd.bdate_range(dt.date(2025, 12, 3), periods=len(feat.dates)).strftime("%Y-%m-%d").tolist()
+    b_dates[-3:] = ["2026-12-14", "2026-12-15", "2026-12-16"]
+    feat.dates = np.array(b_dates)
+    feat.date_to_idx = {d: i for i, d in enumerate(b_dates)}
+    for k in range(len(b_dates)):
+        feat.close_pos[k] = 0.85
+        feat.vol_ratio20[k] = 1.6
+    feat.ex_event_flag = np.zeros(len(b_dates), dtype=bool)
+
+    idx_14 = feat.date_to_idx["2026-12-14"]
+    idx_15 = feat.date_to_idx["2026-12-15"]
+    idx_16 = feat.date_to_idx["2026-12-16"]
+
+    mkt_up = MarketContext(
+        date="2026-12-15", vnindex_close=1350.0, vnindex_ma20=1320.0, vnindex_ma50=1280.0,
+        vnindex_ma200=1200.0, vnindex_ret_5d=1.2, vnindex_ret_20d=3.0, vnindex_ret_60d=6.0,
+        vnindex_regime="UPTREND", vn30_close=1350.0, vn30_ret_20d=3.2,
+        advances=200, declines=100, no_change=50, ceiling_stocks=5, floor_stocks=0,
+        pct_above_ma20=70.0, pct_above_ma50=72.0, pct_above_ma200=78.0, sector_stats={},
+    )
+    score_ok = SimpleNamespace(
+        score_total=82.0, current_phase="Phase D", sector="Bán lẻ",
+        proximity_to_resistance_pct=1.0, foreign_net_20d_bn=20.0, prop_net_20d_bn=5.0,
+    )
+    risk_div = SimpleNamespace(
+        disqualified=False, down_market_resilience=1.5, expected_rr=2.2,
+        invalidation_price=18.5, target_low=22.0, adtv20_vnd=80e9,
+        price_adjust_events=["2026-12-20: Cổ tức bằng tiền (1500 đ/cp)"],
+    )
+    risk_clean = SimpleNamespace(
+        disqualified=False, down_market_resilience=1.5, expected_rr=2.2,
+        invalidation_price=18.5, target_low=22.0, adtv20_vnd=80e9,
+        price_adjust_events=[],
+    )
+
+    # 1. Before 2026-12-15: guard does NOT retroactively alter history
+    ok_14, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk_div, score_ok, mkt_up, idx_14, DEFAULT_PAPER_RULES)
+    assert ok_14 is True
+
+    # 2. On/after 2026-12-15: upcoming dividend within 12 days blocks BUY
+    ok_15_div, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk_div, score_ok, mkt_up, idx_15, DEFAULT_PAPER_RULES)
+    assert ok_15_div is False
+    assert "Chặn MUA" in (check_dividend_buy_block(feat, risk_div, idx_15, DEFAULT_PAPER_RULES) or "")
+
+    # 3. Clean ticker (no price-adjusting event, e.g. AGM meeting only) CAN still buy
+    ok_15_clean, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk_clean, score_ok, mkt_up, idx_15, DEFAULT_PAPER_RULES)
+    assert ok_15_clean is True
+
+    # 4. Recent detected ex_event_flag within 3 bars also blocks BUY on 2026-12-16
+    feat.ex_event_flag[idx_15] = True
+    ok_16_ex, _ = _evaluate_buy_signal(feat, "NONE", True, True, risk_clean, score_ok, mkt_up, idx_16, DEFAULT_PAPER_RULES)
+    assert ok_16_ex is False
+
+
+
+# ---------------------------------------------------------------------------------------------------------
+# W1c parallel candidate (F5 + flat 25% slots + 1 Leader slot)
+# ---------------------------------------------------------------------------------------------------------
+def test_w1c_rules_are_isolated_from_f5_defaults():
+    from paper_trader import STRATEGY_VERSION, W1C_PAPER_RULES, W1C_STRATEGY_VERSION, _strategy_version
+
+    assert DEFAULT_PAPER_RULES.leader_slots == 0
+    assert DEFAULT_PAPER_RULES.flat_slot_sizing is False
+    assert DEFAULT_PAPER_RULES.max_weight_normal == 0.20
+    assert _strategy_version(DEFAULT_PAPER_RULES) == STRATEGY_VERSION
+    assert W1C_PAPER_RULES.leader_slots == 1
+    assert W1C_PAPER_RULES.flat_slot_sizing is True
+    assert W1C_PAPER_RULES.max_weight_normal == 0.25
+    # Market regime definition is unchanged versus F5
+    assert W1C_PAPER_RULES.max_positions == DEFAULT_PAPER_RULES.max_positions
+    assert W1C_PAPER_RULES.max_positions_sideways == DEFAULT_PAPER_RULES.max_positions_sideways
+    assert W1C_PAPER_RULES.downgrade_uptrend_below_ma20 == DEFAULT_PAPER_RULES.downgrade_uptrend_below_ma20
+    assert _strategy_version(W1C_PAPER_RULES) == W1C_STRATEGY_VERSION
+
+
+def test_leader_candidates_require_liquidity_rank_trend_and_no_overextension():
+    from types import SimpleNamespace
+    from paper_trader import W1C_PAPER_RULES, compute_leader_candidates
+
+    n, idx, d = 150, 149, "2026-06-01"
+
+    def mk(c0, c1, val, ma20_ratio=0.95):
+        close = np.linspace(c0, c1, n)
+        return SimpleNamespace(
+            date_to_idx={d: idx}, close=close, val_ma20=np.full(n, val),
+            ma20=close * ma20_ratio, ma50=close * 0.90, ma200=close * 0.70,
+        )
+
+    features = {
+        "LEAD": mk(10.0, 30.0, 80e9),                     # +200%, liquid, clean trend -> leader
+        "OVEREXT": mk(10.0, 25.0, 80e9, ma20_ratio=1 / 1.4),  # strong but 40% above MA20 -> rejected
+        "ILLQ": mk(10.0, 22.0, 5e9),                      # strong but only 5bn/day -> rejected
+    }
+    for i in range(7):
+        features[f"F{i}"] = mk(20.0, 20.0 + i * 0.3, 60e9)  # weak fillers (rank < 80)
+    eval_map = {c: (f, idx, None, None, None, None) for c, f in features.items()}
+    out = compute_leader_candidates(features, eval_map, d, W1C_PAPER_RULES)
+    assert [x["code"] for x in out] == ["LEAD"]
+    assert out[0]["rank120"] >= 80.0 and out[0]["prio"] > 100.0
+    # Held / cooldown names are excluded
+    assert compute_leader_candidates(features, eval_map, d, W1C_PAPER_RULES, excluded={"LEAD"}) == []
+
+
+def _leader_position(entry_date, last_date, peak=20.0, below_cnt=0):
+    return {
+        "code": "AAA", "sector": "Hóa chất", "entry_date": entry_date,
+        "entry_adj_price": 20.0, "entry_raw_price": 20.0, "shares": 10_000,
+        "cost_basis_vnd": 200_300_000.0, "entry_fee_vnd": 300_000.0,
+        "entry_score": 60.0, "entry_phase": "Leader dẫn dắt", "entry_reason": "[LEADER] test",
+        "stop_price": 18.0, "target_price": 0.0, "peak_adj_price": peak,
+        "trailing_active": False, "bars_held": 5, "earliest_sell_bar_left": 0,
+        "current_adj_price": 20.0, "current_raw_price": 20.0, "current_score": 60.0,
+        "current_phase": "Leader dẫn dắt", "unrealized_pnl_vnd": 0.0, "unrealized_pnl_pct": 0.0,
+        "last_updated": last_date, "slot_weight": 1.0, "entry_type": "leader", "below_ma_count": below_cnt,
+    }
+
+
+def test_leader_exits_on_two_closes_below_ma50_and_ignores_f5_target():
+    from paper_trader import W1C_PAPER_RULES
+
+    cleaned, _ = _make_synthetic_market(n_bars=270, n_down_days=0)
+    df = cleaned.stock_frames["AAA"].copy()
+    dates = cleaned.vnindex_df["date"].tolist()
+    for k in (len(df) - 2, len(df) - 1):  # last two sessions close at 19.0 (below MA50 ~ 20, above -10% stop)
+        df.loc[k, ["open", "high", "low", "close", "adOpen", "adHigh", "adLow", "adClose"]] = 19.0
+        df.loc[k, "floorPrice"] = 17.0
+        df.loc[k, "ceilingPrice"] = 21.0
+    cleaned.stock_frames["AAA"] = df
+    features = {"AAA": compute_stock_features("AAA", df, dict(zip(dates, cleaned.vnindex_df["close"])), dict(zip(dates, cleaned.vnindex_df["ad_ret"])))}
+
+    ledger = _new_empty_ledger(dates[-10], W1C_PAPER_RULES)
+    ledger["last_processed_date"] = dates[-3]
+    ledger["cash_vnd"] = 800_000_000.0
+    ledger["open_positions"] = [_leader_position(dates[-8], dates[-3])]
+
+    ledger = _step_day_portfolio(ledger, dates[-2], cleaned, features, DEFAULT_CONFIG, W1C_PAPER_RULES)
+    assert len(ledger["open_positions"]) == 1  # 1st close below MA50: hold (target_price=0 never triggers TP)
+    assert ledger["open_positions"][0]["below_ma_count"] == 1
+    assert not ledger["closed_trades"]
+
+    ledger = _step_day_portfolio(ledger, dates[-1], cleaned, features, DEFAULT_CONFIG, W1C_PAPER_RULES)
+    assert len(ledger["open_positions"]) == 0
+    assert "THOÁT LEADER" in ledger["closed_trades"][-1]["exit_reason"]
+
+
+def test_leader_trailing_stop_twenty_percent_from_peak():
+    from paper_trader import W1C_PAPER_RULES
+
+    cleaned, features = _make_synthetic_market(n_bars=270, n_down_days=0)
+    dates = cleaned.vnindex_df["date"].tolist()
+    ledger = _new_empty_ledger(dates[-10], W1C_PAPER_RULES)
+    ledger["last_processed_date"] = dates[-2]
+    ledger["cash_vnd"] = 800_000_000.0
+    ledger["open_positions"] = [_leader_position(dates[-8], dates[-2], peak=25.5)]  # 20.0 <= 25.5 * 0.80
+    ledger = _step_day_portfolio(ledger, dates[-1], cleaned, features, DEFAULT_CONFIG, W1C_PAPER_RULES)
+    assert len(ledger["open_positions"]) == 0
+    assert "CHỐT LEADER TRAILING" in ledger["closed_trades"][-1]["exit_reason"]
+
+
+def test_w1c_ledger_uses_separate_files_and_version(tmp_path):
+    from paper_trader import W1C_PAPER_RULES, W1C_STRATEGY_VERSION
+
+    cleaned, features = _make_synthetic_market(n_bars=265, n_down_days=0)
+    update_live_paper_trading(cleaned, features, config=DEFAULT_CONFIG, rules=DEFAULT_PAPER_RULES, ledger_dir=tmp_path, macro_by_date={})
+    led = update_live_paper_trading(
+        cleaned, features, config=DEFAULT_CONFIG, rules=W1C_PAPER_RULES, ledger_dir=tmp_path,
+        macro_by_date={}, ledger_name="w1c",
+    )
+    assert led["strategy_version"] == W1C_STRATEGY_VERSION
+    for f in ("w1c_ledger.json", "w1c_trades.csv", "w1c_actions.csv", "live_ledger.json"):
+        assert (tmp_path / f).exists()
+    f5_saved = json.loads((tmp_path / "live_ledger.json").read_text(encoding="utf-8"))
+    assert f5_saved["strategy_version"] != W1C_STRATEGY_VERSION

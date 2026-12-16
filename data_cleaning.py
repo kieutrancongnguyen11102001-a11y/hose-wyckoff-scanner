@@ -13,6 +13,28 @@ from config import DEFAULT_CONFIG, ScannerConfig
 from data_provider import MarketDataBundle
 
 
+PRICE_ADJUSTING_EVENT_TYPES = {
+    "DIVIDEND",
+    "STOCKDIV",
+    "KINDDIV",
+    "ISSUE",
+    "SPLIT",
+    "REVSPLIT",
+    "BONUS",
+}
+
+
+def _is_price_adjusting_event(row: Dict[str, Any]) -> bool:
+    """Return True if a corporate event adjusts HOSE reference price (dividend/split/bonus/rights)."""
+    etype_code = str(row.get("type") or "").upper().strip()
+    if etype_code in PRICE_ADJUSTING_EVENT_TYPES:
+        return True
+    text = f"{row.get('typeDesc') or ''} {row.get('note') or ''}".lower()
+    if any(k in text for k in ("cổ tức", "cổ phiếu thưởng", "chia tách", "gộp cổ phiếu", "phát hành thêm", "quyền mua", "dividend", "stock dividend", "bonus share", "split")):
+        return True
+    return False
+
+
 @dataclass
 class StockMetadata:
     """Normalized metadata and latest status flags for a HOSE common stock."""
@@ -32,6 +54,7 @@ class StockMetadata:
     ssi_nm_vol: float = np.nan
     upcoming_events: List[str] = field(default_factory=list)
     total_sessions: int = 0
+    price_adjust_events: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -146,6 +169,8 @@ def clean_market_data(
             ssi_map[str(row["code"])] = row
 
     events_map: Dict[str, List[str]] = {}
+    price_adj_events_map: Dict[str, List[str]] = {}
+    seen_price_ev_keys: set[tuple[str, str, str]] = set()
     historical_event_dates: Dict[str, set[str]] = {}
     if not bundle.events_df.empty and "code" in bundle.events_df.columns:
         for row in bundle.events_df.to_dict("records"):
@@ -157,14 +182,22 @@ def clean_market_data(
             except ValueError:
                 continue
             code = str(row["code"]).upper()
-            historical_event_dates.setdefault(code, set()).add(eff[:10])
+            eff_iso = eff[:10]
+            is_px_ev = _is_price_adjusting_event(row)
+            if is_px_ev:
+                historical_event_dates.setdefault(code, set()).add(eff_iso)
             delta_days = (eff_dt - ref_dt).days
             if -2 <= delta_days <= config.upcoming_event_lookahead_days:
                 etype = str(row.get("typeDesc") or row.get("type") or "Sự kiện")
+                etype_code = str(row.get("type") or "").upper().strip()
                 note = str(row.get("note") or "").strip()
-                label = f"{eff}: {etype}" + (f" ({note[:60]})" if note else "")
+                label = f"{eff_iso}: {etype}" + (f" ({note[:60]})" if note else "")
                 if label not in events_map.setdefault(code, []):
                     events_map[code].append(label)
+                ev_key = (code, eff_iso, etype_code or etype)
+                if is_px_ev and ev_key not in seen_price_ev_keys:
+                    seen_price_ev_keys.add(ev_key)
+                    price_adj_events_map.setdefault(code, []).append(label)
 
     # 3. Prepare metadata lookup for listed & delisted HOSE common stocks
     listed_set = set(bundle.stocks_meta["code"].astype(str).str.upper())
@@ -192,6 +225,7 @@ def clean_market_data(
                 ssi_sd_vol=float(ssi_row.get("stockSDVol")) if pd.notna(ssi_row.get("stockSDVol")) else np.nan,
                 ssi_nm_vol=float(ssi_row.get("nmTotalTradedQty")) if pd.notna(ssi_row.get("nmTotalTradedQty")) else np.nan,
                 upcoming_events=events_map.get(code, []),
+                price_adjust_events=sorted(price_adj_events_map.get(code, [])),
             )
 
     # 4. Prepare foreign & proprietary maps indexed by code

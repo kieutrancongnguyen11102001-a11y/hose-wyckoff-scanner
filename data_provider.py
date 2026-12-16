@@ -471,6 +471,7 @@ class HOSEDataProvider:
         prev_date = str(prev_audit.get("latest_trading_date") or "")
         prev_provisional = bool(prev_audit.get("is_provisional", False))
 
+        session_settled = (now_vn.date().isoformat() > latest_date) or (now_vn.strftime("%H:%M") >= "15:15")
         req_mode = str(scan_mode or "auto").lower().strip()
         if req_mode == "atc":
             effective_mode = "ATC_INTRADAY"
@@ -479,19 +480,19 @@ class HOSEDataProvider:
             repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=3)).isoformat()
         elif req_mode == "eod":
             effective_mode = "EOD_FINAL"
-            is_provisional = False
+            is_provisional = not session_settled
             effective_tail = True
             repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=5)).isoformat()
         else:
-            after_eod_cutoff = (now_vn.date().isoformat() > latest_date) or (now_vn.strftime("%H:%M") >= "15:15")
-            if prev_provisional and prev_date == latest_date and after_eod_cutoff:
-                # Auto-repair provisional 14:30 bars once settled EOD cutoff arrives
+            if prev_provisional and prev_date == latest_date and session_settled:
+                # Auto-repair all daytime / 14:30 provisional bars once settled EOD cutoff arrives
                 effective_mode = "EOD_FINAL"
                 is_provisional = False
                 effective_tail = True
                 repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=5)).isoformat()
-            elif prev_provisional and prev_date == latest_date:
-                effective_mode = "ATC_INTRADAY"
+            elif not session_settled:
+                # Active weekday session before 15:15 ICT: mark provisional so 15:30 EOD always repairs daytime scans
+                effective_mode = "ATC_INTRADAY" if (prev_provisional and prev_audit.get("scan_mode") == "ATC_INTRADAY") else "INTRADAY_WAIT_ATC"
                 is_provisional = True
                 effective_tail = tail_refresh
                 repair_from = (dt.date.fromisoformat(latest_date) - dt.timedelta(days=3)).isoformat() if tail_refresh else None
@@ -531,7 +532,7 @@ class HOSEDataProvider:
         )
 
         ssi_merged_count = 0
-        if effective_mode == "ATC_INTRADAY" and now_vn.date().isoformat() == latest_date:
+        if effective_mode in ("ATC_INTRADAY", "INTRADAY_WAIT_ATC") and effective_tail and now_vn.date().isoformat() == latest_date:
             prices_df, ssi_merged_count = self._merge_ssi_intraday_bars(prices_df, ssi_df, latest_date)
             if ssi_merged_count > 0 and prices_cache.exists():
                 prices_df.to_parquet(prices_cache, index=False)
@@ -566,11 +567,19 @@ class HOSEDataProvider:
 
         # Save metadata summary for reproducibility & provisional ATC vs EOD tracking
         scan_ts_ict = now_vn.strftime("%Y-%m-%d %H:%M:%S ICT")
-        session_note_vi = (
-            f"Dữ liệu TẠM THỜI trong phiên / đầu ATC ({now_vn.strftime('%H:%M')} ICT, hợp nhất {ssi_merged_count} mã SSI) — Sẽ tự động sửa lại khi chốt sổ lúc 15:30"
-            if is_provisional
-            else f"Dữ liệu ĐÃ CHỐT SỔ EOD ({now_vn.strftime('%H:%M')} ICT)"
-        )
+        hhmm_now = now_vn.strftime("%H:%M")
+        if effective_mode == "ATC_INTRADAY":
+            session_note_vi = (
+                f"Phiên ATC / Tạm trong phiên ({hhmm_now} ICT, hợp nhất {ssi_merged_count} mã SSI) — Quét vĩ mô M9 & Bot giao dịch ở ATC; 15:30 chỉ sửa & cập nhật số liệu"
+            )
+        elif is_provisional:
+            session_note_vi = (
+                f"Dữ liệu TRONG PHIÊN ({hhmm_now} ICT, chưa chốt sổ) — Mọi quét trong ngày đều sẽ tự động sửa lại vào lúc 15:30"
+            )
+        else:
+            session_note_vi = (
+                f"Dữ liệu ĐÃ CHỐT SỔ EOD ({hhmm_now} ICT) — Đã sửa dữ liệu trong ngày; Bot chỉ cập nhật số liệu chốt phiên"
+            )
         audit_info = {
             "latest_trading_date": latest_date,
             "history_start_date": start_date,

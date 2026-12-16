@@ -129,7 +129,7 @@
               <button class="chip" data-atc-tab="near_watch">Theo dõi sát ATC (<span id="atc-cnt-near">0</span>)</button>
               <button class="chip" data-atc-tab="sell_alerts">Cảnh báo BÁN đang giữ (<span id="atc-cnt-sell">0</span>)</button>
             </div>
-            <span class="mono" style="font-size:11px;color:var(--text-muted);" id="atc-bot-mode-hint">Web Local: Bot tạm khớp 14:30 &amp; tự sửa giá chốt 15:30</span>
+            <span class="mono" style="font-size:11px;color:var(--text-muted);" id="atc-bot-mode-hint">Web Local: 14:30 ATC quét vĩ mô &amp; Bot giao dịch • 15:30 sửa &amp; chỉ cập nhật số liệu</span>
           </div>
           <div class="table-wrap" style="max-height:260px;">
             <table id="atc-watchlist-table"></table>
@@ -475,7 +475,7 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bộ Quy tắc Điểm Mua / Điểm Bán Wyckoff (V4.1 F5 — 3 Chế độ Thị trường)</div>
-              <div class="panel-subtitle">Ứng dụng chu kỳ 4 Giai đoạn × 5 Phase (A–E) • tự động chạy mỗi ngày 15:30 ICT</div>
+              <div class="panel-subtitle">Ứng dụng chu kỳ 4 Giai đoạn × 5 Phase (A–E) • Bot giao dịch ATC 14:30 (vĩ mô M9), 15:30 chỉ cập nhật số liệu</div>
             </div>
           </div>
           <div id="paper-rules-box" class="paper-rules-box"></div>
@@ -513,6 +513,26 @@
             </div>
           </div>
           <div id="paper-action-log" class="paper-log-list"></div>
+        </div>
+      </div>
+
+      <div class="panel" id="paper-w1c-panel" style="margin-top:14px;">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Ứng viên W1c — Chạy giấy song song với Bot F5</div>
+            <div class="panel-subtitle" id="paper-w1c-subtitle">--</div>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="paper-w1c-compare"></table></div>
+        <div class="paper-bottom-split">
+          <div class="panel" style="margin:0;">
+            <div class="panel-header"><div class="panel-title">W1c đang nắm giữ (<span id="paper-w1c-open-count">0</span> mã)</div></div>
+            <div class="table-wrap"><table id="paper-w1c-open"></table></div>
+          </div>
+          <div class="panel" style="margin:0;">
+            <div class="panel-header"><div class="panel-title">W1c — Nhật ký Mua / Bán gần nhất</div></div>
+            <div class="table-wrap" style="max-height:420px;"><table id="paper-w1c-log"></table></div>
+          </div>
         </div>
       </div>
     </section>

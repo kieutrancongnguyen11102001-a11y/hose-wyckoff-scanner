@@ -46,6 +46,7 @@ class RiskAssessment:
     hose_stop_distance_pct: float = 0.0
     hose_limit_trap_risk: bool = False
     t_plus_trap_note: str = ""
+    price_adjust_events: List[str] = field(default_factory=list)
 
 
 def evaluate_stock_risk(
@@ -79,6 +80,7 @@ def evaluate_stock_risk(
             f"Thanh khoản thấp (GTGD TB20={adtv20/1e9:.2f} tỷ, KL TB20={avg_vol20:,.0f}, phiên 0 KL={zero_days20})"
         )
 
+    price_adj_events: List[str] = []
     if check_events_and_admin and meta is not None:
         if meta.perma_halt:
             disqualify_reasons.append("Cổ phiếu đang tạm ngừng/đình chỉ giao dịch")
@@ -88,6 +90,7 @@ def evaluate_stock_risk(
             warnings.append(f"Cảnh báo diện theo dõi ({meta.admin_status})")
         if meta.upcoming_events:
             warnings.append(f"Sắp có sự kiện doanh nghiệp: {meta.upcoming_events[0]}")
+        price_adj_events = list(getattr(meta, "price_adjust_events", []) or [])
 
     # 2. Breakdown risk score (0-100)
     bd_risk = 0.0
@@ -336,4 +339,5 @@ def evaluate_stock_risk(
         hose_stop_distance_pct=stop_dist_pct,
         hose_limit_trap_risk=limit_trap,
         t_plus_trap_note=t_plus_note,
+        price_adjust_events=price_adj_events,
     )

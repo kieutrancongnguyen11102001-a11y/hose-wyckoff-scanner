@@ -2,10 +2,6 @@
   "strategy_version": "V4-1",
   "start_date": "2026-01-05",
   "last_processed_date": "2026-12-15",
-  "provisional_date": "",
-  "provisional_session": "EOD_1530",
-  "provisional_note_vi": "Đã chốt & đối chiếu chuẩn giá đóng cửa EOD ngày 2026-12-15",
-  "pre_provisional_snapshot": null,
   "initial_capital_vnd": 1000000000.0,
   "cash_vnd": 1183014635.0,
   "open_positions": [
@@ -27,12 +23,12 @@
       "trailing_active": true,
       "bars_held": 36,
       "earliest_sell_bar_left": 0,
-      "current_adj_price": 100.1,
-      "current_raw_price": 100.1,
-      "current_score": 73.5,
+      "current_adj_price": 100.0,
+      "current_raw_price": 100.0,
+      "current_score": 68.2,
       "current_phase": "GĐ2 • Phase A",
-      "unrealized_pnl_vnd": 9604525.0,
-      "unrealized_pnl_pct": 15.93,
+      "unrealized_pnl_vnd": 9534700.0,
+      "unrealized_pnl_pct": 15.81,
       "last_updated": "2026-12-15",
       "partial_tp_taken": true,
       "pending_sell": false,
@@ -4437,14 +4433,18 @@
     },
     {
       "time": "2026-12-15",
-      "nav_vnd": 1253084635.0,
-      "nav_index": 125.31,
-      "vnindex": 1655.14,
+      "nav_vnd": 1253014635.0,
+      "nav_index": 125.3,
+      "vnindex": 1659.18,
       "cash_vnd": 1183014635.0,
       "positions_count": 1,
       "regime": "DOWNTREND",
       "raw_regime": "DOWNTREND"
     }
   ],
-  "cooldowns": {}
+  "cooldowns": {},
+  "provisional_date": "",
+  "provisional_session": "EOD_1530",
+  "provisional_note_vi": "Đã sửa & cập nhật số liệu chốt phiên EOD ngày 2026-12-15 lúc 15:30 (Bot không giao dịch ở 15:30)",
+  "pre_provisional_snapshot": null
 }

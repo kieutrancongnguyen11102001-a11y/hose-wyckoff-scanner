@@ -127,12 +127,19 @@ def run_pipeline(
     )
 
     vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= scan_date]
+    eff_session_mode = str(bundle.audit_info.get("scan_mode") or "EOD_FINAL")
+    is_prov_cli = bool(bundle.audit_info.get("is_provisional", False))
     macro_by_date = build_macro_m9_map(
         vni_dates,
         cache_dir=config.cache_dir,
-        force_refresh_latest=(scan_mode in ("atc", "eod") or bool(force_refresh)),
+        force_refresh_latest=(scan_mode in ("atc", "eod") or bool(force_refresh) or eff_session_mode in ("ATC_INTRADAY", "INTRADAY_WAIT_ATC")),
     )
-    eff_session_mode = str(bundle.audit_info.get("scan_mode") or "EOD_FINAL")
+    if eff_session_mode == "ATC_INTRADAY":
+        paper_mode = "ATC_PROVISIONAL"
+    elif is_prov_cli or eff_session_mode == "INTRADAY_WAIT_ATC":
+        paper_mode = "INTRADAY_WAIT_ATC"
+    else:
+        paper_mode = "EOD_FINAL"
 
     paper_payload = build_paper_trading_payload(
         cleaned,
@@ -140,7 +147,7 @@ def run_pipeline(
         config=config,
         force_recompute_shadow=True,
         macro_by_date=macro_by_date,
-        session_mode=eff_session_mode,
+        session_mode=paper_mode,
     )
     mkt_dist_map = build_market_distribution_map(cleaned.vnindex_df)
     atc_watchlist = build_atc_buy_watchlist(
@@ -174,6 +181,10 @@ def run_pipeline(
         "market_regime": market_ctx.vnindex_regime,
         "macro_latest": macro_by_date.get(scan_date, {}),
         "paper_live_summary": paper_payload["live"]["summary"],
+        "paper_w1c_candidate_summary": {
+            k: v for k, v in ((paper_payload.get("candidate") or {}).get("live", {}).get("summary", {}) or {}).items()
+            if k not in ("nav_curve", "vni_curve")
+        },
     }
 
 

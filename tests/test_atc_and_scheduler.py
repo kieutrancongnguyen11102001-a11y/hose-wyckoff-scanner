@@ -172,6 +172,105 @@ def test_provisional_atc_reconciles_open_and_closed_at_eod(tmp_path):
     assert eod2["closed_trades"][0]["exit_adj_price"] == 20.6
     assert "[Tạm ATC 14:30]" not in eod2["action_log"][0]["reason"]
 
+    # Scenario 3 verifies 15:30 EOD NEVER opens/cancels trades (updates numbers only)
+    dir3 = tmp_path / "no_trade_at_1530"
+    dir3.mkdir()
+    ledger3 = _new_empty_ledger(start_date=dates[-10], rules=DEFAULT_PAPER_RULES)
+    ledger3["last_processed_date"] = yesterday
+    ledger3["cash_vnd"] = 800_000_000.0
+    ledger3["open_positions"] = [{
+        "code": "AAA", "sector": "Ngân hàng", "entry_date": today,
+        "entry_adj_price": 20.0, "entry_raw_price": 20.0, "shares": 10_000,
+        "cost_basis_vnd": 200_300_000.0, "entry_fee_vnd": 300_000.0,
+        "entry_score": 78.0, "entry_phase": "GĐ1 • Phase D",
+        "entry_reason": "[Tạm ATC 14:30] [GĐ 1 • Tích lũy] Phase D • Điểm 78.0",
+        "stop_price": 18.5, "target_price": 22.0, "peak_adj_price": 20.0,
+        "trailing_active": False, "bars_held": 0, "earliest_sell_bar_left": 3,
+        "current_adj_price": 20.0, "current_raw_price": 20.0,
+        "current_score": 78.0, "current_phase": "GĐ1 • Phase D",
+        "unrealized_pnl_vnd": -800_000.0, "unrealized_pnl_pct": -0.4,
+        "last_updated": today, "partial_tp_taken": False, "pending_sell": False,
+        "pending_sell_reason": "", "slot_weight": 1.0,
+    }]
+    ledger3["action_log"] = [{
+        "date": today, "action": "BUY", "code": "AAA", "price": 20.0, "raw_price": 20.0,
+        "shares": 10_000, "value_vnd": 200_000_000.0, "fee_vnd": 300_000.0,
+        "score": 78.0, "phase": "GĐ1 • Phase D",
+        "reason": "[Tạm ATC 14:30] [GĐ 1 • Tích lũy] Phase D • Điểm 78.0", "pnl_pct": None,
+    }]
+    ledger3["provisional_date"] = today
+    ledger3["provisional_session"] = "ATC_1430"
+    pre3 = _new_empty_ledger(start_date=dates[-10], rules=DEFAULT_PAPER_RULES)
+    pre3["last_processed_date"] = yesterday
+    pre3["cash_vnd"] = 1_000_300_000.0
+    ledger3["pre_provisional_snapshot"] = pre3
+    (dir3 / "live_ledger.json").write_text(json.dumps(ledger3, ensure_ascii=False), encoding="utf-8")
+
+    eod3 = update_live_paper_trading(
+        cleaned_1530, feat_1530, DEFAULT_CONFIG, DEFAULT_PAPER_RULES,
+        ledger_dir=dir3, macro_by_date={d: {} for d in dates},
+        mkt_dist_by_date={d: {} for d in dates}, session_mode="EOD_FINAL",
+    )
+    # Kept the exact 14:30 BUY without cancelling or adding new sells, reconciled entry price & cash to 20.6
+    assert len(eod3["open_positions"]) == 1
+    assert len(eod3["closed_trades"]) == 0
+    assert len(eod3["action_log"]) == 1
+    assert eod3["open_positions"][0]["entry_adj_price"] == 20.6
+    assert eod3["open_positions"][0]["current_adj_price"] == 20.6
+    assert "[Tạm ATC 14:30]" not in eod3["open_positions"][0]["entry_reason"]
+    assert "[Tạm ATC 14:30]" not in eod3["action_log"][0]["reason"]
+    expected_new_cost = 10_000 * 20.6 * 1000.0 * (1.0 + DEFAULT_CONFIG.buy_fee_rate)
+    assert round(eod3["cash_vnd"], 0) == round(1_000_300_000.0 - expected_new_cost, 0)
+
+    # Scenario 4: Running EOD_FINAL alone (without prior 14:30 run) updates open metrics only — ZERO buys/sells
+    dir4 = tmp_path / "eod_without_atc"
+    dir4.mkdir()
+    ledger4 = _new_empty_ledger(start_date=dates[-10], rules=DEFAULT_PAPER_RULES)
+    ledger4["last_processed_date"] = yesterday
+    ledger4["cash_vnd"] = 800_000_000.0
+    ledger4["open_positions"] = [pos_t5]  # mature T+5 position that _step_day_portfolio would have exited!
+    (dir4 / "live_ledger.json").write_text(json.dumps(ledger4, ensure_ascii=False), encoding="utf-8")
+
+    eod4 = update_live_paper_trading(
+        cleaned_1530, feat_1530, DEFAULT_CONFIG, DEFAULT_PAPER_RULES,
+        ledger_dir=dir4, macro_by_date={d: {} for d in dates},
+        mkt_dist_by_date={d: {} for d in dates}, session_mode="EOD_FINAL",
+    )
+    assert len(eod4["open_positions"]) == 1
+    assert len(eod4["closed_trades"]) == 0
+    assert len(eod4["action_log"]) == 0
+    assert eod4["open_positions"][0]["current_adj_price"] == 20.6
+    assert eod4["open_positions"][0]["bars_held"] == 6
+    assert eod4["last_processed_date"] == today
+
+    # Scenario 5: Daytime INTRADAY_WAIT_ATC updates preview price & keeps yesterday snapshot so 14:30 can still trade
+    dir5 = tmp_path / "wait_atc_then_1430"
+    dir5.mkdir()
+    ledger5 = _new_empty_ledger(start_date=dates[-10], rules=DEFAULT_PAPER_RULES)
+    ledger5["last_processed_date"] = yesterday
+    ledger5["cash_vnd"] = 800_000_000.0
+    ledger5["open_positions"] = [pos_t5]
+    (dir5 / "live_ledger.json").write_text(json.dumps(ledger5, ensure_ascii=False), encoding="utf-8")
+
+    wait5 = update_live_paper_trading(
+        cleaned_1430, feat_1430, DEFAULT_CONFIG, DEFAULT_PAPER_RULES,
+        ledger_dir=dir5, macro_by_date={d: {} for d in dates},
+        mkt_dist_by_date={d: {} for d in dates}, session_mode="INTRADAY_WAIT_ATC",
+    )
+    assert wait5["provisional_session"] == "INTRADAY_WAIT_ATC"
+    assert isinstance(wait5["pre_provisional_snapshot"], dict)
+    assert len(wait5["closed_trades"]) == 0  # did NOT trade during pre-ATC preview
+    assert wait5["open_positions"][0]["current_adj_price"] == 20.0
+    assert wait5["open_positions"][0]["bars_held"] == 6
+
+    atc5 = update_live_paper_trading(
+        cleaned_1430, feat_1430, DEFAULT_CONFIG, DEFAULT_PAPER_RULES,
+        ledger_dir=dir5, macro_by_date={d: {} for d in dates},
+        mkt_dist_by_date={d: {} for d in dates}, session_mode="ATC_PROVISIONAL",
+    )
+    assert atc5["provisional_session"] == "ATC_1430"
+    assert len(atc5["closed_trades"]) == 1  # rolled back preview and executed 14:30 ATC rule cleanly
+
 
 class _DummyService:
     def __init__(self, tmp_path):
@@ -190,9 +289,15 @@ def test_local_scheduler_triggers_atc_and_eod(tmp_path):
     svc = _DummyService(tmp_path)
     sched = LocalMarketScheduler(svc)
 
+    # Manual daytime scans before 14:30 / 15:30 must NOT lock out automatic 14:30 ATC or 15:30 EOD runs
+    sched.mark_run("atc", "2026-12-15", at_dt=dt.datetime(2026, 12, 15, 11, 30, tzinfo=ICT_TZ))
+    sched.mark_run("eod", "2026-12-15", at_dt=dt.datetime(2026, 12, 15, 13, 0, tzinfo=ICT_TZ))
+    assert sched.last_atc_date == ""
+    assert sched.last_eod_date == ""
+
     # Tuesday morning 10:00 -> do nothing
     assert sched.check_and_run_due(dt.datetime(2026, 12, 15, 10, 0, tzinfo=ICT_TZ)) is None
-    # Tuesday 14:30 -> triggers ATC scan
+    # Tuesday 14:30 -> triggers ATC scan even after earlier morning test
     assert sched.check_and_run_due(dt.datetime(2026, 12, 15, 14, 30, tzinfo=ICT_TZ)) == "atc"
     assert svc.calls[-1] == (False, True, "atc")
     # Calling again at 14:35 on same day -> already ran today
@@ -201,5 +306,8 @@ def test_local_scheduler_triggers_atc_and_eod(tmp_path):
     assert sched.check_and_run_due(dt.datetime(2026, 12, 15, 15, 30, tzinfo=ICT_TZ)) == "eod"
     assert svc.calls[-1] == (False, True, "eod")
     assert svc.bundle.audit_info["is_provisional"] is False
+    # If another provisional scan runs manually after 15:30, scheduler auto-repairs it back to EOD
+    svc.bundle.audit_info["is_provisional"] = True
+    assert sched.check_and_run_due(dt.datetime(2026, 12, 15, 15, 35, tzinfo=ICT_TZ)) == "eod"
     # Calling on Saturday 15:35 -> skipped
     assert sched.check_and_run_due(dt.datetime(2026, 12, 19, 15, 35, tzinfo=ICT_TZ)) is None

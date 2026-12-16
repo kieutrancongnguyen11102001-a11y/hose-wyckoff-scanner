@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -40,6 +41,7 @@ from wyckoff_v3 import build_market_distribution_map
 
 
 STRATEGY_VERSION = "V4-1"
+W1C_STRATEGY_VERSION = "W1C-1"  # Parallel paper-trading candidate: F5 + flat 25% slots + 1 Leader slot
 
 
 @dataclass
@@ -115,9 +117,38 @@ class PaperTradingRules:
     sideways_min_inst_net_20d_bn: float = -50.0
     sideways_min_ma200_ratio: float = 0.97
     allow_rotation_in_sideways: bool = False
+    # Corporate action (dividend / bonus / split / rights) live buy guard — active from today onwards
+    enable_dividend_buy_guard: bool = True
+    dividend_guard_start_date: str = "2026-12-15"
+    dividend_guard_lookahead_days: int = 12
+    dividend_guard_lookback_days: int = 3
+    dividend_guard_lookback_bars: int = 2
+    # W1c candidate (chay giay song song): flat 25% NAV slots + 1 Leader slot. All OFF for the F5 bot.
+    strategy_tag: str = ""                       # empty -> STRATEGY_VERSION
+    flat_slot_sizing: bool = False               # True -> every F5 entry = 1.0 slot (no 0.5 / 1.5 sizing)
+    leader_slots: int = 0                        # max concurrent Leader positions (W1c = 1)
+    leader_top_liquidity: int = 30               # must rank in top-N by 20-day matched value
+    leader_min_val20_vnd: float = 20_000_000_000.0
+    leader_rank_universe_min_val20_vnd: float = 3_000_000_000.0
+    leader_min_rank_120d: float = 80.0           # 120-day return percentile among liquid stocks
+    leader_max_ext_ma20_pct: float = 30.0
+    leader_stop_loss_pct: float = 0.10
+    leader_trailing_pct: float = 0.20
+    leader_exit_below_ma50_days: int = 2
+    leader_exempt_deleverage: bool = True
 
 
 DEFAULT_PAPER_RULES = PaperTradingRules()
+W1C_PAPER_RULES = PaperTradingRules(
+    strategy_tag=W1C_STRATEGY_VERSION,
+    max_weight_normal=0.25,
+    flat_slot_sizing=True,
+    leader_slots=1,
+)
+
+
+def _strategy_version(rules: "PaperTradingRules") -> str:
+    return rules.strategy_tag or STRATEGY_VERSION
 
 
 @dataclass
@@ -152,6 +183,8 @@ class OpenPosition:
     pending_sell: bool = False
     pending_sell_reason: str = ""
     slot_weight: float = 1.0
+    entry_type: str = "f5"          # "f5" (Wyckoff setup) | "leader" (W1c Leader slot)
+    below_ma_count: int = 0         # consecutive closes below MA50 (Leader exit rule)
 
 
 @dataclass
@@ -326,6 +359,45 @@ def _reconcile_ex_date_adjustment(pos: Dict[str, Any], feat: StockFeatureSeries)
         pos["shares"] = max(1, int(round(float(pos["shares"]) / ratio)))
 
 
+def check_dividend_buy_block(
+    feat: StockFeatureSeries,
+    risk: RiskAssessment,
+    idx: int,
+    rules: PaperTradingRules,
+    eval_date_str: Optional[str] = None,
+) -> Optional[str]:
+    """Return block reason if a stock has upcoming/recent dividend, split, bonus, or rights adjustment."""
+    if not rules.enable_dividend_buy_guard:
+        return None
+    cur_str = eval_date_str or (str(feat.dates[idx])[:10] if len(getattr(feat, "dates", [])) > idx else "")
+    if cur_str and rules.dividend_guard_start_date and cur_str < rules.dividend_guard_start_date:
+        return None
+
+    try:
+        cur_dt = dt.date.fromisoformat(cur_str[:10]) if cur_str else None
+    except ValueError:
+        cur_dt = None
+
+    for ev in getattr(risk, "price_adjust_events", []) or []:
+        ev_iso = str(ev)[:10]
+        try:
+            ev_dt = dt.date.fromisoformat(ev_iso)
+        except ValueError:
+            continue
+        if cur_dt is None:
+            return f"Chặn MUA cổ tức/cơ cấu giá ({ev})"
+        delta_days = (ev_dt - cur_dt).days
+        if -rules.dividend_guard_lookback_days <= delta_days <= rules.dividend_guard_lookahead_days:
+            return f"Chặn MUA cổ tức/cơ cấu giá ({ev})"
+
+    ex_arr = getattr(feat, "ex_event_flag", None)
+    if ex_arr is not None and len(ex_arr) > idx:
+        s_idx = max(0, idx - rules.dividend_guard_lookback_bars)
+        if bool(np.any(ex_arr[s_idx : idx + 1])):
+            return "Chặn MUA: Vừa qua phiên GDKHQ / chia tách trong 3 phiên"
+    return None
+
+
 def _evaluate_buy_signal(
     feat: StockFeatureSeries,
     wy_phase_e_status: str,
@@ -344,6 +416,8 @@ def _evaluate_buy_signal(
 ) -> Tuple[bool, str]:
     """Check whether a candidate passes Wyckoff V4.1 F5 (3-Regime Adaptive, 4 Stages x Phase A-E) buy filters."""
     if risk.disqualified:
+        return False, ""
+    if check_dividend_buy_block(feat, risk, idx, rules) is not None:
         return False, ""
 
     if rules.block_stage4_downtrend and cycle_stage_num == 4:
@@ -464,16 +538,75 @@ def _can_fill_candidate(
 ) -> bool:
     if slots_free_after_sale < 0.5:
         return False
-    _, _, _, feat, idx, _, _, risk, sc = cand
+    _, code, _, feat, idx, _, _, risk, sc = cand
     px_adj = float(feat.close[idx])
     if px_adj <= 0:
         return False
     is_part2_cand = sc.current_phase.endswith("(Re-Accum)")
-    alloc_slot = _estimate_alloc_slot(is_up_regime, sc.score_total, slots_free_after_sale, is_part2=is_part2_cand)
+    if rules.flat_slot_sizing:
+        alloc_slot = 1.0 if slots_free_after_sale >= 1.0 else 0.5
+    else:
+        alloc_slot = _estimate_alloc_slot(is_up_regime, sc.score_total, slots_free_after_sale, is_part2=is_part2_cand)
     target_alloc = min(nav_now * pos_weight * alloc_slot, cash_avail / (1.0 + config.buy_fee_rate))
     target_alloc = min(target_alloc, risk.adtv20_vnd * config.max_adtv_participation)
     shares = (int(target_alloc / (px_adj * 1000.0)) // rules.lot_size) * rules.lot_size
     return shares >= rules.lot_size and (shares * px_adj * 1000.0 * (1.0 + config.buy_fee_rate)) <= cash_avail
+
+
+def compute_leader_candidates(
+    features: Dict[str, StockFeatureSeries],
+    eval_map: Dict[str, Tuple[StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]],
+    date_str: str,
+    rules: PaperTradingRules,
+    excluded: Optional[set] = None,
+) -> List[Dict[str, Any]]:
+    """W1c Leader slot: top-liquidity stocks with top-20% 120-day strength in a clean MA20 > / MA50 > MA200 trend."""
+    excluded = excluded or set()
+    codes: List[str] = []
+    ret120: List[float] = []
+    val20: List[float] = []
+    for code, feat in features.items():
+        idx = feat.date_to_idx.get(date_str)
+        if idx is None:
+            continue
+        v = float(feat.val_ma20[idx]) if not np.isnan(feat.val_ma20[idx]) else np.nan
+        r = np.nan
+        if idx >= 120:
+            c0 = float(feat.close[idx - 120])
+            if c0 > 0 and not np.isnan(c0):
+                r = float(feat.close[idx]) / c0 - 1.0
+        codes.append(code)
+        ret120.append(r)
+        val20.append(v)
+    if not codes:
+        return []
+    s_ret = pd.Series(ret120, index=codes, dtype=float)
+    s_val = pd.Series(val20, index=codes, dtype=float)
+    rank120 = s_ret.where(s_val >= rules.leader_rank_universe_min_val20_vnd).rank(pct=True) * 100.0
+    liq_order = s_val.fillna(-1.0).sort_values(ascending=False, kind="mergesort")
+    liq_rank = {code: i + 1 for i, code in enumerate(liq_order.index[: max(0, rules.leader_top_liquidity)])}
+
+    out: List[Dict[str, Any]] = []
+    for code, lr in liq_rank.items():
+        if code in excluded or code not in eval_map:
+            continue
+        feat, idx = eval_map[code][0], eval_map[code][1]
+        rk = float(rank120.get(code, np.nan))
+        v20 = float(s_val.get(code, np.nan))
+        c = float(feat.close[idx])
+        ma20, ma50, ma200 = float(feat.ma20[idx]), float(feat.ma50[idx]), float(feat.ma200[idx])
+        if any(np.isnan(x) for x in (rk, v20, c, ma20, ma50, ma200)):
+            continue
+        if v20 < rules.leader_min_val20_vnd or rk < rules.leader_min_rank_120d:
+            continue
+        if not (c > ma20 and c > ma50 and ma50 > ma200):
+            continue
+        ext20 = (c / ma20 - 1.0) * 100.0 if ma20 > 0 else 999.0
+        if ext20 > rules.leader_max_ext_ma20_pct:
+            continue
+        out.append({"code": code, "prio": 100.0 + rk * 0.1, "rank120": rk, "liq_rank": lr, "ext20": ext20, "val20": v20})
+    out.sort(key=lambda x: (round(x["prio"], 4), round(x["val20"], 0)), reverse=True)
+    return out
 
 
 def _eval_4stage_for_pos(
@@ -513,6 +646,51 @@ def _eval_4stage_for_pos(
     return st_num, c_phase, d3, md4
 
 
+def _build_day_eval_map(
+    date_str: str,
+    cleaned: CleanedMarketData,
+    features: Dict[str, StockFeatureSeries],
+    config: ScannerConfig,
+    rules: PaperTradingRules,
+    required_codes: Optional[set] = None,
+    listed_only: bool = True,
+    held_only: bool = False,
+) -> Tuple[MarketContext, Dict[str, Tuple[StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]]]:
+    """Compute causal market context and per-stock quantitative Wyckoff evaluations for one date."""
+    req_set = set(required_codes or set())
+    mkt_ctx = compute_market_context(date_str, cleaned, features, listed_only=listed_only)
+    is_down_tmp = mkt_ctx.vnindex_regime == "DOWNTREND"
+    is_fb_tmp = is_down_tmp or (
+        mkt_ctx.vnindex_close < mkt_ctx.vnindex_ma20
+        and (
+            mkt_ctx.vnindex_ret_5d < rules.fast_bear_vni_ret_5d
+            or mkt_ctx.pct_above_ma20 < rules.fast_bear_breadth_ma20
+        )
+    )
+    scan_universe = (not held_only) and (not (is_fb_tmp and rules.max_positions_downtrend <= 0))
+    eval_map: Dict[str, Tuple[StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = {}
+    for code, feat in features.items():
+        if not scan_universe and code not in req_set:
+            continue
+        meta = cleaned.stock_meta.get(code)
+        if listed_only and (meta is None or not meta.is_listed):
+            continue
+        idx = feat.date_to_idx.get(date_str)
+        if idx is None or idx < 220:
+            continue
+        val20 = float(feat.val_ma20[idx]) if not np.isnan(feat.val_ma20[idx]) else 0.0
+        if val20 < 1.5e9 and code not in req_set:
+            continue
+        base = detect_accumulation_base(feat, idx, config)
+        wy = classify_wyckoff_phase(feat, base, idx)
+        risk = evaluate_stock_risk(
+            feat, meta, base, wy, mkt_ctx, idx, config, check_events_and_admin=listed_only
+        )
+        sc = score_stock_candidate(feat, meta, base, wy, risk, mkt_ctx, idx, config)
+        eval_map[code] = (feat, idx, base, wy, risk, sc)
+    return mkt_ctx, eval_map
+
+
 def _step_day_portfolio(
     ledger: Dict[str, Any],
     date_str: str,
@@ -535,36 +713,10 @@ def _step_day_portfolio(
     if precomputed_day is not None:
         mkt_ctx, eval_map = precomputed_day
     else:
-        mkt_ctx = compute_market_context(date_str, cleaned, features, listed_only=listed_only)
-        is_down_tmp = mkt_ctx.vnindex_regime == "DOWNTREND"
-        is_fb_tmp = is_down_tmp or (
-            mkt_ctx.vnindex_close < mkt_ctx.vnindex_ma20
-            and (
-                mkt_ctx.vnindex_ret_5d < rules.fast_bear_vni_ret_5d
-                or mkt_ctx.pct_above_ma20 < rules.fast_bear_breadth_ma20
-            )
+        mkt_ctx, eval_map = _build_day_eval_map(
+            date_str, cleaned, features, config, rules,
+            required_codes=held_init, listed_only=listed_only, held_only=False,
         )
-        scan_universe = not (is_fb_tmp and rules.max_positions_downtrend <= 0)
-        eval_map = {}
-        for code, feat in features.items():
-            if not scan_universe and code not in held_init:
-                continue
-            meta = cleaned.stock_meta.get(code)
-            if listed_only and (meta is None or not meta.is_listed):
-                continue
-            idx = feat.date_to_idx.get(date_str)
-            if idx is None or idx < 220:
-                continue
-            val20 = float(feat.val_ma20[idx]) if not np.isnan(feat.val_ma20[idx]) else 0.0
-            if val20 < 1.5e9 and code not in held_init:
-                continue
-            base = detect_accumulation_base(feat, idx, config)
-            wy = classify_wyckoff_phase(feat, base, idx)
-            risk = evaluate_stock_risk(
-                feat, meta, base, wy, mkt_ctx, idx, config, check_events_and_admin=listed_only
-            )
-            sc = score_stock_candidate(feat, meta, base, wy, risk, mkt_ctx, idx, config)
-            eval_map[code] = (feat, idx, base, wy, risk, sc)
 
     eff_ctx = resolve_effective_market_context(mkt_ctx, rules)
     is_eff_uptrend = eff_ctx.vnindex_regime == "UPTREND"
@@ -606,6 +758,59 @@ def _step_day_portfolio(
 
         if cur_adj > float(pos["peak_adj_price"]):
             pos["peak_adj_price"] = round(cur_adj, 2)
+
+        if str(pos.get("entry_type") or "f5") == "leader":
+            # W1c Leader slot: hard stop, -20% trailing from peak, or 2 consecutive closes below MA50 (no partial TP)
+            ld_entry = float(pos["entry_adj_price"])
+            ld_gross = float(pos["shares"]) * cur_adj * 1000.0
+            ld_fee_est = ld_gross * (config.sell_fee_rate + config.sell_tax_rate)
+            pos["unrealized_pnl_vnd"] = round(ld_gross - ld_fee_est - float(pos["cost_basis_vnd"]), 0)
+            pos["unrealized_pnl_pct"] = round((pos["unrealized_pnl_vnd"] / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0, 2)
+            ld_ma50 = float(feat.ma50[idx])
+            if not np.isnan(ld_ma50) and cur_adj < ld_ma50:
+                pos["below_ma_count"] = int(pos.get("below_ma_count") or 0) + 1
+            else:
+                pos["below_ma_count"] = 0
+            ld_peak = float(pos["peak_adj_price"])
+            ld_reason = ""
+            if pos["bars_held"] >= rules.min_hold_bars_t_plus:
+                if pos.get("pending_sell"):
+                    base_r = str(pos.get("pending_sell_reason") or "Lệnh chờ bán từ phiên kẹt sàn")
+                    ld_reason = f"{base_r} (Khớp sau phiên kẹt sàn)"
+                elif cur_adj <= float(pos["stop_price"]):
+                    ld_reason = f"CẮT LỖ LEADER (Thủng {cur_adj:.2f} <= {float(pos['stop_price']):.2f})"
+                elif ld_peak >= ld_entry and cur_adj <= ld_peak * (1.0 - rules.leader_trailing_pct):
+                    ld_reason = f"CHỐT LEADER TRAILING (Chỉnh >{rules.leader_trailing_pct*100:.0f}% từ đỉnh {ld_peak:.2f})"
+                elif int(pos["below_ma_count"]) >= rules.leader_exit_below_ma50_days:
+                    ld_reason = f"THOÁT LEADER (Đóng cửa dưới MA50 {int(pos['below_ma_count'])} phiên liên tiếp)"
+            if ld_reason and _is_eod_floor_locked(feat, idx):
+                if not pos.get("pending_sell"):
+                    pos["pending_sell"] = True
+                    pos["pending_sell_reason"] = ld_reason
+                surviving_positions.append(pos)
+                continue
+            if ld_reason:
+                ld_net = ld_gross - ld_fee_est
+                ld_pnl = ld_net - float(pos["cost_basis_vnd"])
+                ld_pnl_pct = (ld_pnl / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0
+                cash += ld_net
+                closed_trades.append(asdict(ClosedTrade(
+                    code=code, sector=pos["sector"], entry_date=pos["entry_date"], exit_date=date_str,
+                    entry_adj_price=float(pos["entry_adj_price"]), exit_adj_price=round(cur_adj, 2),
+                    entry_raw_price=float(pos["entry_raw_price"]), exit_raw_price=round(cur_raw, 2),
+                    shares=int(pos["shares"]), entry_score=float(pos["entry_score"]), entry_phase=pos["entry_phase"],
+                    entry_reason=pos["entry_reason"], exit_reason=ld_reason, bars_held=int(pos["bars_held"]),
+                    net_pnl_vnd=round(ld_pnl, 0), net_pnl_pct=round(ld_pnl_pct, 2), is_win=bool(ld_pnl > 0),
+                )))
+                action_log.append(asdict(TradeActionLog(
+                    date=date_str, action="SELL", code=code, price=round(cur_adj, 2), raw_price=round(cur_raw, 2),
+                    shares=int(pos["shares"]), value_vnd=round(ld_gross, 0), fee_vnd=round(ld_fee_est, 0),
+                    score=sc.score_total, phase=disp_phase, reason=ld_reason, pnl_pct=round(ld_pnl_pct, 2),
+                )))
+                cooldowns[code] = rules.cooldown_bars
+            else:
+                surviving_positions.append(pos)
+            continue
 
         entry_adj = float(pos["entry_adj_price"])
         cur_gross_ret = (cur_adj / entry_adj - 1.0) if entry_adj > 0 else 0.0
@@ -853,6 +1058,31 @@ def _step_day_portfolio(
             reverse=True,
         )
 
+    # W1c Leader slot candidates (only when leader_slots > 0 and effective regime is UPTREND); ranked ahead of F5 setups
+    leader_candidates: List[Tuple[float, str, str, StockFeatureSeries, int, Any, Any, RiskAssessment, StockScoreResult]] = []
+    if (
+        rules.leader_slots > 0
+        and max_pos_allowed > 0
+        and eff_ctx.vnindex_regime == "UPTREND"
+        and (slots_free >= 0.5 or len(surviving_positions) > 0)
+    ):
+        for row in compute_leader_candidates(features, eval_map, date_str, rules, excluded=held_codes | set(cooldowns)):
+            feat_l, idx_l, base_l, wy_l, risk_l, sc_l = eval_map[row["code"]]
+            reason_l = (
+                f"[LEADER] Top {row['liq_rank']} thanh khoản khớp lệnh, RS 120 phiên {row['rank120']:.0f}/100, "
+                f"giá > MA20 & MA50 > MA200 (cách MA20 {row['ext20']:+.1f}%)"
+            )
+            leader_candidates.append((row["prio"], row["code"], reason_l, feat_l, idx_l, base_l, wy_l, risk_l, sc_l))
+    leader_code_set = {c[1] for c in leader_candidates}
+    ranked_candidates = leader_candidates + buy_candidates
+    ranked_kinds = ["leader"] * len(leader_candidates) + ["f5"] * len(buy_candidates)
+    if buy_candidates:
+        top_score: Optional[float] = buy_candidates[0][0]
+    elif leader_candidates:
+        top_score = leader_candidates[0][0]
+    else:
+        top_score = None
+
     def _execute_forced_sell(weak_pos: Dict[str, Any], sell_reason: str) -> None:
         nonlocal cash, surviving_positions, used_slots, slots_free
         w_code = weak_pos["code"]
@@ -892,7 +1122,7 @@ def _step_day_portfolio(
             trigger_delev = True
         elif rules.explicit_deleverage_mode == "fastbear":
             trigger_delev = True
-        elif rules.explicit_deleverage_mode == "conditional" and max_pos_allowed > 0 and buy_candidates and buy_candidates[0][0] >= rules.rotation_min_new_score:
+        elif rules.explicit_deleverage_mode == "conditional" and max_pos_allowed > 0 and top_score is not None and top_score >= rules.rotation_min_new_score:
             trigger_delev = True
 
         if trigger_delev:
@@ -904,9 +1134,10 @@ def _step_day_portfolio(
                     and not p.get("partial_tp_taken", False)
                     and float(p.get("unrealized_pnl_pct", 0.0)) < 1.0
                     and p_code in eval_map
+                    and not (rules.leader_exempt_deleverage and str(p.get("entry_type") or "f5") == "leader")
                 ):
-                    if rules.explicit_deleverage_mode == "conditional" and buy_candidates:
-                        if (buy_candidates[0][0] - float(p.get("current_score", p["entry_score"]))) < rules.rotation_score_gap:
+                    if rules.explicit_deleverage_mode == "conditional" and top_score is not None:
+                        if (top_score - float(p.get("current_score", p["entry_score"]))) < rules.rotation_score_gap:
                             continue
                     p_feat, p_idx, _, _, _, _ = eval_map[p_code]
                     if not _is_eod_floor_locked(p_feat, p_idx):
@@ -922,9 +1153,9 @@ def _step_day_portfolio(
                 did_sell_today = True
 
     can_rotate_today = rules.allow_rotation_in_sideways or eff_ctx.vnindex_regime != "SIDEWAYS"
-    if not did_sell_today and can_rotate_today and max_pos_allowed > 0 and slots_free < 0.5 and buy_candidates and buy_candidates[0][0] >= rules.rotation_min_new_score:
-        top_cand = buy_candidates[0]
-        top_score, top_code = top_cand[0], top_cand[1]
+    if not did_sell_today and can_rotate_today and max_pos_allowed > 0 and slots_free < 0.5 and top_score is not None and top_score >= rules.rotation_min_new_score:
+        top_cand = ranked_candidates[0]
+        top_code = top_cand[1]
         rot_candidates: List[Tuple[float, float, Dict[str, Any]]] = []
         for p in surviving_positions:
             p_code = p["code"]
@@ -934,6 +1165,7 @@ def _step_day_portfolio(
                 and float(p.get("unrealized_pnl_pct", 0.0)) < 1.0
                 and (top_score - float(p.get("current_score", p["entry_score"]))) >= rules.rotation_score_gap
                 and p_code in eval_map
+                and str(p.get("entry_type") or "f5") != "leader"
             ):
                 p_feat, p_idx, _, _, _, _ = eval_map[p_code]
                 if _is_eod_floor_locked(p_feat, p_idx):
@@ -951,17 +1183,29 @@ def _step_day_portfolio(
             rot_candidates.sort(key=lambda item: (item[0], item[1]))
             weak_pos = rot_candidates[0][2]
             w_sc_val = float(rot_candidates[0][0])
+            rot_target = f"Leader {top_code}" if ranked_kinds[0] == "leader" else f"{top_code} {top_score:.1f}đ"
             _execute_forced_sell(
                 weak_pos,
-                f"ĐẢO HÀNG NÂNG CẤP (Nhường slot cho {top_code} {top_score:.1f}đ vs {w_sc_val:.1f}đ)",
+                f"ĐẢO HÀNG NÂNG CẤP (Nhường slot cho {rot_target} vs {w_sc_val:.1f}đ)",
             )
 
-    if max_pos_allowed > 0 and slots_free >= 0.5 and cash > 5_000_000.0 and buy_candidates:
-        for _, code, reason, feat, idx, base, wy, risk, sc in buy_candidates:
+    if max_pos_allowed > 0 and slots_free >= 0.5 and cash > 5_000_000.0 and ranked_candidates:
+        n_leader_open = sum(1 for p in surviving_positions if str(p.get("entry_type") or "f5") == "leader")
+        for cand_kind, (_, code, reason, feat, idx, base, wy, risk, sc) in zip(ranked_kinds, ranked_candidates):
             if slots_free < 0.5:
                 break
+            if any(p["code"] == code for p in surviving_positions):
+                continue
+            is_leader_cand = cand_kind == "leader"
             is_part2_cand = sc.current_phase.endswith("(Re-Accum)")
-            alloc_slot = _estimate_alloc_slot(is_up_regime, sc.score_total, slots_free, is_part2=is_part2_cand)
+            if is_leader_cand:
+                if n_leader_open >= rules.leader_slots or _is_eod_ceiling_locked(feat, idx):
+                    continue
+                alloc_slot = 1.0 if slots_free >= 1.0 else 0.5
+            elif rules.flat_slot_sizing:
+                alloc_slot = 1.0 if slots_free >= 1.0 else 0.5
+            else:
+                alloc_slot = _estimate_alloc_slot(is_up_regime, sc.score_total, slots_free, is_part2=is_part2_cand)
             target_alloc = min(nav_now * pos_weight * alloc_slot, cash / (1.0 + config.buy_fee_rate))
             target_alloc = min(target_alloc, risk.adtv20_vnd * config.max_adtv_participation)
             px_adj = float(feat.close[idx])
@@ -983,11 +1227,16 @@ def _step_day_portfolio(
             slots_free = round(slots_free - alloc_slot, 2)
             slot_note = f" [{alloc_slot:g} suất]" if alloc_slot != 1.0 else ""
             full_entry_reason = f"{reason}{slot_note}"
-            stop_px = max(risk.invalidation_price, px_adj * (1.0 - rules.max_stop_loss_pct))
-            target_px = max(risk.target_low, px_adj * (1.0 + eff_min_target))
-
-            is_s2_buy = sc.current_phase.endswith("(Re-Accum)")
-            entry_disp_phase = "GĐ2 • Phase D" if is_s2_buy else "GĐ1 • Phase D"
+            if is_leader_cand:
+                stop_px = px_adj * (1.0 - rules.leader_stop_loss_pct)
+                target_px = 0.0  # Leader has no fixed target: rides trend until trailing / MA50 exit
+                entry_disp_phase = "Leader dẫn dắt"
+                n_leader_open += 1
+            else:
+                stop_px = max(risk.invalidation_price, px_adj * (1.0 - rules.max_stop_loss_pct))
+                target_px = max(risk.target_low, px_adj * (1.0 + eff_min_target))
+                is_s2_buy = sc.current_phase.endswith("(Re-Accum)")
+                entry_disp_phase = "GĐ2 • Phase D" if is_s2_buy else "GĐ1 • Phase D"
             surviving_positions.append(asdict(OpenPosition(
                 code=code, sector=sc.sector, entry_date=date_str,
                 entry_adj_price=round(px_adj, 2), entry_raw_price=round(px_raw, 2),
@@ -1000,6 +1249,7 @@ def _step_day_portfolio(
                 unrealized_pnl_vnd=round(-buy_fee, 0),
                 unrealized_pnl_pct=round((-buy_fee / total_cost_vnd) * 100.0, 2),
                 last_updated=date_str, slot_weight=alloc_slot,
+                entry_type="leader" if is_leader_cand else "f5",
             )))
             action_log.append(asdict(TradeActionLog(
                 date=date_str, action="BUY", code=code, price=round(px_adj, 2), raw_price=round(px_raw, 2),
@@ -1101,7 +1351,7 @@ def summarize_paper_ledger(ledger: Dict[str, Any]) -> Dict[str, Any]:
 
 def _new_empty_ledger(start_date: str, rules: PaperTradingRules) -> Dict[str, Any]:
     return {
-        "strategy_version": STRATEGY_VERSION,
+        "strategy_version": _strategy_version(rules),
         "start_date": start_date,
         "last_processed_date": "",
         "provisional_date": "",
@@ -1116,6 +1366,223 @@ def _new_empty_ledger(start_date: str, rules: PaperTradingRules) -> Dict[str, An
         "nav_history": [],
         "cooldowns": {},
     }
+
+
+def _reconcile_day_metrics_only(
+    ledger: Dict[str, Any],
+    date_str: str,
+    cleaned: CleanedMarketData,
+    features: Dict[str, StockFeatureSeries],
+    config: ScannerConfig,
+    rules: PaperTradingRules,
+    listed_only: bool = True,
+    pre_snap: Optional[Dict[str, Any]] = None,
+    strip_atc_tags: bool = True,
+) -> Dict[str, Any]:
+    """Update settled prices, P&L, cash & NAV on date_str WITHOUT placing/cancelling new trades (15:30 EOD rule)."""
+    open_positions: List[Dict[str, Any]] = list(ledger.get("open_positions", []))
+    closed_trades: List[Dict[str, Any]] = list(ledger.get("closed_trades", []))
+    action_log: List[Dict[str, Any]] = list(ledger.get("action_log", []))
+    cash = float(ledger.get("cash_vnd", rules.initial_capital_vnd))
+
+    req_codes = {p["code"] for p in open_positions}
+    req_codes.update(str(t["code"]) for t in closed_trades if str(t.get("exit_date") or "") == date_str)
+    req_codes.update(str(a["code"]) for a in action_log if str(a.get("date") or "") == date_str)
+
+    mkt_ctx, eval_map = _build_day_eval_map(
+        date_str, cleaned, features, config, rules,
+        required_codes=req_codes, listed_only=listed_only, held_only=True,
+    )
+    eff_ctx = resolve_effective_market_context(mkt_ctx, rules)
+    is_eff_uptrend = eff_ctx.vnindex_regime == "UPTREND"
+    eff_trail_trigger = rules.trailing_trigger_pct_uptrend if is_eff_uptrend else rules.trailing_trigger_pct
+    eff_min_target = rules.min_target_pct_uptrend if is_eff_uptrend else rules.min_target_pct
+    pre_pos_by_code = {
+        str(p["code"]): p for p in (pre_snap.get("open_positions", []) if isinstance(pre_snap, dict) else [])
+    }
+
+    def _clean_reason(text: Any) -> str:
+        s = str(text or "")
+        return s.replace("[Tạm ATC 14:30] ", "").replace("[Tạm ATC 14:30]", "").strip() if strip_atc_tags else s
+
+    # 1. Reconcile fill prices of any SELLs already triggered today (e.g. at 14:30 ATC) without cancelling/adding sells
+    for ct in closed_trades:
+        if str(ct.get("exit_date") or "") != date_str:
+            continue
+        code = str(ct.get("code") or "")
+        ct["exit_reason"] = _clean_reason(ct.get("exit_reason"))
+        ev = eval_map.get(code)
+        if ev is None:
+            continue
+        feat, idx, base, wy, _risk, sc = ev
+        new_px = float(feat.close[idx])
+        new_raw = float(feat.raw_close[idx])
+        shares = int(ct.get("shares") or 0)
+        if shares <= 0 or new_px <= 0:
+            continue
+
+        matched_act = next(
+            (
+                a for a in reversed(action_log)
+                if str(a.get("date") or "") == date_str
+                and a.get("action") == "SELL"
+                and str(a.get("code") or "") == code
+                and int(a.get("shares") or 0) == shares
+            ),
+            None,
+        )
+        old_val = float(matched_act["value_vnd"]) if matched_act is not None else float(shares) * float(ct["exit_adj_price"]) * 1000.0
+        old_fee = float(matched_act["fee_vnd"]) if matched_act is not None else old_val * (config.sell_fee_rate + config.sell_tax_rate)
+        old_net = old_val - old_fee
+        orig_cost_basis = old_net - float(ct.get("net_pnl_vnd") or 0.0)
+
+        new_val = float(shares) * new_px * 1000.0
+        new_fee = new_val * (config.sell_fee_rate + config.sell_tax_rate)
+        new_net = new_val - new_fee
+        cash += (new_net - old_net)
+        new_pnl_vnd = new_net - orig_cost_basis
+        new_pnl_pct = (new_pnl_vnd / max(orig_cost_basis, 1.0)) * 100.0
+
+        ct["exit_adj_price"] = round(new_px, 2)
+        ct["exit_raw_price"] = round(new_raw, 2)
+        ct["net_pnl_vnd"] = round(new_pnl_vnd, 0)
+        ct["net_pnl_pct"] = round(new_pnl_pct, 2)
+        ct["is_win"] = bool(new_pnl_vnd > 0)
+        if matched_act is not None:
+            st_num, c_phase, _d3, _md4 = _eval_4stage_for_pos(feat, idx, base, wy)
+            matched_act["price"] = round(new_px, 2)
+            matched_act["raw_price"] = round(new_raw, 2)
+            matched_act["value_vnd"] = round(new_val, 0)
+            matched_act["fee_vnd"] = round(new_fee, 0)
+            matched_act["score"] = sc.score_total
+            matched_act["phase"] = f"GĐ{st_num} • {c_phase}"
+            matched_act["reason"] = _clean_reason(matched_act.get("reason"))
+            matched_act["pnl_pct"] = round(new_pnl_pct, 2)
+
+    # 2. Reconcile fill prices of any BUYs opened at 14:30 ATC & mark-to-market all held positions cleanly
+    for pos in open_positions:
+        code = str(pos.get("code") or "")
+        pos["entry_reason"] = _clean_reason(pos.get("entry_reason"))
+        ev = eval_map.get(code)
+        if ev is None:
+            continue
+        feat, idx, base, wy, risk, sc = ev
+        day_is_new = str(pos.get("last_updated") or "") != date_str
+        if day_is_new:
+            _reconcile_ex_date_adjustment(pos, feat)
+            pos["bars_held"] = int(pos.get("bars_held") or 0) + 1
+            pos["earliest_sell_bar_left"] = max(0, rules.min_hold_bars_t_plus - int(pos["bars_held"]))
+
+        st_num, c_phase, _d3, _md4 = _eval_4stage_for_pos(feat, idx, base, wy)
+        disp_phase = f"GĐ{st_num} • {c_phase}"
+        cur_adj = float(feat.close[idx])
+        cur_raw = float(feat.raw_close[idx])
+
+        if str(pos.get("entry_date") or "") == date_str and cur_adj > 0:
+            old_cost = float(pos.get("cost_basis_vnd") or 0.0)
+            shares = int(pos.get("shares") or 0)
+            unit_cost = cur_adj * 1000.0 * (1.0 + config.buy_fee_rate)
+            avail_cash = cash + old_cost
+            if shares * unit_cost > avail_cash and unit_cost > 0:
+                shares = (int(avail_cash / unit_cost) // rules.lot_size) * rules.lot_size
+            new_gross = float(shares) * cur_adj * 1000.0
+            new_fee = new_gross * config.buy_fee_rate
+            new_cost = new_gross + new_fee
+            cash = avail_cash - new_cost
+
+            pos["shares"] = shares
+            pos["entry_adj_price"] = round(cur_adj, 2)
+            pos["entry_raw_price"] = round(cur_raw, 2)
+            pos["cost_basis_vnd"] = round(new_cost, 0)
+            pos["entry_fee_vnd"] = round(new_fee, 0)
+            pos["entry_score"] = sc.score_total
+            if str(pos.get("entry_type") or "f5") == "leader":
+                pos["stop_price"] = round(cur_adj * (1.0 - rules.leader_stop_loss_pct), 2)
+                pos["target_price"] = 0.0
+            else:
+                pos["stop_price"] = round(max(risk.invalidation_price, cur_adj * (1.0 - rules.max_stop_loss_pct)), 2)
+                pos["target_price"] = round(max(risk.target_low, cur_adj * (1.0 + eff_min_target)), 2)
+            pos["peak_adj_price"] = round(cur_adj, 2)
+
+            buy_act = next(
+                (
+                    a for a in reversed(action_log)
+                    if str(a.get("date") or "") == date_str and a.get("action") == "BUY" and str(a.get("code") or "") == code
+                ),
+                None,
+            )
+            if buy_act is not None:
+                buy_act["price"] = round(cur_adj, 2)
+                buy_act["raw_price"] = round(cur_raw, 2)
+                buy_act["shares"] = shares
+                buy_act["value_vnd"] = round(new_gross, 0)
+                buy_act["fee_vnd"] = round(new_fee, 0)
+                buy_act["score"] = sc.score_total
+                buy_act["reason"] = _clean_reason(buy_act.get("reason"))
+        else:
+            pre_pos = pre_pos_by_code.get(code)
+            base_peak = float(pre_pos["peak_adj_price"]) if pre_pos is not None else float(pos.get("peak_adj_price") or cur_adj)
+            pos["peak_adj_price"] = round(max(base_peak, cur_adj), 2)
+            entry_adj = float(pos.get("entry_adj_price") or cur_adj)
+            peak_ret = (float(pos["peak_adj_price"]) / entry_adj - 1.0) if entry_adj > 0 else 0.0
+            if str(pos.get("entry_type") or "f5") == "leader":
+                # Leader: fixed stop, no F5 trailing floor; keep consecutive below-MA50 counter causal per session
+                ld_ma50 = float(feat.ma50[idx])
+                below = bool(not np.isnan(ld_ma50) and cur_adj < ld_ma50)
+                if pre_pos is not None:
+                    base_cnt = int(pre_pos.get("below_ma_count") or 0)
+                    pos["below_ma_count"] = base_cnt + 1 if below else 0
+                elif day_is_new:
+                    pos["below_ma_count"] = int(pos.get("below_ma_count") or 0) + 1 if below else 0
+            elif pre_pos is not None and not pos.get("partial_tp_taken", False):
+                base_trail = bool(pre_pos.get("trailing_active", False))
+                base_stop = float(pre_pos.get("stop_price") or pos.get("stop_price") or 0.0)
+                pos["trailing_active"] = bool(base_trail or peak_ret >= eff_trail_trigger)
+                if pos["trailing_active"]:
+                    pos["stop_price"] = round(max(base_stop, entry_adj * (1.0 + rules.trailing_profit_floor_pct)), 2)
+                else:
+                    pos["stop_price"] = round(base_stop, 2)
+            elif peak_ret >= eff_trail_trigger:
+                pos["trailing_active"] = True
+                if not pos.get("partial_tp_taken", False):
+                    pos["stop_price"] = round(max(float(pos["stop_price"]), entry_adj * (1.0 + rules.trailing_profit_floor_pct)), 2)
+
+        pos["current_adj_price"] = round(cur_adj, 2)
+        pos["current_raw_price"] = round(cur_raw, 2)
+        pos["current_score"] = sc.score_total
+        pos["current_phase"] = disp_phase
+        pos["last_updated"] = date_str
+        gross_val_vnd = float(pos["shares"]) * cur_adj * 1000.0
+        exit_fee_est = gross_val_vnd * (config.sell_fee_rate + config.sell_tax_rate)
+        pos["unrealized_pnl_vnd"] = round(gross_val_vnd - exit_fee_est - float(pos["cost_basis_vnd"]), 0)
+        pos["unrealized_pnl_pct"] = round((pos["unrealized_pnl_vnd"] / max(float(pos["cost_basis_vnd"]), 1.0)) * 100.0, 2)
+
+    if strip_atc_tags:
+        for act in action_log:
+            if str(act.get("date") or "") == date_str:
+                act["reason"] = _clean_reason(act.get("reason"))
+
+    holdings_mv_end = sum(float(p["shares"]) * float(p["current_adj_price"]) * 1000.0 for p in open_positions)
+    nav_end = cash + holdings_mv_end
+    nav_history: List[Dict[str, Any]] = [x for x in ledger.get("nav_history", []) if str(x.get("time") or "") != date_str]
+    nav_history.append({
+        "time": date_str,
+        "nav_vnd": round(nav_end, 0),
+        "nav_index": round((nav_end / float(ledger["initial_capital_vnd"])) * 100.0, 2),
+        "vnindex": round(mkt_ctx.vnindex_close, 2),
+        "cash_vnd": round(cash, 0),
+        "positions_count": len(open_positions),
+        "regime": eff_ctx.vnindex_regime,
+        "raw_regime": mkt_ctx.vnindex_regime,
+    })
+
+    ledger["last_processed_date"] = date_str
+    ledger["cash_vnd"] = round(cash, 0)
+    ledger["open_positions"] = open_positions
+    ledger["closed_trades"] = closed_trades
+    ledger["action_log"] = action_log
+    ledger["nav_history"] = nav_history
+    return ledger
 
 
 def _strip_provisional_meta(ledger: Dict[str, Any]) -> Dict[str, Any]:
@@ -1137,30 +1604,44 @@ def update_live_paper_trading(
     macro_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
     mkt_dist_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
     session_mode: str = "EOD_FINAL",
+    ledger_name: str = "live",
 ) -> Dict[str, Any]:
-    """Load persistent paper ledger supporting provisional 14:30 ATC execution & 15:30 EOD reconciliation."""
+    """Load persistent ledger: Bot trades at 14:30 ATC (with macro M9); 15:30 EOD updates metrics/prices only."""
     base_dir = ledger_dir or (config.base_dir / "paper_trading")
     base_dir.mkdir(parents=True, exist_ok=True)
-    ledger_path = base_dir / "live_ledger.json"
-    trades_csv_path = base_dir / "live_trades.csv"
+    ledger_path = base_dir / f"{ledger_name}_ledger.json"
+    trades_csv_path = base_dir / f"{ledger_name}_trades.csv"
 
     vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= cleaned.latest_date]
-    latest_date = cleaned.latest_date
-    norm_mode = "ATC_PROVISIONAL" if str(session_mode).upper().startswith("ATC") else "EOD_FINAL"
+    latest_date = vni_dates[-1] if vni_dates else cleaned.latest_date
+    raw_mode = str(session_mode or "EOD_FINAL").upper().strip()
+    if raw_mode.startswith("ATC"):
+        norm_mode = "ATC_PROVISIONAL"
+    elif "WAIT" in raw_mode or "PREVIEW" in raw_mode or raw_mode.startswith("INTRADAY"):
+        norm_mode = "INTRADAY_WAIT_ATC"
+    else:
+        norm_mode = "EOD_FINAL"
 
     existing_ledger = None
     if ledger_path.exists():
         loaded = json.loads(ledger_path.read_text(encoding="utf-8"))
-        if loaded.get("strategy_version") == STRATEGY_VERSION:
+        if loaded.get("strategy_version") == _strategy_version(rules):
             existing_ledger = loaded
 
     if existing_ledger is not None:
         ledger = existing_ledger
         prov_date = str(ledger.get("provisional_date") or "")
+        prov_sess = str(ledger.get("provisional_session") or "")
         pre_snap = ledger.get("pre_provisional_snapshot")
-        # Roll back provisional snapshot before recomputing provisional ATC (14:30) or settling EOD (15:30)
+        # Roll back provisional snapshot ONLY before ATC trading or un-traded preview (15:30 keeps 14:30 ATC trades intact!)
         if isinstance(pre_snap, dict) and prov_date and prov_date <= latest_date:
-            ledger = copy.deepcopy(pre_snap)
+            if norm_mode == "ATC_PROVISIONAL" or (prov_sess != "ATC_1430" and norm_mode in ("INTRADAY_WAIT_ATC", "EOD_FINAL")):
+                ledger = copy.deepcopy(pre_snap)
+                pre_snap_active: Optional[Dict[str, Any]] = None
+            else:
+                pre_snap_active = pre_snap
+        else:
+            pre_snap_active = None
         last_done = str(ledger.get("last_processed_date") or "")
         pending_dates = [d for d in vni_dates if d > last_done and d <= latest_date]
     else:
@@ -1171,31 +1652,33 @@ def update_live_paper_trading(
             sim_dates = [latest_date]
         ledger = _new_empty_ledger(start_date=sim_dates[0], rules=rules)
         pending_dates = sim_dates
+        prov_date = ""
+        prov_sess = ""
+        pre_snap_active = None
 
-    if rules.enable_macro_m9 and macro_by_date is None and pending_dates:
+    if rules.enable_macro_m9 and macro_by_date is None:
         macro_by_date = build_macro_m9_map(
             vni_dates,
             cache_dir=config.cache_dir,
-            force_refresh_latest=True,
+            force_refresh_latest=(norm_mode == "ATC_PROVISIONAL" or bool(pending_dates)),
         )
     if rules.enable_part3_market_guard and mkt_dist_by_date is None and pending_dates:
         mkt_dist_by_date = build_market_distribution_map(cleaned.vnindex_df)
 
     prior_snap_for_prov: Optional[Dict[str, Any]] = None
-    for d_str in pending_dates:
-        if norm_mode == "ATC_PROVISIONAL" and d_str == latest_date:
-            prior_snap_for_prov = _strip_provisional_meta(ledger)
-        ledger = _step_day_portfolio(
-            ledger, d_str, cleaned, features, config, rules,
-            listed_only=True, macro_by_date=macro_by_date, mkt_dist_by_date=mkt_dist_by_date,
-        )
-
     if norm_mode == "ATC_PROVISIONAL":
+        for d_str in pending_dates:
+            if d_str == latest_date:
+                prior_snap_for_prov = _strip_provisional_meta(ledger)
+            ledger = _step_day_portfolio(
+                ledger, d_str, cleaned, features, config, rules,
+                listed_only=True, macro_by_date=macro_by_date, mkt_dist_by_date=mkt_dist_by_date,
+            )
         if prior_snap_for_prov is not None:
             ledger["provisional_date"] = latest_date
             ledger["provisional_session"] = "ATC_1430"
             ledger["provisional_note_vi"] = (
-                f"Đang tạm khớp phiên ATC ngày {latest_date} — sẽ tự sửa khớp đúng giá đóng cửa EOD lúc 15:30"
+                f"Bot đã quét vĩ mô & chạy giao dịch phiên ATC ngày {latest_date} — lúc 15:30 sẽ chỉ cập nhật số liệu chốt phiên"
             )
             ledger["pre_provisional_snapshot"] = prior_snap_for_prov
             for pos in ledger.get("open_positions", []):
@@ -1208,13 +1691,55 @@ def update_live_paper_trading(
             ledger.setdefault("provisional_date", "")
             ledger["provisional_session"] = "ATC_1430"
             ledger["provisional_note_vi"] = (
-                f"Đã chốt phiên {latest_date} trước đó; đang theo dõi tín hiệu ATC trong phiên"
+                f"Đã xử lý phiên {latest_date} trước đó; đang hiển thị tín hiệu ATC trong phiên"
             )
             ledger["pre_provisional_snapshot"] = None
+    elif norm_mode == "INTRADAY_WAIT_ATC":
+        for d_str in pending_dates:
+            if d_str < latest_date:
+                ledger = _step_day_portfolio(
+                    ledger, d_str, cleaned, features, config, rules,
+                    listed_only=True, macro_by_date=macro_by_date, mkt_dist_by_date=mkt_dist_by_date,
+                )
+            else:
+                prior_snap_for_prov = _strip_provisional_meta(ledger)
+                ledger = _reconcile_day_metrics_only(
+                    ledger, latest_date, cleaned, features, config, rules,
+                    listed_only=True, pre_snap=prior_snap_for_prov, strip_atc_tags=False,
+                )
+        if prior_snap_for_prov is None and str(ledger.get("last_processed_date") or "") == latest_date:
+            # Update preview prices cleanly without losing existing pre_provisional_snapshot
+            ledger = _reconcile_day_metrics_only(
+                ledger, latest_date, cleaned, features, config, rules,
+                listed_only=True, pre_snap=pre_snap_active, strip_atc_tags=False,
+            )
+            prior_snap_for_prov = pre_snap_active
+        keep_atc_tag = prov_sess == "ATC_1430" and prov_date == latest_date
+        ledger["provisional_date"] = latest_date
+        ledger["provisional_session"] = "ATC_1430" if keep_atc_tag else "INTRADAY_WAIT_ATC"
+        ledger["provisional_note_vi"] = (
+            f"Bot đã khớp phiên ATC ngày {latest_date} — 15:30 sẽ cập nhật giá chốt phiên (không mở/đóng lệnh mới)"
+            if keep_atc_tag
+            else f"Đang theo dõi trong phiên {latest_date} (chỉ cập nhật giá xem trước) — Bot sẽ giao dịch lúc 14:30 ATC & sửa số liệu lúc 15:30"
+        )
+        ledger["pre_provisional_snapshot"] = prior_snap_for_prov
     else:
+        # 15:30 EOD_FINAL: Catch up missed past historical days (< latest_date), then on latest_date ONLY update metrics (NO new BUY/SELL)
+        for d_str in pending_dates:
+            if d_str < latest_date:
+                ledger = _step_day_portfolio(
+                    ledger, d_str, cleaned, features, config, rules,
+                    listed_only=True, macro_by_date=macro_by_date, mkt_dist_by_date=mkt_dist_by_date,
+                )
+        ledger = _reconcile_day_metrics_only(
+            ledger, latest_date, cleaned, features, config, rules,
+            listed_only=True, pre_snap=pre_snap_active, strip_atc_tags=True,
+        )
         ledger["provisional_date"] = ""
         ledger["provisional_session"] = "EOD_1530"
-        ledger["provisional_note_vi"] = f"Đã chốt & đối chiếu chuẩn giá đóng cửa EOD ngày {latest_date}"
+        ledger["provisional_note_vi"] = (
+            f"Đã sửa & cập nhật số liệu chốt phiên EOD ngày {latest_date} lúc 15:30 (Bot không giao dịch ở 15:30)"
+        )
         ledger["pre_provisional_snapshot"] = None
 
     ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1226,7 +1751,7 @@ def update_live_paper_trading(
     trades_df = pd.DataFrame(ledger["closed_trades"]) if ledger["closed_trades"] else pd.DataFrame(columns=trade_cols)
     trades_df.to_csv(trades_csv_path, index=False, encoding="utf-8-sig")
 
-    actions_csv_path = base_dir / "live_actions.csv"
+    actions_csv_path = base_dir / f"{ledger_name}_actions.csv"
     action_cols = [
         "date", "action", "code", "price", "raw_price", "shares", "value_vnd",
         "fee_vnd", "score", "phase", "reason", "pnl_pct",
@@ -1266,13 +1791,18 @@ def build_paper_trading_payload(
     force_recompute_shadow: bool = False,
     macro_by_date: Optional[Dict[str, Dict[str, Any]]] = None,
     session_mode: str = "EOD_FINAL",
+    include_candidate: bool = True,
 ) -> Dict[str, Any]:
-    """Return unified persistent paper trading payload (V4.1 F5 strategy + provisional ATC / EOD state)."""
+    """Return unified persistent paper trading payload (V4.1 F5 bot + W1c parallel candidate + provisional ATC / EOD state)."""
     del force_recompute_shadow
     vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= cleaned.latest_date]
     mkt_dist = build_market_distribution_map(cleaned.vnindex_df)
     if macro_by_date is None and rules.enable_macro_m9:
-        macro_by_date = build_macro_m9_map(vni_dates, cache_dir=config.cache_dir)
+        macro_by_date = build_macro_m9_map(
+            vni_dates,
+            cache_dir=config.cache_dir,
+            force_refresh_latest=str(session_mode).upper().startswith("ATC"),
+        )
 
     live_ledger = update_live_paper_trading(
         cleaned, features, config, rules, ledger_dir=ledger_dir,
@@ -1283,6 +1813,44 @@ def build_paper_trading_payload(
     latest_d = cleaned.latest_date
     latest_mkt_dist = mkt_dist.get(latest_d, {})
     latest_macro = (macro_by_date or {}).get(latest_d, {})
+
+    candidate_block: Optional[Dict[str, Any]] = None
+    if include_candidate:
+        cand_rules = W1C_PAPER_RULES
+        cand_ledger = update_live_paper_trading(
+            cleaned, features, config, cand_rules, ledger_dir=ledger_dir,
+            macro_by_date=macro_by_date, mkt_dist_by_date=mkt_dist,
+            session_mode=session_mode, ledger_name="w1c",
+        )
+        candidate_block = {
+            "name": "W1c",
+            "rules": {
+                "strategy_version": _strategy_version(cand_rules),
+                "description_vi": (
+                    "F5 giữ nguyên chế độ thị trường & bộ lọc; mỗi mã cố định 25% NAV; thêm 1 slot Leader "
+                    "(top 30 thanh khoản khớp lệnh, RS 120 phiên ≥ 80, giá > MA20, MA50 > MA200)"
+                ),
+                "max_positions_normal": cand_rules.max_positions,
+                "max_positions_sideways": cand_rules.max_positions_sideways,
+                "max_weight_normal_pct": round(cand_rules.max_weight_normal * 100, 0),
+                "flat_slot_sizing": cand_rules.flat_slot_sizing,
+                "leader_slots": cand_rules.leader_slots,
+                "leader_top_liquidity": cand_rules.leader_top_liquidity,
+                "leader_min_val20_bn": round(cand_rules.leader_min_val20_vnd / 1e9, 1),
+                "leader_min_rank_120d": cand_rules.leader_min_rank_120d,
+                "leader_stop_loss_pct": round(cand_rules.leader_stop_loss_pct * 100, 1),
+                "leader_trailing_pct": round(cand_rules.leader_trailing_pct * 100, 1),
+                "leader_exit_below_ma50_days": cand_rules.leader_exit_below_ma50_days,
+            },
+            "live": {
+                "summary": summarize_paper_ledger(cand_ledger),
+                "provisional_date": str(cand_ledger.get("provisional_date") or ""),
+                "provisional_session": str(cand_ledger.get("provisional_session") or "EOD_1530"),
+                "open_positions": cand_ledger["open_positions"],
+                "closed_trades": list(reversed(cand_ledger["closed_trades"])),
+                "action_log": list(reversed(cand_ledger["action_log"])),
+            },
+        }
 
     return {
         "rules": {
@@ -1332,6 +1900,9 @@ def build_paper_trading_payload(
             "part3_market_max_positions": rules.part3_market_max_positions,
             "market_part3_dist_days": int(latest_mkt_dist.get("dist_days_20", 0)),
             "market_part3_warning_today": bool(latest_mkt_dist.get("market_part3_warning", False)),
+            "enable_dividend_buy_guard": rules.enable_dividend_buy_guard,
+            "dividend_guard_start_date": rules.dividend_guard_start_date,
+            "dividend_guard_lookahead_days": rules.dividend_guard_lookahead_days,
             "provisional_date": str(live_ledger.get("provisional_date") or ""),
             "provisional_session": str(live_ledger.get("provisional_session") or "EOD_1530"),
             "provisional_note_vi": str(live_ledger.get("provisional_note_vi") or ""),
@@ -1345,4 +1916,5 @@ def build_paper_trading_payload(
             "closed_trades": list(reversed(live_ledger["closed_trades"])),
             "action_log": list(reversed(live_ledger["action_log"])),
         },
+        "candidate": candidate_block,
     }

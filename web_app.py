@@ -195,7 +195,10 @@ class ScannerService:
             # Macro & market distribution context
             vni_dates = [d for d in cleaned.vnindex_df["date"].astype(str).tolist() if d <= scan_date]
             eff_mode = str(bundle.audit_info.get("scan_mode") or "EOD_FINAL")
-            refresh_macro = bool(force_refresh or tail_refresh or scan_mode in ("atc", "eod"))
+            is_prov = bool(bundle.audit_info.get("is_provisional", False))
+            refresh_macro = bool(
+                force_refresh or tail_refresh or scan_mode in ("atc", "eod") or eff_mode in ("ATC_INTRADAY", "INTRADAY_WAIT_ATC")
+            )
             macro_by_date = build_macro_m9_map(
                 vni_dates,
                 cache_dir=self.config.cache_dir,
@@ -207,12 +210,18 @@ class ScannerService:
 
             # Load existing backtest summary & trades if present on disk
             self._load_cached_backtest(scan_date)
+            if eff_mode == "ATC_INTRADAY":
+                paper_session_mode = "ATC_PROVISIONAL"
+            elif is_prov or eff_mode == "INTRADAY_WAIT_ATC":
+                paper_session_mode = "INTRADAY_WAIT_ATC"
+            else:
+                paper_session_mode = "EOD_FINAL"
             self.paper_trading_payload = build_paper_trading_payload(
                 cleaned,
                 features,
                 self.config,
                 macro_by_date=macro_by_date,
-                session_mode=eff_mode,
+                session_mode=paper_session_mode,
             )
             self.atc_watchlist_payload = build_atc_buy_watchlist(
                 cleaned=cleaned,
@@ -668,14 +677,34 @@ class LocalMarketScheduler:
         except Exception:
             pass
 
-    def mark_run(self, mode_tag: str, trading_date: str, note: str = "") -> None:
+    def mark_run(
+        self,
+        mode_tag: str,
+        trading_date: str,
+        note: str = "",
+        at_dt: Optional[Any] = None,
+    ) -> None:
         with self._lock:
+            ref_dt = at_dt if at_dt is not None else now_ict()
+            hhmm = ref_dt.strftime("%H:%M")
+            today_str = ref_dt.date().isoformat()
+            in_past = trading_date < today_str
             if mode_tag == "atc":
-                self.last_atc_date = trading_date
-                self.last_event_note = note or f"Đã quét đầu phiên ATC ngày {trading_date} lúc {now_ict().strftime('%H:%M ICT')}"
+                if in_past or hhmm >= self.atc_time:
+                    self.last_atc_date = trading_date
+                    self.last_event_note = note or f"Đã quét đầu phiên ATC ngày {trading_date} lúc {hhmm} ICT"
+                else:
+                    self.last_event_note = (
+                        note or f"Đã quét thử/trong phiên ATC lúc {hhmm} ICT — lịch tự động vẫn sẽ chạy lúc {self.atc_time}"
+                    )
             elif mode_tag == "eod":
-                self.last_eod_date = trading_date
-                self.last_event_note = note or f"Đã quét chốt & sửa dữ liệu EOD ngày {trading_date} lúc {now_ict().strftime('%H:%M ICT')}"
+                if in_past or hhmm >= self.eod_time:
+                    self.last_eod_date = trading_date
+                    self.last_event_note = note or f"Đã quét sửa & chốt dữ liệu EOD ngày {trading_date} lúc {hhmm} ICT"
+                else:
+                    self.last_event_note = (
+                        note or f"Đã cập nhật dữ liệu trong phiên lúc {hhmm} ICT — hệ thống vẫn sẽ sửa chốt lúc {self.eod_time}"
+                    )
             self._save_state()
 
     def configure(self, enabled: bool, atc_time: Optional[str] = None, eod_time: Optional[str] = None) -> Dict[str, Any]:
@@ -736,6 +765,7 @@ class LocalMarketScheduler:
         cur_audit = (self.svc.bundle.audit_info if self.svc.bundle else {}) or {}
         is_prov_today = bool(cur_audit.get("is_provisional")) and str(cur_audit.get("latest_trading_date")) == today_str
 
+        atc_end = min(self.eod_time, "15:10")
         job_to_run: Optional[str] = None
         with self._lock:
             if self.running_job is not None:
@@ -743,7 +773,7 @@ class LocalMarketScheduler:
             if hhmm >= self.eod_time and (self.last_eod_date != today_str or is_prov_today):
                 job_to_run = "eod"
                 self.running_job = "eod"
-            elif self.atc_time <= hhmm < "15:00" and self.last_atc_date != today_str:
+            elif self.atc_time <= hhmm < atc_end and self.last_atc_date != today_str:
                 job_to_run = "atc"
                 self.running_job = "atc"
 
@@ -754,11 +784,11 @@ class LocalMarketScheduler:
             self.svc.initialize(force_refresh=False, tail_refresh=True, scan_mode=job_to_run)
             d_done = self.svc.cleaned.latest_date if self.svc.cleaned else today_str
             note = (
-                f"Tự động quét đầu phiên ATC ({hhmm} ICT) ngày {d_done}"
+                f"Tự động quét đầu phiên ATC ({hhmm} ICT) & vĩ mô M9 ngày {d_done}"
                 if job_to_run == "atc"
-                else f"Tự động chốt & sửa dữ liệu EOD ({hhmm} ICT) ngày {d_done}"
+                else f"Tự động sửa & chốt dữ liệu EOD ({hhmm} ICT) ngày {d_done} (Bot không giao dịch)"
             )
-            self.mark_run(job_to_run, today_str, note=note)
+            self.mark_run(job_to_run, today_str, note=note, at_dt=now_vn)
             return job_to_run
         except Exception as exc:  # noqa: BLE001
             with self._lock:
@@ -876,10 +906,11 @@ def api_rescan(req: ScanRequest) -> JSONResponse:
     now_vn = now_ict()
     eff_req_mode = mode
     if mode == "auto" and req.refresh:
-        eff_req_mode = "atc" if (now_vn.weekday() < 5 and now_vn.strftime("%H:%M") < "15:15") else "eod"
+        is_intraday_live = now_vn.weekday() < 5 and now_vn.strftime("%H:%M") < "15:15"
+        eff_req_mode = "auto" if is_intraday_live else "eod"
     service.initialize(force_refresh=False, tail_refresh=req.refresh or (eff_req_mode in ("atc", "eod")), scan_mode=eff_req_mode)
     if eff_req_mode in ("atc", "eod"):
-        scheduler.mark_run(eff_req_mode, now_vn.date().isoformat())
+        scheduler.mark_run(eff_req_mode, now_vn.date().isoformat(), at_dt=now_vn)
     return JSONResponse(_sanitize_for_json(service.get_overview()))
 
 
@@ -947,6 +978,10 @@ def api_export_csv(kind: str) -> FileResponse:
         path = service.config.base_dir / "paper_trading" / "live_trades.csv"
     elif kind == "paper-actions":
         path = service.config.base_dir / "paper_trading" / "live_actions.csv"
+    elif kind == "w1c-trades":
+        path = service.config.base_dir / "paper_trading" / "w1c_trades.csv"
+    elif kind == "w1c-actions":
+        path = service.config.base_dir / "paper_trading" / "w1c_actions.csv"
     elif kind == "atc-buy":
         path = service.config.output_dir / f"hose_atc_buy_{d}.csv"
     else:
