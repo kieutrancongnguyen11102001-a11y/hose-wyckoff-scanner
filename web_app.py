@@ -854,7 +854,17 @@ def index() -> HTMLResponse:
     html_file = WEB_DIR / "index.html"
     if not html_file.exists():
         raise HTTPException(status_code=500, detail="Frontend web/index.html missing")
-    return HTMLResponse(html_file.read_text(encoding="utf-8"))
+    html = html_file.read_text(encoding="utf-8")
+    css_file = STATIC_DIR / "styles.css"
+    js_file = STATIC_DIR / "app.js"
+    css_v = int(css_file.stat().st_mtime) if css_file.exists() else 1
+    js_v = int(js_file.stat().st_mtime) if js_file.exists() else 1
+    html = (
+        html
+        .replace("./static/styles.css", f"./static/styles.css?v={css_v}")
+        .replace("./static/app.js", f"./static/app.js?v={js_v}")
+    )
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/overview")
