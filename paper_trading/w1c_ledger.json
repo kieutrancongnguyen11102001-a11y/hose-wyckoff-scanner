@@ -4283,7 +4283,7 @@
       "time": "2026-12-17",
       "nav_vnd": 1378966737.0,
       "nav_index": 137.9,
-      "vnindex": 1648.35,
+      "vnindex": 1650.28,
       "cash_vnd": 1378966737.0,
       "positions_count": 0,
       "regime": "DOWNTREND",
@@ -4291,11 +4291,11 @@
     }
   ],
   "cooldowns": {
-    "VPL": 5
+    "VPL": 4
   },
   "provisional_date": "2026-12-17",
-  "provisional_session": "INTRADAY_WAIT_ATC",
-  "provisional_note_vi": "Đang theo dõi trong phiên 2026-12-17 (chỉ cập nhật giá xem trước) — Bot sẽ giao dịch lúc 14:30 ATC & sửa số liệu lúc 15:30",
+  "provisional_session": "ATC_1430",
+  "provisional_note_vi": "Bot đã quét vĩ mô & chạy giao dịch phiên ATC ngày 2026-12-17 — lúc 15:30 sẽ chỉ cập nhật số liệu chốt phiên",
   "pre_provisional_snapshot": {
     "strategy_version": "W1C-1",
     "start_date": "2026-01-05",
