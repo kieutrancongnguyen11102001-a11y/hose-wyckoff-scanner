@@ -3,9 +3,6 @@ name: Daily HOSE Wyckoff Scan & GitHub Pages Deploy
 on:
   push:
     branches: ["main", "master"]
-  schedule:
-    # 08:42 UTC = 15:42 ICT backup cron (off-peak minute; primary trigger via external cron -> workflow_dispatch at 15:37 ICT)
-    - cron: "42 8 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -49,32 +46,17 @@ jobs:
           restore-keys: |
             hose-cache-
 
-      - name: Run daily HOSE Wyckoff scan & OOS backtest
+      - name: Run manual HOSE Wyckoff scan (workflow_dispatch only)
+        if: github.event_name == 'workflow_dispatch'
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            python run_scanner.py --refresh
-          else
-            python run_scanner.py
-          fi
+          python run_scanner.py --refresh
 
       - name: Export static web bundle to ./site
         run: |
           python export_static.py --lookback 400
 
-      - name: Persist daily paper trading ledger
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add paper_trading/live_ledger.json paper_trading/live_trades.csv paper_trading/live_actions.csv
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: update daily HOSE paper trading ledger [skip ci]"
-            git pull --rebase origin "${{ github.ref_name }}" || true
-            git push origin "HEAD:${{ github.ref_name }}"
-          fi
-
       - name: Setup GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: configure-pages@v5
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3

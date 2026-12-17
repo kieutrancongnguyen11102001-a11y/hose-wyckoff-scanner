@@ -12,6 +12,10 @@ const state = {
   atcTab: "buy_ready",
   atcCollapsed: false,
   lastSeenScanTs: "",
+  liveEnabled: true,
+  liveLocked: false,
+  liveState: "INIT",
+  liveLastTick: "",
   expandedChart: false,
   charts: {
     main: null,
@@ -1403,6 +1407,160 @@ async function loadBacktestData() {
   renderBacktest(data);
 }
 
+function updateLivePill(data) {
+  const pill = document.getElementById("live-hose-pill");
+  if (!pill) return;
+  pill.classList.remove("is-live", "is-locked", "is-eod");
+  if (data && data.locked) {
+    pill.classList.add("is-locked");
+    const jobTag = data.running_job === "atc" ? "14:30 Wyckoff" : data.running_job === "eod" ? "15:30 EOD" : "Đang quét";
+    pill.innerHTML = `🔒 Khóa (${jobTag})`;
+    pill.title = data.lock_reason || "Đang khóa trạng thái để bot chạy phân tích Wyckoff";
+    return;
+  }
+  if (!state.liveEnabled) {
+    pill.innerHTML = `⏸ LIVE HOSE: TẮT`;
+    pill.title = "Bấm để bật lại cập nhật giá trực tiếp từ sàn HOSE";
+    return;
+  }
+  if (data && data.live_active) {
+    pill.classList.add("is-live");
+    const sessLbl = data.session_state === "LUNCH" ? "Nghỉ trưa" : (data.now_ict || "LIVE");
+    pill.innerHTML = `<span class="live-dot"></span> LIVE HOSE • ${sessLbl}`;
+    pill.title = `Đang nhảy giá trực tiếp từ SSI iBoard (${data.count || 0} mã) • Tự khóa lúc 14:30 & chốt EOD 15:30`;
+    return;
+  }
+  if (data && data.session_state === "EOD_SETTLED") {
+    pill.classList.add("is-eod");
+    pill.innerHTML = `✓ Đã chốt EOD`;
+    pill.title = "Đã chốt & sửa đúng số liệu EOD lúc 15:30";
+    return;
+  }
+  pill.innerHTML = `○ Sàn đóng cửa`;
+  pill.title = "Ngoài giờ giao dịch HOSE (09:00–15:00 T2–T6)";
+}
+
+function applyLiveQuotesToUI(data) {
+  if (!data || !data.quotes || !state.overview || !state.overview.all_stocks) return;
+  const quotes = data.quotes;
+
+  // 1. Update in-memory stock rows + visible DOM cells without destroying scroll/selection
+  for (const r of state.overview.all_stocks) {
+    const q = quotes[r.code];
+    if (!q) continue;
+    r.raw_close = q.p;
+    r.pct_change_1d = q.chg;
+    if (q.vr !== null && q.vr !== undefined) r.vol_ratio20 = q.vr;
+    if (q.bu !== null && q.bu !== undefined) r.ssi_bu_ratio_pct = q.bu;
+  }
+
+  const tbody = document.getElementById("screener-tbody");
+  if (tbody) {
+    tbody.querySelectorAll("tr[data-code]").forEach((tr) => {
+      const q = quotes[tr.dataset.code];
+      if (!q) return;
+      const tds = tr.children;
+      if (tds.length >= 9) {
+        tds[1].textContent = fmtNum(q.p);
+        tds[2].textContent = fmtSign(q.chg, 1);
+        tds[2].className = `mono ${q.chg >= 0 ? "pos" : "neg"}`;
+        if (q.vr !== null && q.vr !== undefined) {
+          tds[8].textContent = `${fmtNum(q.vr, 2)}x`;
+        }
+      }
+    });
+  }
+
+  const mobileWrap = document.getElementById("mobile-stock-cards");
+  if (mobileWrap) {
+    mobileWrap.querySelectorAll(".m-stock-card[data-code]").forEach((card) => {
+      const q = quotes[card.dataset.code];
+      if (!q) return;
+      const priceEl = card.querySelector(".m-card-price");
+      if (priceEl) {
+        priceEl.innerHTML = `${fmtNum(q.p)} <span class="${q.chg >= 0 ? "pos" : "neg"}" style="font-size:11px;">(${fmtSign(q.chg, 1)})</span>`;
+      }
+    });
+  }
+
+  // 2. Update active stock detail & live candlestick bar
+  if (state.currentCode && state.currentDetail && quotes[state.currentCode]) {
+    const q = quotes[state.currentCode];
+    const det = state.currentDetail;
+    det.summary.raw_close = q.p;
+    det.summary.pct_change_1d = q.chg;
+    if (q.bu !== null && q.bu !== undefined) det.summary.ssi_bu_ratio_latest = q.bu;
+
+    const detPriceEl = document.getElementById("det-price");
+    if (detPriceEl) detPriceEl.textContent = `${fmtNum(q.p)} đ`;
+    const detChgRsEl = document.getElementById("det-chg-rs");
+    if (detChgRsEl) {
+      const rs20 = det.summary.rs_20d_pct;
+      detChgRsEl.innerHTML =
+        `<span class="${q.chg >= 0 ? "pos" : "neg"}">1D: ${fmtSign(q.chg)}</span> • ` +
+        `<span class="${rs20 >= 0 ? "pos" : "neg"}">RS 20p: ${fmtSign(rs20)}</span>`;
+    }
+    const detBuEl = document.getElementById("det-ssi-bu");
+    if (detBuEl && q.bu !== null && q.bu !== undefined) {
+      detBuEl.textContent = `Mua chủ động ${q.bu}% (Live ${q.s || "HOSE"})`;
+    }
+
+    // Update or append today's candle on Lightweight Charts
+    if (state.charts.candle && state.charts.volHist && det.series && det.series.candles && det.series.candles.length) {
+      const liveDate = q.d || data.trading_date;
+      if (liveDate) {
+        const up = q.p >= q.o;
+        const bar = {
+          time: liveDate,
+          open: q.o,
+          high: Math.max(q.h, q.p, q.o),
+          low: Math.min(q.l, q.p, q.o),
+          close: q.p,
+          volume: q.v,
+          pct_change: q.chg,
+        };
+        const volBar = {
+          time: liveDate,
+          value: q.v,
+          color: up ? "rgba(16, 185, 129, 0.55)" : "rgba(244, 63, 94, 0.55)",
+        };
+        const candles = det.series.candles;
+        const lastC = candles[candles.length - 1];
+        if (lastC && lastC.time === liveDate) {
+          candles[candles.length - 1] = bar;
+          state.candleByTime.set(liveDate, bar);
+          state.charts.candle.update(bar);
+          state.charts.volHist.update(volBar);
+        } else if (lastC && liveDate > lastC.time) {
+          candles.push(bar);
+          state.dateToLogical.set(liveDate, candles.length - 1);
+          state.candleByTime.set(liveDate, bar);
+          state.charts.candle.update(bar);
+          state.charts.volHist.update(volBar);
+        }
+      }
+    }
+  }
+}
+
+async function syncOverviewAndCurrentStock(toastMsg) {
+  const ovResp = await fetch("/api/overview", { cache: "no-store" });
+  if (!ovResp.ok) return;
+  const newOv = await ovResp.json();
+  state.paper = null;
+  renderOverview(newOv);
+  if (state.currentCode) {
+    try {
+      await selectStock(state.currentCode);
+    } catch (_) {}
+  }
+  const paperTabActive = document.getElementById("tab-paper")?.classList.contains("active");
+  if (paperTabActive) {
+    loadPaperTradingData();
+  }
+  if (toastMsg) showToast(toastMsg, 5000);
+}
+
 function updateSchedulerControls(sched) {
   const pill = document.getElementById("scheduler-pill");
   const noteEl = document.getElementById("atc-sched-note");
@@ -1623,7 +1781,10 @@ function wireEvents() {
       renderOverview(ov);
       const sessTag = (ov.session_status && ov.session_status.is_provisional) ? "Tạm tính ATC" : "Chốt chuẩn EOD";
       const buyCnt = (ov.atc_watchlist && ov.atc_watchlist.buy_ready_count) || 0;
-      showToast(`Hoàn tất (${sessTag} • ${ov.stats.evaluated_count} mã • ${buyCnt} mã đạt chuẩn MUA ATC)`, 5000);
+      const gitMsg = ov.session_status && ov.session_status.git_sync && ov.session_status.git_sync.message
+        ? ` • ${ov.session_status.git_sync.message}`
+        : "";
+      showToast(`Hoàn tất (${sessTag} • ${ov.stats.evaluated_count} mã • ${buyCnt} mã đạt chuẩn MUA ATC)${gitMsg}`, 6000);
     } catch (e) {
       showToast(`Lỗi khi quét: ${e.message}`);
     } finally {
@@ -1721,10 +1882,12 @@ async function bootstrap() {
     const btnAtcEl = document.getElementById("btn-scan-atc");
     const btnEodEl = document.getElementById("btn-scan-eod");
     const schedPillEl = document.getElementById("scheduler-pill");
+    const livePillEl = document.getElementById("live-hose-pill");
     const expAtcEl = document.getElementById("export-atc-link");
     if (btnAtcEl) btnAtcEl.style.display = "none";
     if (btnEodEl) btnEodEl.style.display = "none";
     if (schedPillEl) schedPillEl.style.display = "none";
+    if (livePillEl) livePillEl.style.display = "none";
     if (expAtcEl) expAtcEl.style.display = "none";
     document.getElementById("static-mode-badge").style.display = "inline-block";
     document.getElementById("bt-controls-row").style.display = "none";
@@ -1749,6 +1912,56 @@ async function bootstrap() {
         if (attempt === 0) showToast("Đang nạp dữ liệu HOSE vào bộ nhớ...", 8000);
         await new Promise((res) => setTimeout(res, 1500));
       }
+      // Live HOSE pill toggle
+      const livePill = document.getElementById("live-hose-pill");
+      if (livePill) {
+        livePill.addEventListener("click", () => {
+          state.liveEnabled = !state.liveEnabled;
+          updateLivePill({ locked: state.liveLocked, live_active: state.liveEnabled, session_state: state.liveState, now_ict: state.liveLastTick });
+          showToast(state.liveEnabled ? "Đã BẬT nhảy giá trực tiếp sàn HOSE" : "Đã TẠM DỪNG nhảy giá trực tiếp");
+        });
+      }
+
+      // Live HOSE ticker every 5s (auto-locks at 14:30 for Wyckoff bot, resumes after, settles EOD at 15:30)
+      const pollLiveHose = async () => {
+        try {
+          const lr = await fetch("/api/live-quotes", { cache: "no-store" });
+          if (!lr.ok) return;
+          const ldata = await lr.json();
+          const wasLocked = state.liveLocked;
+          state.liveLocked = Boolean(ldata.locked);
+          state.liveState = ldata.session_state || "CLOSED";
+          state.liveLastTick = ldata.now_ict || "";
+          updateLivePill(ldata);
+
+          if (ldata.locked && !wasLocked) {
+            showToast(ldata.lock_reason || "Đang khóa bảng giá để bot chạy suy đoán Wyckoff...", 6000);
+            return;
+          }
+          if (!ldata.locked && wasLocked) {
+            await syncOverviewAndCurrentStock(
+              ldata.session_state === "EOD_SETTLED"
+                ? "Đã sửa & chốt đúng số liệu EOD (15:30)!"
+                : "Bot Wyckoff 14:30 đã xong — Mở khóa & tiếp tục nhảy giá HOSE!"
+            );
+            return;
+          }
+          if (ldata.scan_timestamp_ict && state.lastSeenScanTs && ldata.scan_timestamp_ict !== state.lastSeenScanTs) {
+            state.lastSeenScanTs = ldata.scan_timestamp_ict;
+            await syncOverviewAndCurrentStock(
+              ldata.session_state === "EOD_SETTLED"
+                ? "Đã tự động cập nhật số liệu chuẩn EOD (15:30)"
+                : "Đã tự động đồng bộ kết quả quét mới"
+            );
+          }
+          if (!ldata.locked && ldata.live_active && state.liveEnabled) {
+            applyLiveQuotesToUI(ldata);
+          }
+        } catch (_) {}
+      };
+      setTimeout(pollLiveHose, 1500);
+      setInterval(pollLiveHose, 5000);
+
       // Background auto-sync every 25s when local scheduler completes 14:30 ATC or 15:30 EOD scan
       setInterval(async () => {
         try {
@@ -1758,13 +1971,9 @@ async function bootstrap() {
           if (sdata.scheduler) updateSchedulerControls(sdata.scheduler);
           if (sdata.scan_timestamp_ict && state.lastSeenScanTs && sdata.scan_timestamp_ict !== state.lastSeenScanTs) {
             state.lastSeenScanTs = sdata.scan_timestamp_ict;
-            const ovResp = await fetch("/api/overview", { cache: "no-store" });
-            if (ovResp.ok) {
-              const newOv = await ovResp.json();
-              state.paper = null;
-              renderOverview(newOv);
-              showToast(`Đã tự động cập nhật dữ liệu mới (${sdata.is_provisional ? "ATC 14:30" : "Chốt EOD 15:30"})`, 5000);
-            }
+            await syncOverviewAndCurrentStock(
+              `Đã tự động cập nhật dữ liệu mới (${sdata.is_provisional ? "ATC 14:30" : "Chốt EOD 15:30"})`
+            );
           }
         } catch (_) {}
       }, 25000);

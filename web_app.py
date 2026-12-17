@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import json
 import math
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -31,6 +32,7 @@ from cycle_and_phase_classifier import (
 )
 from data_cleaning import CleanedMarketData, clean_market_data
 from data_provider import HOSEDataProvider, MarketDataBundle, now_ict
+from git_sync import sync_scan_and_bot_to_git
 from indicator_engine import MarketContext, StockFeatureSeries, build_feature_universe, compute_market_context
 from macro_provider import build_macro_m9_map
 from paper_trader import build_paper_trading_payload
@@ -103,6 +105,17 @@ class ScannerService:
         self.atc_watchlist_payload: Optional[Dict[str, Any]] = None
         self.macro_by_date: Dict[str, Dict[str, Any]] = {}
         self.mkt_dist_by_date: Dict[str, Dict[str, Any]] = {}
+        self.manual_scan_job: Optional[str] = None
+        self._live_cache_ts: float = 0.0
+        self._live_cache_payload: Optional[Dict[str, Any]] = None
+        self.last_git_sync: Optional[Dict[str, Any]] = None
+
+    def sync_to_git(self, scan_mode: str = "auto") -> Dict[str, Any]:
+        """Commit & push scan outputs + paper trading bot ledgers to GitHub."""
+        scan_date = self.cleaned.latest_date if self.cleaned else now_ict().date().isoformat()
+        res = sync_scan_and_bot_to_git(self.config.base_dir, scan_date=scan_date, scan_mode=scan_mode)
+        self.last_git_sync = res
+        return res
 
     def start_background_init(self) -> None:
         """Warm up cached HOSE data in background so HTTP server binds port immediately."""
@@ -547,6 +560,7 @@ class ScannerService:
                     "provisional_session": str(pt_live.get("provisional_session") or "EOD_1530"),
                     "provisional_note_vi": str(pt_live.get("provisional_note_vi") or ""),
                     "scheduler": scheduler.get_status(),
+                    "git_sync": self.last_git_sync,
                 },
                 "atc_watchlist": self.atc_watchlist_payload,
                 "cleaning": self.cleaned.cleaning_stats,
@@ -789,10 +803,16 @@ class LocalMarketScheduler:
         try:
             self.svc.initialize(force_refresh=False, tail_refresh=True, scan_mode=job_to_run)
             d_done = self.svc.cleaned.latest_date if self.svc.cleaned else today_str
+            sync_fn = getattr(self.svc, "sync_to_git", None)
+            git_note = ""
+            if callable(sync_fn):
+                g_res = sync_fn(job_to_run)
+                if g_res and g_res.get("message"):
+                    git_note = f" • {g_res['message']}"
             note = (
-                f"Tự động quét đầu phiên ATC ({hhmm} ICT) & vĩ mô M9 ngày {d_done}"
+                f"Tự động quét đầu phiên ATC ({hhmm} ICT) & vĩ mô M9 ngày {d_done}{git_note}"
                 if job_to_run == "atc"
-                else f"Tự động sửa & chốt dữ liệu EOD ({hhmm} ICT) ngày {d_done} (Bot không giao dịch)"
+                else f"Tự động sửa & chốt dữ liệu EOD ({hhmm} ICT) ngày {d_done} (Bot không giao dịch){git_note}"
             )
             self.mark_run(job_to_run, today_str, note=note, at_dt=now_vn)
             return job_to_run
@@ -812,7 +832,7 @@ class LocalMarketScheduler:
 
         def _loop() -> None:
             # Wait briefly after app boot so startup initialization & unit tests finish cleanly first
-            while not self._stop_event.wait(20.0):
+            while not self._stop_event.wait(10.0):
                 self.check_and_run_due()
 
         self._thread = threading.Thread(target=_loop, name="local-hose-scheduler", daemon=True)
@@ -924,10 +944,21 @@ def api_rescan(req: ScanRequest) -> JSONResponse:
     if mode == "auto" and req.refresh:
         is_intraday_live = now_vn.weekday() < 5 and now_vn.strftime("%H:%M") < "15:15"
         eff_req_mode = "auto" if is_intraday_live else "eod"
-    service.initialize(force_refresh=False, tail_refresh=req.refresh or (eff_req_mode in ("atc", "eod")), scan_mode=eff_req_mode)
-    if eff_req_mode in ("atc", "eod"):
-        scheduler.mark_run(eff_req_mode, now_vn.date().isoformat(), at_dt=now_vn)
+    service.manual_scan_job = eff_req_mode
+    try:
+        service.initialize(force_refresh=False, tail_refresh=req.refresh or (eff_req_mode in ("atc", "eod")), scan_mode=eff_req_mode)
+        if eff_req_mode in ("atc", "eod"):
+            scheduler.mark_run(eff_req_mode, now_vn.date().isoformat(), at_dt=now_vn)
+        service.sync_to_git(eff_req_mode)
+    finally:
+        service.manual_scan_job = None
     return JSONResponse(_sanitize_for_json(service.get_overview()))
+
+
+@app.post("/api/git-sync")
+def api_git_sync() -> JSONResponse:
+    """Manually trigger git commit & push of scan outputs and trading bot ledgers."""
+    return JSONResponse(_sanitize_for_json(service.sync_to_git("manual")))
 
 
 @app.get("/api/atc-watchlist")
@@ -938,15 +969,156 @@ def api_atc_watchlist() -> JSONResponse:
 @app.get("/api/scheduler/status")
 def api_scheduler_status() -> JSONResponse:
     cur_audit = (service.bundle.audit_info if service.bundle else {}) or {}
+    sched_st = scheduler.get_status()
+    if not sched_st.get("running_job") and service.manual_scan_job:
+        sched_st["running_job"] = service.manual_scan_job
     return JSONResponse(
         _sanitize_for_json({
-            "scheduler": scheduler.get_status(),
+            "scheduler": sched_st,
             "is_provisional": bool(cur_audit.get("is_provisional", False)),
             "scan_mode": str(cur_audit.get("scan_mode") or "EOD_FINAL"),
             "scan_timestamp_ict": str(cur_audit.get("scan_timestamp_ict") or ""),
             "session_note_vi": str(cur_audit.get("session_note_vi") or ""),
+            "git_sync": service.last_git_sync,
         })
     )
+
+
+@app.get("/api/live-quotes")
+def api_live_quotes() -> JSONResponse:
+    """Return lightweight realtime HOSE quotes from SSI iBoard, or lock state during 14:30/15:30 bot runs."""
+    active_job = scheduler.running_job or service.manual_scan_job
+    now_vn = now_ict()
+    hhmm = now_vn.strftime("%H:%M")
+    today_str = now_vn.date().isoformat()
+    is_weekday = now_vn.weekday() < 5
+    cur_audit = (service.bundle.audit_info if service.bundle else {}) or {}
+    is_eod_settled = (
+        str(cur_audit.get("scan_mode") or "") == "EOD_FINAL"
+        and not bool(cur_audit.get("is_provisional", False))
+        and str(cur_audit.get("latest_trading_date") or "") == today_str
+    )
+
+    if active_job is not None:
+        if active_job == "atc":
+            reason = "Đang khóa trạng thái (14:30) — Bot quét giao dịch & chạy suy đoán Wyckoff..."
+        elif active_job == "eod":
+            reason = "Đang khóa trạng thái (15:30) — Bot sửa & chốt đúng số liệu EOD..."
+        else:
+            reason = "Đang khóa trạng thái — Hệ thống đang quét lại dữ liệu Wyckoff..."
+        return JSONResponse(
+            _sanitize_for_json({
+                "locked": True,
+                "running_job": active_job,
+                "lock_reason": reason,
+                "live_active": False,
+                "session_state": "LOCKED",
+                "now_ict": now_vn.strftime("%H:%M:%S"),
+                "scan_timestamp_ict": str(cur_audit.get("scan_timestamp_ict") or ""),
+                "quotes": {},
+            })
+        )
+
+    if not is_weekday or hhmm < "08:55" or hhmm >= "15:30" or is_eod_settled:
+        return JSONResponse(
+            _sanitize_for_json({
+                "locked": False,
+                "running_job": None,
+                "live_active": False,
+                "eod_settled": is_eod_settled,
+                "session_state": "EOD_SETTLED" if is_eod_settled else "CLOSED",
+                "now_ict": now_vn.strftime("%H:%M:%S"),
+                "scan_timestamp_ict": str(cur_audit.get("scan_timestamp_ict") or ""),
+                "quotes": {},
+            })
+        )
+
+    now_ts = time.time()
+    cached = service._live_cache_payload
+    if cached is not None and (now_ts - service._live_cache_ts) < 3.0:
+        return JSONResponse(_sanitize_for_json(cached))
+
+    try:
+        ssi_df = HOSEDataProvider(service.config).fetch_ssi_snapshot()
+        avg_vol_map: Dict[str, float] = {}
+        with service._lock:
+            for code, rec in service.records_by_code.items():
+                avg_vol_map[code] = float(getattr(rec, "avg_vol20", 0.0) or 0.0)
+
+        quotes: Dict[str, Dict[str, Any]] = {}
+        if ssi_df is not None and not ssi_df.empty:
+            for row in ssi_df.itertuples(index=False):
+                code = str(getattr(row, "code", "") or "").strip().upper()
+                if not code:
+                    continue
+                ref_raw = float(getattr(row, "refPrice", 0.0) or getattr(row, "priorClosePrice", 0.0) or 0.0)
+                matched_raw = float(getattr(row, "matchedPrice", 0.0) or 0.0)
+                exp_raw = float(getattr(row, "expectedMatchedPrice", 0.0) or 0.0)
+                close_raw = matched_raw if matched_raw > 0 else (exp_raw if exp_raw > 0 else ref_raw)
+                if close_raw <= 0:
+                    continue
+                open_raw = float(getattr(row, "openPrice", 0.0) or 0.0) or close_raw
+                high_raw = float(getattr(row, "highest", 0.0) or 0.0) or max(open_raw, close_raw)
+                low_raw = float(getattr(row, "lowest", 0.0) or 0.0) or min(open_raw, close_raw)
+
+                p = round(close_raw / 1000.0, 2)
+                o = round(open_raw / 1000.0, 2)
+                h = round(high_raw / 1000.0, 2)
+                l = round(low_raw / 1000.0, 2)
+                ref = round(ref_raw / 1000.0, 2) if ref_raw > 0 else p
+                chg = round(((close_raw - ref_raw) / ref_raw) * 100.0, 2) if ref_raw > 0 else 0.0
+                vol = float(getattr(row, "nmTotalTradedQty", 0.0) or 0.0)
+                avg_v = avg_vol_map.get(code, 0.0)
+                vr = round(vol / avg_v, 2) if avg_v > 0 else None
+
+                bu = float(getattr(row, "stockBUVol", 0.0) or 0.0)
+                sd = float(getattr(row, "stockSDVol", 0.0) or 0.0)
+                bu_pct = round((bu / (bu + sd)) * 100.0, 1) if (bu + sd) > 0 else None
+
+                td_raw = str(getattr(row, "tradingDate", "") or "").strip()
+                td_iso = f"{td_raw[:4]}-{td_raw[4:6]}-{td_raw[6:8]}" if len(td_raw) == 8 and td_raw.isdigit() else today_str
+
+                quotes[code] = {
+                    "p": p,
+                    "o": o,
+                    "h": h,
+                    "l": l,
+                    "ref": ref,
+                    "chg": chg,
+                    "v": vol,
+                    "vr": vr,
+                    "bu": bu_pct,
+                    "s": str(getattr(row, "session", "") or ""),
+                    "d": td_iso,
+                }
+
+        sess_state = "LUNCH" if "11:31" <= hhmm < "12:59" else "LIVE"
+        payload = {
+            "locked": False,
+            "running_job": None,
+            "live_active": True,
+            "session_state": sess_state,
+            "now_ict": now_vn.strftime("%H:%M:%S"),
+            "trading_date": today_str,
+            "scan_timestamp_ict": str(cur_audit.get("scan_timestamp_ict") or ""),
+            "count": len(quotes),
+            "quotes": quotes,
+        }
+        service._live_cache_ts = now_ts
+        service._live_cache_payload = payload
+        return JSONResponse(_sanitize_for_json(payload))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(
+            _sanitize_for_json({
+                "locked": False,
+                "running_job": None,
+                "live_active": False,
+                "session_state": "ERROR",
+                "error": str(exc),
+                "now_ict": now_vn.strftime("%H:%M:%S"),
+                "quotes": {},
+            })
+        )
 
 
 @app.post("/api/scheduler/toggle")

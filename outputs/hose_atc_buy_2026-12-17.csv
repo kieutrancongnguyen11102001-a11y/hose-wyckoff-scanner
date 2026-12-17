@@ -1,0 +1,3 @@
+﻿code,sector,stage_num,phase,raw_close,pct_1d,score,score_p1,dist_kc_pct,vol_ratio20,rr,resilience,adtv20_bn,stop_loss,target,bot_executable,est_shares,alloc_slot,reason,gate_note
+FRT,Dịch vụ bán lẻ,2,Phase A,154.0,0.98,72.6,75.9,0.78,0.08,2.53,0.13,63.0,145.09,172.03,False,0,0.5,"[GĐ 1 • Tích lũy] Phase D • Điểm 75.9, cách KC +0.8%, R/R 2.53x, RS chịu thị trường +0.13%",Đạt chuẩn kỹ thuật CP — Bot khóa mua do VNI DOWNTREND (chỉ tham khảo)
+HDG,Bất động sản,1,Phase D,16.65,1.22,73.6,73.6,2.85,0.26,2.08,0.5,31.5,15.4,18.8,False,0,0.5,"[GĐ 1 • Tích lũy] Phase D • Điểm 73.6, cách KC +2.9%, R/R 2.08x, RS chịu thị trường +0.50%",Đạt chuẩn kỹ thuật CP — Bot khóa mua do VNI DOWNTREND (chỉ tham khảo)
