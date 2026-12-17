@@ -1,3 +1,0 @@
-﻿code,sector,stage_num,phase,raw_close,pct_1d,score,score_p1,dist_kc_pct,vol_ratio20,rr,resilience,adtv20_bn,stop_loss,target,bot_executable,est_shares,alloc_slot,reason,gate_note
-PC1,Xây dựng & Vật liệu,1,Phase D,17.5,-0.57,73.7,73.7,4.6,0.94,2.18,0.9,23.9,16.19,19.93,False,0,0.5,"[GĐ 1 • Tích lũy] Phase D • Điểm 73.7, cách KC +4.6%, R/R 2.18x, RS chịu thị trường +0.90%",Đạt chuẩn kỹ thuật CP — Bot khóa mua do VNI DOWNTREND (chỉ tham khảo)
-ELC,Công nghệ,1,Phase D,11.45,4.09,70.2,70.2,3.49,1.92,2.72,0.45,10.7,10.59,13.38,False,0,0.5,"[GĐ 1 • Tích lũy] Phase D • Điểm 70.2, cách KC +3.5%, R/R 2.72x, RS chịu thị trường +0.45%",Đạt chuẩn kỹ thuật CP — Bot khóa mua do VNI DOWNTREND (chỉ tham khảo)

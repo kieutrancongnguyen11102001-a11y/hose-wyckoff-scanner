@@ -1,9 +1,9 @@
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.venv/
-venv/
-data/cache/
-site/
+# Ignore all local Python backend code, caches, ledgers, outputs & experiments on GitHub.
+# Only track the pre-rendered static frontend bundle (./site) and GitHub Pages deploy workflow.
+/*
+!/.gitignore
+!/.github/
+!/site/
+
 .DS_Store
 Thumbs.db
