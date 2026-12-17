@@ -1837,8 +1837,10 @@ function wireEvents() {
   // Backtest Run
   document.getElementById("btn-run-backtest").addEventListener("click", async () => {
     const btn = document.getElementById("btn-run-backtest");
+    const origText = btn.textContent;
     btn.disabled = true;
-    showToast("Đang chạy kiểm định walk-forward OOS toàn sàn HOSE (có thể mất ~1-2 phút)...", 6000);
+    btn.textContent = "Đang tính Backtest (~1-2p)...";
+    showToast("Đang chạy kiểm định walk-forward OOS toàn sàn HOSE (~1-2 phút, các tab khác vẫn xem bình thường)...", 7000);
     try {
       const payload = {
         target_pct: Number(document.getElementById("bt-target").value) / 100.0,
@@ -1850,13 +1852,21 @@ function wireEvents() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
       const data = await resp.json();
-      renderBacktest(data);
-      showToast("Đã hoàn thành kiểm định Backtest Out-of-Sample!");
+      if (data && data.available) {
+        renderBacktest(data);
+        showToast("Đã hoàn thành kiểm định Backtest Out-of-Sample!");
+      } else {
+        showToast("Không nhận được dữ liệu Backtest hợp lệ, giữ nguyên kết quả cũ.");
+      }
     } catch (e) {
       showToast(`Lỗi chạy Backtest: ${e.message}`);
     } finally {
       btn.disabled = false;
+      btn.textContent = origText;
     }
   });
 }
