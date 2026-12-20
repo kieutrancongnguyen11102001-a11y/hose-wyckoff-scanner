@@ -113,6 +113,8 @@ function applyTabLayout(target) {
   const btPane = document.getElementById("tab-backtest");
   const paperPane = document.getElementById("tab-paper");
   if (paperPane) paperPane.classList.remove("active");
+  const w1cPane = document.getElementById("tab-w1c-advise");
+  if (w1cPane) w1cPane.classList.remove("active");
   const splitEl = document.getElementById("workspace-split");
   const screenerPanel = document.getElementById("screener-panel");
   const detailPanel = document.getElementById("detail-panel");
@@ -151,6 +153,9 @@ function applyTabLayout(target) {
   } else if (target === "paper") {
     if (paperPane) paperPane.classList.add("active");
     loadPaperTradingData();
+  } else if (target === "w1c-advise") {
+    if (w1cPane) w1cPane.classList.add("active");
+    loadW1cAdvisor();
   }
   state.activeTab = target;
 }
@@ -2900,3 +2905,272 @@ function renderPaperTrading(payload) {
 }
 
 document.addEventListener("DOMContentLoaded", initPaperControls);
+
+/* ============================================================
+   TAB 6 — BOT W1c PERSONAL-PORTFOLIO ATC SELL/HOLD ADVISOR
+   ============================================================ */
+
+const w1cState = { wired: false, inputRendered: false, rulesExpanded: false, result: null };
+
+function w1cStorageKey() { return "w1c_portfolio_v1"; }
+
+function w1cReadRows() {
+  const tbody = document.getElementById("w1c-input-tbody");
+  if (!tbody) return [];
+  const rows = [];
+  tbody.querySelectorAll("tr").forEach((tr) => {
+    const code = (tr.querySelector(".w1c-code")?.value || "").trim().toUpperCase();
+    const shares = parseInt(tr.querySelector(".w1c-shares")?.value || "0", 10) || 0;
+    const buy = parseFloat(tr.querySelector(".w1c-buy")?.value || "0") || 0;
+    const type = tr.querySelector(".w1c-type")?.value || "auto";
+    if (code) rows.push({ code, shares, buy_price: buy, position_type: type });
+  });
+  return rows;
+}
+
+function w1cPersist() {
+  try { localStorage.setItem(w1cStorageKey(), JSON.stringify(w1cReadRows())); } catch (_) {}
+}
+
+function w1cRefreshRowCount() {
+  const el = document.getElementById("w1c-row-count");
+  if (el) el.textContent = String(w1cReadRows().length);
+}
+
+function w1cAddRow(data) {
+  const tbody = document.getElementById("w1c-input-tbody");
+  if (!tbody) return;
+  const d = data || { code: "", shares: "", buy_price: "", position_type: "auto" };
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td><input class="w1c-code" type="text" value="${escHtml(d.code || "")}" placeholder="VD: BFC" autocomplete="off" /></td>
+    <td><input class="w1c-shares" type="number" min="0" step="1" value="${d.shares ?? ""}" placeholder="500" /></td>
+    <td><input class="w1c-buy" type="number" min="0" step="0.05" value="${d.buy_price ?? ""}" placeholder="25.4" /></td>
+    <td>
+      <select class="w1c-type">
+        <option value="auto"${d.position_type === "auto" ? " selected" : ""}>Tự động</option>
+        <option value="f5"${d.position_type === "f5" ? " selected" : ""}>F5</option>
+        <option value="leader"${d.position_type === "leader" ? " selected" : ""}>Leader</option>
+      </select>
+    </td>
+    <td><button class="btn w1c-del-row" type="button" title="Xóa dòng">×</button></td>`;
+  tbody.appendChild(tr);
+  tr.querySelectorAll("input, select").forEach((el) => {
+    el.addEventListener("input", () => { w1cPersist(); w1cRefreshRowCount(); });
+    el.addEventListener("change", () => { w1cPersist(); w1cRefreshRowCount(); });
+  });
+  tr.querySelector(".w1c-del-row").addEventListener("click", () => {
+    tr.remove(); w1cPersist(); w1cRefreshRowCount();
+  });
+  w1cRefreshRowCount();
+}
+
+function w1cLoadStored() {
+  try {
+    const raw = localStorage.getItem(w1cStorageKey());
+    if (!raw) return null;
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : null;
+  } catch (_) { return null; }
+}
+
+function w1cRenderInput() {
+  const tbody = document.getElementById("w1c-input-tbody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+  const stored = w1cLoadStored();
+  const rows = (stored && stored.length) ? stored : [{ code: "", shares: "", buy_price: "", position_type: "auto" }];
+  rows.forEach((r) => w1cAddRow(r));
+}
+
+function w1cParsePaste(text) {
+  const rows = [];
+  (text || "").split(/\r?\n/).forEach((line) => {
+    const t = line.trim();
+    if (!t) return;
+    const parts = t.split(/\s+/);
+    if (parts.length < 3) return;
+    const code = parts[0].toUpperCase();
+    const shares = parseInt(parts[1], 10) || 0;
+    const buy = parseFloat(parts[2]) || 0;
+    const type = (parts[3] || "auto").toLowerCase();
+    if (code && shares > 0 && buy > 0) {
+      rows.push({ code, shares, buy_price: buy, position_type: (["f5", "leader"].includes(type) ? type : "auto") });
+    }
+  });
+  return rows;
+}
+
+function w1cRecBadge(rec) {
+  if (rec === "BÁN") return '<span class="badge badge-fail">BÁN</span>';
+  if (rec === "GIỮ") return '<span class="badge badge-pass">GIỮ</span>';
+  return '<span class="badge badge-info">--</span>';
+}
+
+function renderW1cSummary(summary, session) {
+  const g = document.getElementById("w1c-summary-grid");
+  if (!g) return;
+  const regime = (session && session.vnindex_regime) ? session.vnindex_regime : "--";
+  const pnlCls = summary.total_net_pnl_vnd >= 0 ? "var(--emerald)" : "var(--rose)";
+  g.innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">Mã đang nắm giữ</div><div class="kpi-value mono">${summary.total_positions}</div><div class="kpi-sub">VN-Index: ${escHtml(regime)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">BÁN toàn bộ</div><div class="kpi-value mono neg">${summary.sell_all_count}</div><div class="kpi-sub">Cắt lỗ / trailing / gãy MA</div></div>
+    <div class="kpi-card"><div class="kpi-label">BÁN 50%</div><div class="kpi-value mono" style="color:var(--amber);">${summary.sell_half_count}</div><div class="kpi-sub">Chốt mục tiêu / dưới MA20</div></div>
+    <div class="kpi-card"><div class="kpi-label">GIỮ</div><div class="kpi-value mono pos">${summary.hold_count}</div><div class="kpi-sub">Chưa chạm ngưỡng thoát</div></div>
+    <div class="kpi-card"><div class="kpi-label">Lãi/Lỗ ròng (ước tính)</div><div class="kpi-value mono" style="color:${pnlCls};">${fmtSignedVndMillions(summary.total_net_pnl_vnd)}</div><div class="kpi-sub">${fmtSign(summary.total_net_pnl_pct, 2)}% sau phí 0.25%</div></div>`;
+}
+
+function renderW1cResult(data) {
+  if (!data) return;
+  const sum = data.summary || {};
+  const positions = data.positions || [];
+  const unknown = data.unknown || [];
+  const session = data.session || {};
+
+  const cntEl = document.getElementById("w1c-result-count");
+  if (cntEl) cntEl.textContent = String(positions.length);
+  const badgeEl = document.getElementById("w1c-session-badge");
+  if (badgeEl) badgeEl.textContent = session.vnindex_regime ? `VN-Index: ${session.vnindex_regime} • ${fmtNum(session.vnindex_close, 2)}` : "Phiên ATC";
+  const noteEl = document.getElementById("w1c-live-session-note");
+  if (noteEl) {
+    const liveCount = positions.filter((p) => p.session).length;
+    noteEl.textContent = `${liveCount}/${positions.length} mã có giá trong ngày (SSI)`;
+  }
+
+  renderW1cSummary(sum, session);
+
+  const table = document.getElementById("w1c-result-table");
+  if (table) {
+    let body = "";
+    positions.forEach((p) => {
+      const pnlCls = p.net_pnl_pct >= 0 ? "pos" : "neg";
+      const actionTxt = p.sell_shares > 0
+        ? `Bán ${p.sell_ratio >= 1 ? "100%" : "50%"} (${p.sell_shares.toLocaleString("vi-VN")} cp)`
+        : "Giữ nguyên";
+      const atcTag = p.session === "ATC" ? ' <span style="color:var(--cyan);font-size:10px;">ATC</span>' : "";
+      body += `<tr>
+        <td><span class="paper-code-link" data-code="${escHtml(p.code)}" style="font-weight:700;cursor:pointer;">${escHtml(p.code)}</span><div style="font-size:10.5px;color:var(--text-muted);">${escHtml(p.company_name)}</div></td>
+        <td class="mono">${fmtNum(p.cur_price, 2)}${atcTag}</td>
+        <td class="mono ${p.change_pct >= 0 ? "pos" : "neg"}">${fmtSign(p.change_pct, 1)}</td>
+        <td class="mono ${pnlCls}">${fmtSign(p.net_pnl_pct, 1)}<div style="font-size:10px;color:var(--text-muted);">${fmtSignedVndMillions(p.net_pnl_vnd)}</div></td>
+        <td class="mono">${p.ma20 != null ? fmtNum(p.ma20, 2) : "--"}</td>
+        <td class="mono">${p.ma50 != null ? fmtNum(p.ma50, 2) : "--"}</td>
+        <td class="mono" style="font-size:11px;">Đỉnh ${fmtNum(p.peak, 2)}<br/>TS ${p.trailing_stop != null ? fmtNum(p.trailing_stop, 2) : "--"} / SL ${fmtNum(p.stop_loss, 2)}</td>
+        <td>${w1cRecBadge(p.recommendation)}<div style="font-size:10.5px;color:var(--text-muted);">${p.position_type === "leader" ? "Leader" : "F5"}</div></td>
+        <td><strong>${actionTxt}</strong><div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${escHtml(p.reason)}</div></td>
+      </tr>`;
+    });
+    table.innerHTML = `<thead><tr><th>Mã</th><th>Giá hiện tại</th><th>1D%</th><th>Lãi/Lỗ</th><th>MA20</th><th>MA50</th><th>Đỉnh / TS / SL</th><th>Khuyến nghị</th><th>Hành động ATC</th></tr></thead><tbody>${body}</tbody>`;
+  }
+
+  const cards = document.getElementById("w1c-result-cards");
+  if (cards) {
+    cards.innerHTML = positions.map((p) => `
+      <div class="m-stock-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong class="paper-code-link" data-code="${escHtml(p.code)}" style="cursor:pointer;">${escHtml(p.code)}</strong>
+          ${w1cRecBadge(p.recommendation)}
+        </div>
+        <div class="mono" style="margin:4px 0;">${fmtNum(p.cur_price, 2)} • ${fmtSign(p.net_pnl_pct, 1)}</div>
+        <div style="font-size:11px;color:var(--text-secondary);">${escHtml(p.reason)}</div>
+      </div>`).join("");
+  }
+
+  const unk = document.getElementById("w1c-unknown-box");
+  if (unk) {
+    if (unknown.length) {
+      unk.style.display = "block";
+      unk.innerHTML = "<strong>Chưa xử lý:</strong> " + unknown.map((u) => `${escHtml(u.code)} (${escHtml(u.note)})`).join(" • ");
+    } else {
+      unk.style.display = "none";
+      unk.innerHTML = "";
+    }
+  }
+}
+
+async function w1cSubmit() {
+  const rows = w1cReadRows().filter((r) => r.code && r.shares > 0 && r.buy_price > 0);
+  if (!rows.length) { showToast("Hãy nhập ít nhất 1 mã có số lượng và giá mua hợp lệ."); return; }
+  const btn = document.getElementById("btn-w1c-advise");
+  if (btn) { btn.disabled = true; btn.textContent = "Đang tư vấn..."; }
+  try {
+    const resp = await fetch("/api/w1c-advise", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ positions: rows }),
+    });
+    if (!resp.ok) {
+      const t = await resp.text();
+      throw new Error(t || `HTTP ${resp.status}`);
+    }
+    const data = await resp.json();
+    w1cState.result = data;
+    renderW1cResult(data);
+    showToast("Đã tư vấn xong danh mục phiên ATC.");
+  } catch (err) {
+    showToast(`Lỗi tư vấn ATC: ${err.message || err}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Tư vấn ATC ngay"; }
+  }
+}
+
+function initW1cAdvisorControls() {
+  if (w1cState.wired) return;
+  w1cState.wired = true;
+
+  const addBtn = document.getElementById("btn-w1c-add-row");
+  if (addBtn) addBtn.addEventListener("click", () => { w1cAddRow(null); w1cPersist(); });
+
+  const clearBtn = document.getElementById("btn-w1c-clear");
+  if (clearBtn) clearBtn.addEventListener("click", () => {
+    try { localStorage.removeItem(w1cStorageKey()); } catch (_) {}
+    w1cState.result = null;
+    w1cRenderInput();
+    showToast("Đã xóa danh mục.");
+  });
+
+  const pasteBtn = document.getElementById("btn-w1c-paste");
+  if (pasteBtn) pasteBtn.addEventListener("click", () => {
+    const txt = document.getElementById("w1c-paste")?.value || "";
+    const rows = w1cParsePaste(txt);
+    if (!rows.length) { showToast("Không nhận dạng được dòng nào (cần MÃ SỐLƯỢNG GIÁMUA)."); return; }
+    try { localStorage.setItem(w1cStorageKey(), JSON.stringify(rows)); } catch (_) {}
+    w1cRenderInput();
+    document.getElementById("w1c-paste").value = "";
+    showToast(`Đã nạp ${rows.length} mã.`);
+  });
+
+  const adviseBtn = document.getElementById("btn-w1c-advise");
+  if (adviseBtn) adviseBtn.addEventListener("click", w1cSubmit);
+
+  const rulesHeader = document.getElementById("w1c-rules-toggle-header");
+  const rulesBody = document.getElementById("w1c-rules-body");
+  const rulesBtn = document.getElementById("btn-toggle-w1c-rules");
+  if (rulesHeader && rulesBody && rulesBtn) {
+    rulesHeader.addEventListener("click", () => {
+      w1cState.rulesExpanded = !w1cState.rulesExpanded;
+      rulesBody.style.display = w1cState.rulesExpanded ? "block" : "none";
+      rulesBtn.textContent = w1cState.rulesExpanded ? "Ẩn luật bán ▴" : "Xem luật bán ▾";
+      rulesBtn.setAttribute("aria-expanded", String(w1cState.rulesExpanded));
+    });
+  }
+
+  const resultPanel = document.getElementById("w1c-result-panel");
+  if (resultPanel) {
+    resultPanel.addEventListener("click", (ev) => {
+      const link = ev.target.closest(".paper-code-link");
+      if (link && link.dataset.code) openStockFromPaper(link.dataset.code);
+    });
+  }
+}
+
+function loadW1cAdvisor() {
+  initW1cAdvisorControls();
+  if (!w1cState.inputRendered) {
+    w1cState.inputRendered = true;
+    w1cRenderInput();
+  } else {
+    w1cRefreshRowCount();
+  }
+  if (w1cState.result) renderW1cResult(w1cState.result);
+}

@@ -7,8 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
-  <link rel="stylesheet" href="./static/styles.css?v=20261218083711" />
-  <script src="./static/lightweight-charts.js?v=20261218083711"></script>
+  <link rel="stylesheet" href="./static/styles.css?v=20261220034953" />
+  <script src="./static/lightweight-charts.js?v=20261220034953"></script>
 </head>
 <body>
   <header class="topbar">
@@ -71,6 +71,11 @@
         <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>
         <span class="tab-label-desktop">5. Bot Giao dịch (Mô phỏng)</span>
         <span class="tab-label-mobile">Bot GD</span>
+      </button>
+      <button class="tab-btn" data-tab="w1c-advise">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M4 4l16 16M20 4L4 20"/></svg>
+        <span class="tab-label-desktop">6. Bot W1c — Tư vấn Bán/Giữ ATC</span>
+        <span class="tab-label-mobile">Tư vấn W1c</span>
       </button>
     </nav>
   </header>
@@ -614,10 +619,118 @@
         </div>
       </div>
     </section>
+
+    <!-- TAB 6: BOT W1C — PERSONAL PORTFOLIO ATC SELL/HOLD ADVISOR -->
+    <section class="tab-pane" id="tab-w1c-advise">
+      <div class="panel paper-banner">
+        <div class="paper-banner-top">
+          <div>
+            <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>Bot W1c — Tư vấn BÁN / GIỮ danh mục cá nhân phiên ATC (14:30)</span>
+              <span class="badge badge-pass">Bot W1c • W1C-2</span>
+              <span class="badge badge-warn">KHÔNG NỐI TIỀN THẬT</span>
+            </div>
+            <div class="panel-subtitle" id="w1c-session-sub">
+              Nhập mã, số lượng và giá mua → Bot áp luật bán của W1c (Cắt lỗ, Trailing Stop, MA20/MA50, GĐ3 phân phối) theo dữ liệu trong ngày SSI iBoard để hướng dẫn đặt lệnh ATC.
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span id="w1c-session-badge" class="badge badge-phase-E">--</span>
+            <button class="btn btn-cyan" id="btn-w1c-advise" type="button">Tư vấn ATC ngay</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- W1C SELL RULES (COLLAPSIBLE) -->
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div class="panel-title">Luật BÁN / Thoát lệnh của Bot W1c áp dụng cho danh mục của bạn</div>
+            <div class="panel-subtitle">Cùng bộ tham số với Bot W1c trong tab 5 — chạy Trailing Stop, Cắt lỗ, MA20/MA50 và cảnh báo Phân phối GĐ 3</div>
+          </div>
+          <button class="btn" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem luật bán ▾</button>
+        </div>
+        <div id="w1c-rules-body" style="display:none;border-top:1px solid var(--border);padding:12px 14px;font-size:12px;line-height:1.6;color:var(--text-secondary);">
+          <div class="paper-dual-grid" style="margin-top:0;">
+            <div class="bot-rules-col"><div class="paper-rule-item bot-accent-f5">
+              <div class="paper-rule-title" style="color:var(--cyan);">Loại vị thế F5 (Wyckoff) — mặc định</div>
+              <div>
+                • <strong>Cắt lỗ cứng −7.5%:</strong> giá ≤ giá mua × 0.925 → <strong class="neg">BÁN 100%</strong>.<br/>
+                • <strong>Chốt 50% mục tiêu:</strong> giá ≥ giá mua × 1.07 (SIDEWAYS) / × 1.10 (UPTREND) → <strong class="pos">BÁN 50%</strong>, giữ nửa còn lại chạy trailing.<br/>
+                • <strong>Trailing Stop:</strong> khi đỉnh ≥ giá mua × 1.065/1.07 thì kích hoạt; giá ≤ đỉnh × (1−6%/7%) → <strong class="neg">BÁN 100%</strong>.<br/>
+                • <strong>Dưới MA20:</strong> giá đóng cửa &lt; MA20 → <strong class="warn">BÁN 50%</strong> giảm tỷ trọng.<br/>
+                • <strong>Gãy MA50:</strong> giá &lt; MA50 (kèm dưới MA20 hoặc đang lỗ) → <strong class="neg">BÁN 100%</strong>.<br/>
+                • <strong>Phân phối GĐ 3 (≥65đ) / GĐ 4:</strong> → <strong class="neg">BÁN 100%</strong> bảo toàn.
+              </div>
+            </div></div>
+            <div class="bot-rules-col"><div class="paper-rule-item bot-accent-w1c">
+              <div class="paper-rule-title" style="color:var(--emerald);">Loại vị thế Leader (dẫn sóng)</div>
+              <div>
+                • <strong>Cắt lỗ cứng −10%:</strong> giá ≤ giá mua × 0.90 → <strong class="neg">BÁN 100%</strong>.<br/>
+                • <strong>Trailing −20% từ đỉnh:</strong> giá ≤ đỉnh × 0.80 → <strong class="neg">BÁN 100%</strong> (không chốt non 50%).<br/>
+                • <strong>MA50:</strong> đóng cửa dưới MA50 đủ 2 phiên liên tiếp → <strong class="neg">BÁN 100%</strong>.<br/>
+                • <strong>Tự động nhận diện Leader:</strong> giá &gt; MA20 &gt; MA50 &gt; MA200 (xu hướng tăng sạch).
+              </div>
+            </div></div>
+          </div>
+          <div style="margin-top:8px;color:var(--text-muted);">
+            Đỉnh tham chiếu Trailing = đỉnh cao nhất 60 phiên gần nhất (tối thiểu bằng giá mua). Giá hiển thị là giá <strong>thực tế (nghìn đồng/cp)</strong>; dữ liệu trong ngày lấy từ SSI iBoard (giá khớp / giá ATC dự kiến, trần, sàn, % mua chủ động).
+          </div>
+        </div>
+      </div>
+
+      <div class="workspace-split w1c-split">
+        <!-- LEFT: PORTFOLIO INPUT -->
+        <div class="panel" id="w1c-input-panel">
+          <div class="panel-header">
+            <div class="panel-title">Danh mục của tôi (<span id="w1c-row-count" class="mono">0</span> mã)</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn" id="btn-w1c-add-row" type="button">+ Thêm dòng</button>
+              <button class="btn" id="btn-w1c-clear" type="button">Xóa hết</button>
+            </div>
+          </div>
+          <div class="w1c-paste-box">
+            <textarea id="w1c-paste" rows="3" placeholder="Dán nhanh — mỗi dòng: MÃ  SỐLƯỢNG  GIÁMUA  [loại]&#10;VD:&#10;BFC 500 25.4&#10;VCB 300 92.5 leader&#10;HPG 1000 26.1 f5"></textarea>
+            <button class="btn btn-amber" id="btn-w1c-paste" type="button">Nạp từ dán nhanh</button>
+          </div>
+          <div class="table-wrap">
+            <table id="w1c-input-table">
+              <thead>
+                <tr>
+                  <th style="width:34%;">Mã</th>
+                  <th style="width:22%;">Số lượng</th>
+                  <th style="width:22%;">Giá mua</th>
+                  <th style="width:16%;">Loại</th>
+                  <th style="width:6%;"></th>
+                </tr>
+              </thead>
+              <tbody id="w1c-input-tbody"></tbody>
+            </table>
+          </div>
+          <div class="panel-body" style="font-size:11.5px;color:var(--text-secondary);" id="w1c-legend-note">
+            Giá mua là giá thực tế đã điều chỉnh (nghìn đồng/cp). Danh mục tự lưu vào trình duyệt (localStorage) — không gửi lên server cho đến khi bấm "Tư vấn ATC ngay".
+          </div>
+        </div>
+
+        <!-- RIGHT: RESULTS -->
+        <div class="panel" id="w1c-result-panel">
+          <div class="panel-header">
+            <div class="panel-title">Khuyến nghị phiên ATC (<span id="w1c-result-count" class="mono">--</span>)</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span id="w1c-live-session-note" class="mono" style="font-size:11px;color:var(--text-secondary);">--</span>
+            </div>
+          </div>
+          <div class="kpi-grid" id="w1c-summary-grid"></div>
+          <div class="table-wrap"><table id="w1c-result-table"></table></div>
+          <div id="w1c-result-cards" class="paper-mobile-cards"></div>
+          <div id="w1c-unknown-box" class="panel-body" style="color:var(--rose);font-size:12px;display:none;"></div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <div class="toast" id="toast"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261218083711";</script>
-  <script src="./static/app.js?v=20261218083711"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261220034953";</script>
+  <script src="./static/app.js?v=20261220034953"></script>
 </body>
 </html>
