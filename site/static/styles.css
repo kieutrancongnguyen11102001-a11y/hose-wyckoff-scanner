@@ -1573,9 +1573,64 @@ tbody tr.selected-row {
   }
 }
 
-/* TAB 6 — Bot W1c Personal-Portfolio ATC Advisor */
+/* TAB 6 — Bot W1c Personal Trading Desk */
 .w1c-split {
-  grid-template-columns: minmax(360px, 40%) minmax(480px, 60%);
+  grid-template-columns: minmax(460px, 47%) minmax(460px, 53%);
+}
+.w1c-account-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.w1c-cashflow-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px 12px;
+}
+.w1c-cf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.w1c-cf-field input {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+}
+.w1c-cf-field input:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+.w1c-cf-preview {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  color: var(--cyan);
+  font-size: 12px;
+  min-width: 120px;
+}
+.w1c-cf-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.w1c-slot-alert-box {
+  background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(245, 158, 11, 0.40);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .w1c-paste-box {
   display: flex;
@@ -1594,13 +1649,15 @@ tbody tr.selected-row {
   font-family: var(--font-mono);
   font-size: 12px;
   resize: vertical;
-  min-height: 62px;
+  min-height: 58px;
 }
 .w1c-paste-box textarea:focus {
   outline: none;
   border-color: var(--cyan);
 }
-#w1c-input-table input,
+#w1c-input-table input[type="text"],
+#w1c-input-table input[type="number"],
+#w1c-input-table input[type="date"],
 #w1c-input-table select {
   width: 100%;
   box-sizing: border-box;
@@ -1608,8 +1665,8 @@ tbody tr.selected-row {
   border: 1px solid var(--border);
   color: var(--text-primary);
   border-radius: 6px;
-  padding: 5px 7px;
-  font-size: 12px;
+  padding: 4px 6px;
+  font-size: 11.5px;
 }
 #w1c-input-table input:focus,
 #w1c-input-table select:focus {
@@ -1617,7 +1674,7 @@ tbody tr.selected-row {
   border-color: var(--cyan);
 }
 #w1c-input-table td {
-  padding: 5px 6px;
+  padding: 4px 5px;
 }
 .w1c-del-row {
   padding: 3px 8px;
@@ -1631,25 +1688,38 @@ tbody tr.selected-row {
   background: rgba(244, 63, 94, 0.24);
   color: #fecdd3;
 }
-#w1c-result-table td {
+#w1c-result-table td,
+#w1c-buy-table td {
   vertical-align: top;
 }
-#w1c-summary-grid {
-  padding: 12px 12px 0;
-  margin-bottom: 8px;
+
+@media (max-width: 1200px) {
+  .w1c-split {
+    grid-template-columns: 1fr;
+  }
+  .w1c-account-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 768px) {
+  .w1c-account-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .w1c-paste-box {
     flex-direction: column;
   }
   .w1c-paste-box textarea {
     width: 100%;
   }
-  #w1c-result-panel .table-wrap {
+  #w1c-result-panel .table-wrap,
+  #w1c-buy-panel .table-wrap,
+  #w1c-closed-panel .table-wrap {
     display: none;
   }
-  #w1c-result-cards {
+  #w1c-result-cards,
+  #w1c-buy-cards,
+  #w1c-closed-cards {
     display: flex;
   }
 }

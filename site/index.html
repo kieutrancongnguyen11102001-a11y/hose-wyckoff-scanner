@@ -7,8 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
-  <link rel="stylesheet" href="./static/styles.css?v=20261220062010" />
-  <script src="./static/lightweight-charts.js?v=20261220062010"></script>
+  <link rel="stylesheet" href="./static/styles.css?v=20261221073118" />
+  <script src="./static/lightweight-charts.js?v=20261221073118"></script>
 </head>
 <body>
   <header class="topbar">
@@ -74,8 +74,8 @@
       </button>
       <button class="tab-btn" data-tab="w1c-advise">
         <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M4 4l16 16M20 4L4 20"/></svg>
-        <span class="tab-label-desktop">6. Bot W1c — Tư vấn Bán/Giữ ATC</span>
-        <span class="tab-label-mobile">Tư vấn W1c</span>
+        <span class="tab-label-desktop">6. Bot W1c — Giao dịch Cá nhân (ATC)</span>
+        <span class="tab-label-mobile">Bot W1c</span>
       </button>
     </nav>
   </header>
@@ -563,7 +563,7 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot W1c — Cổ phiếu Đang Nắm giữ (<span id="paper-w1c-open-count">0</span> mã)</div>
-              <div class="panel-subtitle">Khóa cấu trúc SC–AR–ST • Cố định 25% NAV/mã + 1 slot Leader sạch bo cung</div>
+              <div class="panel-subtitle">Khóa cấu trúc SC–AR–ST • Tỉ trọng R4_FULL_BASE25 (14%–36% NAV) + 1 slot Leader sạch bo cung</div>
             </div>
           </div>
           <div class="table-wrap"><table id="paper-w1c-open"></table></div>
@@ -588,7 +588,7 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot W1c — Lịch sử Lệnh Đã Đóng (<span id="paper-w1c-closed-count">0</span> lệnh)</div>
-              <div class="panel-subtitle" id="paper-w1c-closed-sub">Bao gồm cả lệnh Wyckoff F5 (25% NAV) và lệnh Leader dẫn dắt</div>
+              <div class="panel-subtitle" id="paper-w1c-closed-sub">Bao gồm lệnh Wyckoff F5, Leader dẫn dắt &amp; GĐ4 theo tỉ trọng R4_FULL_BASE25</div>
             </div>
           </div>
           <div class="table-wrap" style="max-height:460px;"><table id="paper-w1c-closed"></table></div>
@@ -620,117 +620,201 @@
       </div>
     </section>
 
-    <!-- TAB 6: BOT W1C — PERSONAL PORTFOLIO ATC SELL/HOLD ADVISOR -->
+    <!-- TAB 6: BOT W1C — PERSONAL TRADING BOT (100% SYNCED WITH TAB 5 BOT W1C + CASHFLOWS + SERVER STORAGE) -->
     <section class="tab-pane" id="tab-w1c-advise">
-      <div class="panel paper-banner">
+      <div class="panel paper-banner bot-accent-w1c">
         <div class="paper-banner-top">
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>Bot W1c — Tư vấn BÁN / GIỮ danh mục cá nhân phiên ATC (14:30)</span>
+              <span>Bot W1c Cá nhân — Giao dịch &amp; Khuyến nghị ATC (Đồng bộ 100% Bot W1c Tab 5)</span>
               <span class="badge badge-pass">Bot W1c • W1C-2</span>
-              <span class="badge badge-warn">KHÔNG NỐI TIỀN THẬT</span>
+              <span id="w1c-session-badge" class="badge badge-phase-E">--</span>
+              <span id="w1c-gate-badge" class="badge">--</span>
+              <span id="w1c-static-warn-badge" class="badge badge-warn" style="display:none;">Bản tĩnh GitHub Pages (Chỉ lưu tạm trình duyệt)</span>
             </div>
             <div class="panel-subtitle" id="w1c-session-sub">
-              Nhập mã, số lượng và giá mua → Bot áp luật bán của W1c (Cắt lỗ, Trailing Stop, MA20/MA50, GĐ3 phân phối) theo dữ liệu trong ngày SSI iBoard để hướng dẫn đặt lệnh ATC.
+              Áp trọn bộ luật W1C-2 • R4_FULL_BASE25 (SC–AR–ST • Anti-Bo cung • GĐ2 VSA ≥ 14/25 • Tỉ trọng bất đối xứng R4 14%–36% NAV + 1 Leader + GĐ4 28%/20% • ADTV tối ưu theo NAV 10%→22%). Mã đã nhập &amp; tiền mặt được lưu trên server để tự động chạy khuyến nghị ATC lúc 14:30.
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span id="w1c-session-badge" class="badge badge-phase-E">--</span>
-            <button class="btn btn-cyan" id="btn-w1c-advise" type="button">Tư vấn ATC ngay</button>
+            <a class="btn" id="btn-dl-personal-actions" href="/api/export/personal-w1c-actions" target="_blank" title="Tải nhật ký Mua/Bán &amp; Nạp/Rút cá nhân">CSV Nhật ký</a>
+            <a class="btn" id="btn-dl-personal-trades" href="/api/export/personal-w1c-trades" target="_blank" title="Tải lịch sử lệnh chốt cá nhân">CSV Lệnh chốt</a>
+            <button class="btn" id="btn-w1c-reset" type="button" title="Xóa/đặt lại sổ Bot W1c cá nhân">Đặt lại sổ</button>
+            <button class="btn btn-cyan" id="btn-w1c-advise" type="button">Chạy khuyến nghị ATC ngay</button>
           </div>
         </div>
       </div>
 
-      <!-- W1C SELL RULES (COLLAPSIBLE) -->
+      <!-- ACCOUNT HERO KPI + ADTV POLICY SUMMARY -->
+      <div class="kpi-grid w1c-account-grid" id="w1c-summary-grid" style="padding:0;margin-bottom:14px;"></div>
+
+      <!-- OPERATOR CASHFLOW PANEL (DEPOSIT / WITHDRAW / SET CASH) -->
+      <div class="panel" id="w1c-cashflow-panel" style="margin-bottom:14px;">
+        <div class="panel-header" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div>
+            <div class="panel-title">Điều khiển Tiền mặt — Nạp tiền / Rút tiền (Tính sức mua &amp; Ngưỡng ADTV theo NAV)</div>
+            <div class="panel-subtitle" id="w1c-adtv-policy-note">Ngưỡng tối đa mỗi lệnh tự động điều chỉnh theo NAV thực tế: 10% ADTV (≤ 2.5 tỷ) → 22% ADTV (≥ 10 tỷ).</div>
+          </div>
+          <div class="chip-row" id="w1c-cash-presets" style="margin:0;">
+            <button class="chip" type="button" data-cash-tr="100">+100 tr</button>
+            <button class="chip" type="button" data-cash-tr="300">+300 tr</button>
+            <button class="chip" type="button" data-cash-tr="500">+500 tr</button>
+            <button class="chip" type="button" data-cash-tr="1000">+1 tỷ</button>
+            <button class="chip" type="button" data-cash-tr="5000">+5 tỷ</button>
+          </div>
+        </div>
+        <div class="w1c-cashflow-bar">
+          <label class="w1c-cf-field">
+            <span>Số tiền (Triệu VNĐ)</span>
+            <input id="w1c-cf-amount-tr" type="number" min="0" step="1" placeholder="VD: 500 (= 500 triệu đ)" />
+          </label>
+          <div class="w1c-cf-preview mono" id="w1c-cf-preview">= 0 đ</div>
+          <label class="w1c-cf-field" style="flex:1;min-width:180px;">
+            <span>Ghi chú (tùy chọn)</span>
+            <input id="w1c-cf-note" type="text" placeholder="VD: Nạp vốn đợt 1 / Rút lãi..." />
+          </label>
+          <div class="w1c-cf-actions">
+            <button class="btn btn-cyan" id="btn-w1c-deposit" type="button">+ Nạp tiền</button>
+            <button class="btn btn-amber" id="btn-w1c-withdraw" type="button">− Rút tiền</button>
+            <button class="btn" id="btn-w1c-set-cash" type="button" title="Đặt trực tiếp số dư tiền mặt về đúng mức vừa nhập">Đặt số dư</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- W1C RULES (COLLAPSIBLE, 100% SYNCED WITH TAB 5 W1C-2) -->
       <div class="panel" style="margin-bottom:14px;">
         <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
-            <div class="panel-title">Luật BÁN / Thoát lệnh của Bot W1c áp dụng cho danh mục của bạn</div>
-            <div class="panel-subtitle">Cùng bộ tham số với Bot W1c trong tab 5 — chạy Trailing Stop, Cắt lỗ, MA20/MA50 và cảnh báo Phân phối GĐ 3</div>
+            <div class="panel-title">Quy tắc Bot W1c (W1C-2 Hybrid + ADTV Tối ưu theo NAV) áp dụng đồng nhất Tab 5 &amp; Tab 6</div>
+            <div class="panel-subtitle">Đồng bộ trọn vẹn 2 chiều Mua/Bán: Leader Top 30 • F5 GĐ1/GĐ2 (min 66đ, VSA ≥ 14/25) • GĐ4 Bắt đáy • T+2.5 • Đảo hàng &amp; Co slot M9/GĐ3</div>
           </div>
-          <button class="btn" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem luật bán ▾</button>
+          <button class="btn" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem luật Bot W1c ▾</button>
         </div>
         <div id="w1c-rules-body" style="display:none;border-top:1px solid var(--border);padding:12px 14px;font-size:12px;line-height:1.6;color:var(--text-secondary);">
           <div class="paper-dual-grid" style="margin-top:0;">
-            <div class="bot-rules-col"><div class="paper-rule-item bot-accent-f5">
-              <div class="paper-rule-title" style="color:var(--cyan);">Loại vị thế F5 (Wyckoff) — mặc định</div>
-              <div>
-                • <strong>Cắt lỗ cứng −7.5%:</strong> giá ≤ giá mua × 0.925 → <strong class="neg">BÁN 100%</strong>.<br/>
-                • <strong>Chốt 50% mục tiêu:</strong> giá ≥ giá mua × 1.07 (SIDEWAYS) / × 1.10 (UPTREND) → <strong class="pos">BÁN 50%</strong>, giữ nửa còn lại chạy trailing.<br/>
-                • <strong>Trailing Stop:</strong> khi đỉnh ≥ giá mua × 1.065/1.07 thì kích hoạt; giá ≤ đỉnh × (1−6%/7%) → <strong class="neg">BÁN 100%</strong>.<br/>
-                • <strong>Dưới MA20:</strong> giá đóng cửa &lt; MA20 → <strong class="warn">BÁN 50%</strong> giảm tỷ trọng.<br/>
-                • <strong>Gãy MA50:</strong> giá &lt; MA50 (kèm dưới MA20 hoặc đang lỗ) → <strong class="neg">BÁN 100%</strong>.<br/>
-                • <strong>Phân phối GĐ 3 (≥65đ) / GĐ 4:</strong> → <strong class="neg">BÁN 100%</strong> bảo toàn.
-              </div>
-            </div></div>
             <div class="bot-rules-col"><div class="paper-rule-item bot-accent-w1c">
-              <div class="paper-rule-title" style="color:var(--emerald);">Loại vị thế Leader (dẫn sóng)</div>
+              <div class="paper-rule-title" style="color:var(--emerald);">Chiều MUA &amp; Phân bổ Vốn (100% chuẩn W1C-2)</div>
               <div>
-                • <strong>Cắt lỗ cứng −10%:</strong> giá ≤ giá mua × 0.90 → <strong class="neg">BÁN 100%</strong>.<br/>
-                • <strong>Trailing −20% từ đỉnh:</strong> giá ≤ đỉnh × 0.80 → <strong class="neg">BÁN 100%</strong> (không chốt non 50%).<br/>
-                • <strong>MA50:</strong> đóng cửa dưới MA50 đủ 2 phiên liên tiếp → <strong class="neg">BÁN 100%</strong>.<br/>
-                • <strong>Tự động nhận diện Leader:</strong> giá &gt; MA20 &gt; MA50 &gt; MA200 (xu hướng tăng sạch).
+                • <strong>Phân bổ tỉ trọng bất đối xứng R4_FULL_BASE25 (giữ nền 25% NAV / slot):</strong> UPTREND tối đa <strong>5 slot</strong> • SIDEWAYS tối đa <strong>2 slot</strong> • DOWNTREND khóa mua F5/Leader. Chi tiết tỉ trọng: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (RS120 &lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>.<br/>
+                • <strong>ADTV tối ưu theo từng mức vốn (NAV):</strong> <code>10%</code> ADTV20 khi NAV ≤ 2.5 tỷ → tăng tuyến tính lên <code>14%</code> (5 tỷ) → <code>22%</code> (≥ 10 tỷ) để vừa thoát kẹt thanh khoản ở vốn lớn vừa tránh trượt giá nặng.<br/>
+                • <strong>1 Slot Leader (ưu tiên số 1 trong UPTREND):</strong> Top 30 thanh khoản (GTGD ≥ 20 tỷ), sạch Bo cung &amp; GĐ3, RS 120p <strong>≥ 85</strong>, Giá &gt; MA20 &amp; MA50 &gt; MA200, cách MA20 ≤ 30%.<br/>
+                • <strong>F5 GĐ1 &amp; GĐ2:</strong> Khóa SC–AR–ST GĐ1, Anti-Bo cung, điểm ≥ <strong>66đ</strong> (GĐ2 VSA ≥ 14/25, ≥ 72đ), R/R ≥ 1.75x, chặn trước GDKHQ 12 ngày.<br/>
+                • <strong>GĐ4 Bắt đáy (chỉ DOWNTREND):</strong> Tối đa 1 vị thế <strong>28% NAV</strong> (khi rủi ro đè giá sâu 85–90đ) hoặc <strong>20% NAV</strong> (khi ≥ 90đ) + phiên tăng + KL ≥ 0.9x TB20.<br/>
+                • <strong>Hàng rào TT &amp; Co slot:</strong> Khi Vĩ mô M9 kích hoạt hoặc Phân phối TT ≥ 6/20p → siết tối đa <strong>1 slot</strong>.
               </div>
             </div></div>
-          </div>
-          <div style="margin-top:8px;color:var(--text-muted);">
-            Đỉnh tham chiếu Trailing = đỉnh cao nhất 60 phiên gần nhất (tối thiểu bằng giá mua). Giá hiển thị là giá <strong>thực tế (nghìn đồng/cp)</strong>; dữ liệu trong ngày lấy từ SSI iBoard (giá khớp / giá ATC dự kiến, trần, sàn, % mua chủ động).
+            <div class="bot-rules-col"><div class="paper-rule-item bot-accent-f5">
+              <div class="paper-rule-title" style="color:var(--cyan);">Chiều BÁN / Thoát lệnh (100% chuẩn W1C-2 &amp; T+2.5)</div>
+              <div>
+                • <strong>Khóa T+2.5 HOSE:</strong> Vị thế chưa đủ T+3 (<code>bars_held &lt; 3</code>) sẽ giữ chờ đủ T+.<br/>
+                • <strong>F5 / GĐ4 Bắt đáy:</strong> Cắt lỗ cứng <code>max(nền, -7.5%)</code>; Chốt <strong>50% Target</strong> ở +7% (SW) / +10% (UP) &amp; dời SL về hòa vốn; Bật <strong>Trailing Stop</strong> khi đỉnh +6.5%/+7% (nâng sàn +1.5%, cắt khi chỉnh 6%–7.5%); Vô hiệu hóa Wyckoff (GĐ2 dùng Governance riêng, GĐ4 chỉ thoát khi bull-trap/MA50); Cắt sớm T+5/T+10/T+25 khi yếu.<br/>
+                • <strong>Leader (dẫn sóng):</strong> Cắt lỗ cứng <strong>-10%</strong>, Trailing <strong>-20% từ đỉnh</strong> (không chốt non 50%), hoặc đóng cửa dưới MA50 đủ <strong>2 phiên liên tiếp</strong>.<br/>
+                • <strong>Tự động ATC 14:30:</strong> Mỗi lần chạy Quét ATC (14:30) / Chốt EOD (15:30), Bot tự tính lại cả khuyến nghị BÁN/GIỮ lẫn MUA mới trên danh mục &amp; tiền mặt đã lưu.
+              </div>
+            </div></div>
           </div>
         </div>
       </div>
 
+      <!-- SLOT / ROTATION / DELEVERAGE ALERTS -->
+      <div id="w1c-slot-alerts-box" style="display:none;margin-bottom:14px;"></div>
+
+      <!-- TOP SPLIT: LEFT STORED PORTFOLIO INPUT | RIGHT SELL/HOLD RECOMMENDATIONS -->
       <div class="workspace-split w1c-split">
-        <!-- LEFT: PORTFOLIO INPUT -->
+        <!-- LEFT: PORTFOLIO INPUT & SERVER STORAGE -->
         <div class="panel" id="w1c-input-panel">
-          <div class="panel-header">
-            <div class="panel-title">Danh mục của tôi (<span id="w1c-row-count" class="mono">0</span> mã)</div>
+          <div class="panel-header" style="flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="panel-title">Cổ phiếu đang nắm giữ (<span id="w1c-row-count" class="mono">0</span> mã)</div>
+              <span id="w1c-dirty-badge" class="badge badge-warn" style="display:none;">Chưa lưu lên server</span>
+            </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn" id="btn-w1c-add-row" type="button">+ Thêm dòng</button>
-              <button class="btn" id="btn-w1c-clear" type="button">Xóa hết</button>
+              <button class="btn btn-cyan" id="btn-w1c-save" type="button">Lưu &amp; Chạy ATC</button>
+              <button class="btn" id="btn-w1c-clear" type="button">Xóa hết mã</button>
             </div>
           </div>
           <div class="w1c-paste-box">
-            <textarea id="w1c-paste" rows="3" placeholder="Dán nhanh — mỗi dòng: MÃ  SỐLƯỢNG  GIÁMUA  [loại]&#10;VD:&#10;BFC 500 25.4&#10;VCB 300 92.5 leader&#10;HPG 1000 26.1 f5"></textarea>
-            <button class="btn btn-amber" id="btn-w1c-paste" type="button">Nạp từ dán nhanh</button>
+            <textarea id="w1c-paste" rows="3" placeholder="Dán nhanh — mỗi dòng: MÃ  SỐ_LƯỢNG  GIÁ_MUA  [NGÀY_MUA]  [LOẠI]&#10;VD:&#10;BFC 500 25.4&#10;VCB 300 92.5 2026-12-10 leader&#10;HPG 1000 26.1 2026-12-17 f5"></textarea>
+            <button class="btn btn-amber" id="btn-w1c-paste" type="button">Nạp &amp; Lưu</button>
           </div>
           <div class="table-wrap">
             <table id="w1c-input-table">
               <thead>
                 <tr>
-                  <th style="width:34%;">Mã</th>
-                  <th style="width:22%;">Số lượng</th>
-                  <th style="width:22%;">Giá mua</th>
-                  <th style="width:16%;">Loại</th>
-                  <th style="width:6%;"></th>
+                  <th style="width:16%;">Mã</th>
+                  <th style="width:16%;">SL (cp)</th>
+                  <th style="width:15%;">Giá vốn</th>
+                  <th style="width:20%;">Ngày mua</th>
+                  <th style="width:13%;">T+</th>
+                  <th style="width:12%;">Loại</th>
+                  <th style="width:4%;" title="Đã chốt 50% mục tiêu chưa">50%</th>
+                  <th style="width:4%;"></th>
                 </tr>
               </thead>
               <tbody id="w1c-input-tbody"></tbody>
             </table>
           </div>
           <div class="panel-body" style="font-size:11.5px;color:var(--text-secondary);" id="w1c-legend-note">
-            Giá mua là giá thực tế đã điều chỉnh (nghìn đồng/cp). Danh mục tự lưu vào trình duyệt (localStorage) — không gửi lên server cho đến khi bấm "Tư vấn ATC ngay".
+            Giá vốn nhập theo nghìn đồng/cp (VD: 25.4). Bấm <strong>"Lưu &amp; Chạy ATC"</strong> để lưu danh mục vào server — các phiên 14:30 ATC / 15:30 EOD tự động sẽ đọc danh mục này để xuất khuyến nghị.
           </div>
         </div>
 
-        <!-- RIGHT: RESULTS -->
+        <!-- RIGHT: SELL / HOLD RECOMMENDATIONS ON STORED POSITIONS -->
         <div class="panel" id="w1c-result-panel">
           <div class="panel-header">
-            <div class="panel-title">Khuyến nghị phiên ATC (<span id="w1c-result-count" class="mono">--</span>)</div>
-            <div style="display:flex;gap:6px;align-items:center;">
+            <div class="panel-title">Khuyến nghị BÁN / GIỮ vị thế hiện tại (<span id="w1c-result-count" class="mono">0</span>)</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <span id="w1c-live-session-note" class="mono" style="font-size:11px;color:var(--text-secondary);">--</span>
             </div>
           </div>
-          <div class="kpi-grid" id="w1c-summary-grid"></div>
           <div class="table-wrap"><table id="w1c-result-table"></table></div>
           <div id="w1c-result-cards" class="paper-mobile-cards"></div>
           <div id="w1c-unknown-box" class="panel-body" style="color:var(--rose);font-size:12px;display:none;"></div>
+        </div>
+      </div>
+
+      <!-- BUY RECOMMENDATIONS PANEL (FULL W1C-2 CANDIDATES SIZED TO ACCOUNT NAV & ADAPTIVE ADTV) -->
+      <div class="panel" id="w1c-buy-panel" style="margin-top:14px;">
+        <div class="panel-header" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <div class="panel-title">Khuyến nghị MUA mới phiên ATC theo Bot W1c (<span id="w1c-buy-count" class="mono">0</span> mã đủ điều kiện giải ngân)</div>
+            <div class="panel-subtitle" id="w1c-buy-subtitle">Xếp hạng ưu tiên: Leader Top 30 (RS120 ≥ 85) → Wyckoff GĐ1/GĐ2 (≥ 66đ, VSA ≥ 14/25) → GĐ4 Bắt đáy (chỉ DOWNTREND).</div>
+          </div>
+          <span id="w1c-buy-capacity-pill" class="badge badge-info">--</span>
+        </div>
+        <div class="table-wrap"><table id="w1c-buy-table"></table></div>
+        <div id="w1c-buy-cards" class="paper-mobile-cards"></div>
+      </div>
+
+      <!-- CLOSED TRADES & ACTION / CASHFLOW LOGS -->
+      <div class="paper-dual-grid" style="margin-top:14px;">
+        <div class="panel bot-accent-w1c" id="w1c-closed-panel" style="margin:0;">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Bot W1c Cá nhân — Lịch sử Lệnh Đã Chốt (<span id="w1c-closed-count">0</span> lệnh)</div>
+              <div class="panel-subtitle" id="w1c-closed-sub">Thống kê từ các lệnh Khớp BÁN xác nhận bởi người điều khiển</div>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:420px;"><table id="w1c-closed-table"></table></div>
+          <div id="w1c-closed-cards" class="paper-mobile-cards"></div>
+        </div>
+
+        <div class="panel bot-accent-f5" id="w1c-log-panel" style="margin:0;">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Nhật ký Giao dịch &amp; Nạp / Rút Tiền (<span id="w1c-log-count">0</span>)</div>
+              <div class="panel-subtitle">Lưu trữ mọi thao tác Nạp/Rút tiền và Khớp MUA/BÁN theo ngày</div>
+            </div>
+          </div>
+          <div id="w1c-action-log" class="paper-log-list"></div>
         </div>
       </div>
     </section>
   </main>
 
   <div class="toast" id="toast"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261220062010";</script>
-  <script src="./static/app.js?v=20261220062010"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261221073118";</script>
+  <script src="./static/app.js?v=20261221073118"></script>
 </body>
 </html>

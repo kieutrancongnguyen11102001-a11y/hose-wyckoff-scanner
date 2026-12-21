@@ -1553,6 +1553,7 @@ async function syncOverviewAndCurrentStock(toastMsg) {
   if (!ovResp.ok) return;
   const newOv = await ovResp.json();
   state.paper = null;
+  if (typeof w1cState !== "undefined") w1cState.data = null;
   renderOverview(newOv);
   if (state.currentCode) {
     try {
@@ -1562,6 +1563,10 @@ async function syncOverviewAndCurrentStock(toastMsg) {
   const paperTabActive = document.getElementById("tab-paper")?.classList.contains("active");
   if (paperTabActive) {
     loadPaperTradingData();
+  }
+  const w1cTabActive = document.getElementById("tab-w1c-advise")?.classList.contains("active");
+  if (w1cTabActive && typeof loadW1cAdvisor === "function") {
+    loadW1cAdvisor();
   }
   if (toastMsg) showToast(toastMsg, 5000);
 }
@@ -1783,7 +1788,12 @@ function wireEvents() {
       });
       const ov = await resp.json();
       state.paper = null; // Reload updated provisional/settled Bot ledger cleanly when opening Tab 5
+      if (typeof w1cState !== "undefined") w1cState.data = null;
       renderOverview(ov);
+      const w1cTabActive = document.getElementById("tab-w1c-advise")?.classList.contains("active");
+      if (w1cTabActive && typeof loadW1cAdvisor === "function") {
+        loadW1cAdvisor();
+      }
       const sessTag = (ov.session_status && ov.session_status.is_provisional) ? "Tạm tính ATC" : "Chốt chuẩn EOD";
       const buyCnt = (ov.atc_watchlist && ov.atc_watchlist.buy_ready_count) || 0;
       const gitMsg = ov.session_status && ov.session_status.git_sync && ov.session_status.git_sync.message
@@ -2783,7 +2793,7 @@ function renderPaperTrading(payload) {
           badgeClass: "badge-pass",
           botTitle: "Bot W1c",
           versionTag: w1cRules.strategy_version || "W1C-2",
-          descText: "Hybrid SC–AR–ST + Chống Bo cung + GĐ 2 VSA • 25% NAV + Leader",
+          descText: "Hybrid SC–AR–ST • Tỉ trọng R4_FULL_BASE25 (14%–36% NAV) + Leader",
           sum: w1cSum,
           openList: cand.live.open_positions || [],
           isW1c: true,
@@ -2821,18 +2831,18 @@ function renderPaperTrading(payload) {
             • <strong>Cổng Lọc Cứng Trước Chấm Điểm (0.0đ chiều Mua):</strong> Loại tức thì mã <strong>Bo cung / làm giá thanh khoản đều</strong>, thanh khoản dưới ngưỡng, diện kiểm soát, gãy đáy nền hoặc phân phối đỉnh GĐ 3 (giữ nguyên điểm <code>hold_score</code> cho vị thế đang cầm để không ép bán hoảng loạn).<br/>
             • <strong>Tách Thang Điểm GĐ 1 &amp; GĐ 2:</strong> Mua <strong>GĐ 1 • Phase D</strong> (có SOS/LPS/Spring, điểm <strong>≥ ${rules.min_score_normal ?? 70}đ</strong>, cách KC -1.5% → +6%, R/R ≥ ${rules.min_expected_rr ?? 1.75}x, RS chịu VNI &gt; 0). Mua <strong>GĐ 2 • Phase D Tái tích lũy</strong> theo thang riêng 100đ (<strong>≥ ${rules.part2_min_score ?? 72}đ</strong>, bắt buộc đạt sàn cạn cung <strong>Pullback VSA ≥ ${rules.stage2_min_pullback_vsa_25 ?? 14}/25</strong>) khi VNI UPTREND thật (≥ MA20). Chặn GĐ 3 (≥ ${rules.block_stage3_max_risk ?? 60}đ), cấm GĐ 4 &amp; chặn mua trước GDKHQ ≤ ${rules.dividend_guard_lookahead_days ?? 12} ngày.<br/>
             • <strong>Siết 4 Cổng SIDEWAYS (gồm UPTREND bị hạ cấp khi VNI &lt; MA20):</strong> (1) VNI ≥ MA20, (2) Nến đóng ≥ ${rules.sideways_min_close_pos_pct ?? 60}% biên, (3) Ngoại + Tự doanh 20p ≥ ${rules.sideways_min_inst_net_20d_bn ?? -50} tỷ, (4) Giá ≥ ${rules.sideways_min_ma200_ratio_pct ?? 97}% MA200; tắt đảo hàng.<br/>
-            • <strong>Quản trị Thoát Lệnh GĐ 2 &amp; Phân bổ Vốn (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> Ngay khi vị thế bứt phá sang GĐ 2 Đẩy giá, <strong>ngắt hoàn toàn luật bán theo điểm Tích lũy &lt; 48đ</strong> để không bán non chân sóng — chuyển sang quản trị bằng Chốt 50% Target + <strong>Trailing Stop</strong> (-${rules.trailing_drawdown_pct_uptrend ?? 7}%/-${rules.trailing_drawdown_after_tp_pct_uptrend ?? 7.5}% ở UPTREND; -${rules.trailing_drawdown_pct ?? 6}%/-${rules.trailing_drawdown_after_tp_pct ?? 6.5}% ở SIDEWAYS) + <strong>Cảnh báo Phân phối Đỉnh GĐ 3</strong> (≥ ${rules.stage3_exit_min_risk ?? 65}đ). Tối đa <strong>${rules.max_positions_normal ?? 5} slot × ${rules.max_weight_normal_pct ?? 20}% NAV</strong> (≥ 80đ đi 1.5 suất, 70–78đ đi 0.5 suất); SIDEWAYS tối đa <strong>${rules.max_positions_sideways ?? 2} slot</strong>; DOWNTREND/FastBear <strong>0 slot</strong>.<br/>
+            • <strong>Quản trị Thoát Lệnh GĐ 2 &amp; Phân bổ Vốn (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> Ngay khi vị thế bứt phá sang GĐ 2 Đẩy giá, <strong>ngắt hoàn toàn luật bán theo điểm Tích lũy &lt; 48đ</strong> để không bán non chân sóng — chuyển sang quản trị bằng Chốt 50% Target + <strong>Trailing Stop</strong> (-${rules.trailing_drawdown_pct_uptrend ?? 7}%/-${rules.trailing_drawdown_after_tp_pct_uptrend ?? 7.5}% ở UPTREND; -${rules.trailing_drawdown_pct ?? 6}%/-${rules.trailing_drawdown_after_tp_pct ?? 6.5}% ở SIDEWAYS) + <strong>Cảnh báo Phân phối Đỉnh GĐ 3</strong> (≥ ${rules.stage3_exit_min_risk ?? 65}đ). Tối đa <strong>${rules.max_positions_normal ?? 5} slot × ${rules.max_weight_normal_pct ?? 20}% NAV</strong> (≥ 80đ đi 1.5 suất, 70–78đ đi 0.5 suất); SIDEWAYS tối đa <strong>${rules.max_positions_sideways ?? 2} slot</strong>; DOWNTREND/FastBear <strong>0 slot</strong>. Ngưỡng thanh khoản lệnh: <strong>${rules.effective_adtv_pct ?? 10}% ADTV20</strong> (tối ưu theo NAV ${rules.adtv_participation_min_pct ?? 10}%→${rules.adtv_participation_max_pct ?? 22}%).<br/>
             • <strong>Hàng rào TT hôm nay:</strong> Phân phối TT ${p3MktTxt} • Vĩ mô M9 ${m9Txt}.
           </div>
         </div>
       </div>
       <div class="bot-rules-col">
         <div class="paper-rule-item bot-accent-w1c">
-          <div class="paper-rule-title" style="color:var(--emerald);">BOT 2 — Quy tắc Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-2")} • Hybrid SC–AR–ST + 25% NAV + Leader)</div>
+          <div class="paper-rule-title" style="color:var(--emerald);">BOT 2 — Quy tắc Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-2")} • R4_FULL_BASE25 + SC–AR–ST + Leader)</div>
           <div>
             • <strong>Khóa Cấu Trúc Gốc SC–AR–ST Chống Bẫy Hồi Dưới MA200:</strong> Tích hợp thêm <strong>Cổng neo sự kiện dừng giảm Phase A (SC → AR → ST ≥ 36 phiên)</strong> để triệt tiêu các nhịp hồi kỹ thuật (dead-cat bounce) dưới MA200 đang dốc xuống, kết hợp trọn bộ Cổng cứng chống Bo cung, Tách thang GĐ 2 (<code>Pullback VSA ≥ ${w1cRules.stage2_min_pullback_vsa_25 ?? 14}/25</code>) và Quản trị thoát lệnh GĐ 2.<br/>
-            • <strong>Phân bổ Vốn Phẳng Cố định ${w1cRules.max_weight_normal_pct ?? 25}% NAV / Mã:</strong> Bỏ cơ chế co giãn 0.5 / 1.5 suất của F5 — mỗi vị thế giải ngân đều <strong>${w1cRules.max_weight_normal_pct ?? 25}% NAV</strong> (tối đa ${w1cRules.max_positions_normal ?? 5} slot ở UPTREND, ${w1cRules.max_positions_sideways ?? 2} slot ở SIDEWAYS, 0 slot ở DOWNTREND) giúp tránh dồn vốn sai mã điểm cao giả và ăn trọn sóng mã thắng lớn.<br/>
-            • <strong>Bổ sung ${w1cRules.leader_slots ?? 1} Slot Leader Sạch Bo Cung (chỉ mở trong UPTREND thật):</strong> Ưu tiên chọn 1 cổ phiếu dẫn sóng thuộc <strong>Top ${w1cRules.leader_top_liquidity ?? 30} thanh khoản khớp lệnh</strong> (GTGD TB20 ≥ ${w1cRules.leader_min_val20_bn ?? 20} tỷ, đã lọc sạch mã bo cung &amp; phân phối đỉnh), hạng lợi suất 120p <strong>≥ ${w1cRules.leader_min_rank_120d ?? 80}</strong>, <code>Giá &gt; MA20</code>, <code>MA50 &gt; MA200</code>, cách MA20 ≤ 30%.<br/>
+            • <strong>Phân bổ Tỉ trọng Bất Đối Xứng R4_FULL_BASE25 (Giữ nền ${w1cRules.max_weight_normal_pct ?? 25}% NAV / Slot):</strong> Tối đa ${w1cRules.max_positions_normal ?? 5} slot ở UPTREND, ${w1cRules.max_positions_sideways ?? 2} slot ở SIDEWAYS, 0 slot mở + 1 slot GĐ4 bắt đáy ở DOWNTREND. Tỉ trọng theo dải hiệu suất thực nghiệm: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (&lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>; <strong>GĐ4 Bắt đáy Bear</strong> <code>28%</code> (risk 85–90) / <code>20%</code> (risk ≥ 90). Giới hạn ADTV tối ưu theo NAV: hiện áp <strong>${w1cRules.effective_adtv_pct ?? 10}% ADTV20</strong> (${w1cRules.adtv_participation_min_pct ?? 10}% khi ≤2.5 tỷ → ${w1cRules.adtv_participation_max_pct ?? 22}% khi ≥10 tỷ).<br/>
+            • <strong>Bổ sung ${w1cRules.leader_slots ?? 1} Slot Leader Sạch Bo Cung (chỉ mở trong UPTREND thật):</strong> Ưu tiên chọn 1 cổ phiếu dẫn sóng thuộc <strong>Top ${w1cRules.leader_top_liquidity ?? 30} thanh khoản khớp lệnh</strong> (GTGD TB20 ≥ ${w1cRules.leader_min_val20_bn ?? 20} tỷ, đã lọc sạch mã bo cung &amp; phân phối đỉnh), hạng lợi suất 120p <strong>≥ ${w1cRules.leader_min_rank_120d ?? 85}</strong>, <code>Giá &gt; MA20</code>, <code>MA50 &gt; MA200</code>, cách MA20 ≤ 30%.<br/>
             • <strong>Luật Gồng Sóng &amp; Thoát Lệnh Leader (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> Không chốt non 50% ở +10% và miễn hạ tỷ trọng co slot điều kiện; chỉ thoát khi chạm <strong>Cắt lỗ -${w1cRules.leader_stop_loss_pct ?? 10}%</strong>, <strong>Trailing -${w1cRules.leader_trailing_pct ?? 20}% từ đỉnh</strong>, hoặc <strong>đóng cửa dưới MA50 đủ ${w1cRules.leader_exit_below_ma50_days ?? 2} phiên liên tiếp</strong>.
           </div>
         </div>
@@ -2907,12 +2917,18 @@ function renderPaperTrading(payload) {
 document.addEventListener("DOMContentLoaded", initPaperControls);
 
 /* ============================================================
-   TAB 6 — BOT W1c PERSONAL-PORTFOLIO ATC SELL/HOLD ADVISOR
+   TAB 6 — BOT W1c PERSONAL TRADING DESK (100% PARITY WITH TAB 5 W1C-2)
    ============================================================ */
 
-const w1cState = { wired: false, inputRendered: false, rulesExpanded: false, result: null };
+const w1cState = { wired: false, rulesExpanded: false, dirty: false, data: null };
 
 function w1cStorageKey() { return "w1c_portfolio_v1"; }
+
+function w1cSetDirty(flag) {
+  w1cState.dirty = Boolean(flag);
+  const badge = document.getElementById("w1c-dirty-badge");
+  if (badge) badge.style.display = w1cState.dirty ? "inline-flex" : "none";
+}
 
 function w1cReadRows() {
   const tbody = document.getElementById("w1c-input-tbody");
@@ -2922,13 +2938,28 @@ function w1cReadRows() {
     const code = (tr.querySelector(".w1c-code")?.value || "").trim().toUpperCase();
     const shares = parseInt(tr.querySelector(".w1c-shares")?.value || "0", 10) || 0;
     const buy = parseFloat(tr.querySelector(".w1c-buy")?.value || "0") || 0;
+    const entryDate = (tr.querySelector(".w1c-date")?.value || "").trim();
+    const tplus = tr.querySelector(".w1c-tplus")?.value || (entryDate ? "auto" : "settled");
     const type = tr.querySelector(".w1c-type")?.value || "auto";
-    if (code) rows.push({ code, shares, buy_price: buy, position_type: type });
+    const partTp = Boolean(tr.querySelector(".w1c-parttp")?.checked);
+    const id = tr.dataset.posId || "";
+    if (code) {
+      rows.push({
+        id,
+        code,
+        shares,
+        buy_price: buy,
+        entry_date: entryDate,
+        t_plus_mode: tplus,
+        position_type: type,
+        partial_tp_taken: partTp,
+      });
+    }
   });
   return rows;
 }
 
-function w1cPersist() {
+function w1cPersistLocal() {
   try { localStorage.setItem(w1cStorageKey(), JSON.stringify(w1cReadRows())); } catch (_) {}
 }
 
@@ -2937,50 +2968,74 @@ function w1cRefreshRowCount() {
   if (el) el.textContent = String(w1cReadRows().length);
 }
 
-function w1cAddRow(data) {
+function w1cAddRow(data, markDirty = true) {
   const tbody = document.getElementById("w1c-input-tbody");
   if (!tbody) return;
-  const d = data || { code: "", shares: "", buy_price: "", position_type: "auto" };
+  const d = data || { id: "", code: "", shares: "", buy_price: "", entry_date: "", t_plus_mode: "settled", position_type: "auto", partial_tp_taken: false };
+  const buyVal = d.buy_price ?? d.entry_raw_price ?? "";
+  const tpMode = d.t_plus_mode || (d.entry_date ? "auto" : "settled");
+  const posType = d.position_type || d.entry_type || "auto";
   const tr = document.createElement("tr");
+  tr.dataset.posId = d.id || "";
   tr.innerHTML = `
-    <td><input class="w1c-code" type="text" value="${escHtml(d.code || "")}" placeholder="VD: BFC" autocomplete="off" /></td>
-    <td><input class="w1c-shares" type="number" min="0" step="1" value="${d.shares ?? ""}" placeholder="500" /></td>
-    <td><input class="w1c-buy" type="number" min="0" step="0.05" value="${d.buy_price ?? ""}" placeholder="25.4" /></td>
+    <td><input class="w1c-code" type="text" value="${escHtml(d.code || "")}" placeholder="BFC" autocomplete="off" list="hose-tickers-datalist" /></td>
+    <td><input class="w1c-shares" type="number" min="0" step="100" value="${d.shares ?? ""}" placeholder="500" /></td>
+    <td><input class="w1c-buy" type="number" min="0" step="0.05" value="${buyVal}" placeholder="25.4" /></td>
+    <td><input class="w1c-date" type="date" value="${escHtml(d.entry_date || "")}" title="Để trống nếu là hàng cũ đã đủ T+2.5" /></td>
     <td>
-      <select class="w1c-type">
-        <option value="auto"${d.position_type === "auto" ? " selected" : ""}>Tự động</option>
-        <option value="f5"${d.position_type === "f5" ? " selected" : ""}>F5</option>
-        <option value="leader"${d.position_type === "leader" ? " selected" : ""}>Leader</option>
+      <select class="w1c-tplus" title="Theo dõi T+2.5 theo ngày mua hoặc đánh dấu Đủ T+">
+        <option value="settled"${tpMode === "settled" ? " selected" : ""}>Đủ T+</option>
+        <option value="auto"${tpMode === "auto" ? " selected" : ""}>Theo ngày</option>
       </select>
     </td>
+    <td>
+      <select class="w1c-type">
+        <option value="auto"${posType === "auto" ? " selected" : ""}>Tự động</option>
+        <option value="f5"${posType === "f5" ? " selected" : ""}>F5</option>
+        <option value="leader"${posType === "leader" ? " selected" : ""}>Leader</option>
+        <option value="gd4c"${posType === "gd4c" ? " selected" : ""}>GĐ4</option>
+      </select>
+    </td>
+    <td style="text-align:center;"><input class="w1c-parttp" type="checkbox"${d.partial_tp_taken ? " checked" : ""} title="Đã chốt 50% mục tiêu" /></td>
     <td><button class="btn w1c-del-row" type="button" title="Xóa dòng">×</button></td>`;
   tbody.appendChild(tr);
+
+  const dateInp = tr.querySelector(".w1c-date");
+  const tpSel = tr.querySelector(".w1c-tplus");
+  if (dateInp && tpSel) {
+    dateInp.addEventListener("change", () => {
+      if (dateInp.value) tpSel.value = "auto";
+    });
+  }
   tr.querySelectorAll("input, select").forEach((el) => {
-    el.addEventListener("input", () => { w1cPersist(); w1cRefreshRowCount(); });
-    el.addEventListener("change", () => { w1cPersist(); w1cRefreshRowCount(); });
+    el.addEventListener("input", () => { w1cSetDirty(true); w1cPersistLocal(); w1cRefreshRowCount(); });
+    el.addEventListener("change", () => { w1cSetDirty(true); w1cPersistLocal(); w1cRefreshRowCount(); });
   });
   tr.querySelector(".w1c-del-row").addEventListener("click", () => {
-    tr.remove(); w1cPersist(); w1cRefreshRowCount();
+    tr.remove(); w1cSetDirty(true); w1cPersistLocal(); w1cRefreshRowCount();
   });
+  if (markDirty) w1cSetDirty(true);
   w1cRefreshRowCount();
 }
 
-function w1cLoadStored() {
-  try {
-    const raw = localStorage.getItem(w1cStorageKey());
-    if (!raw) return null;
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr : null;
-  } catch (_) { return null; }
-}
-
-function w1cRenderInput() {
+function w1cRenderInput(positionsList) {
   const tbody = document.getElementById("w1c-input-tbody");
   if (!tbody) return;
   tbody.innerHTML = "";
-  const stored = w1cLoadStored();
-  const rows = (stored && stored.length) ? stored : [{ code: "", shares: "", buy_price: "", position_type: "auto" }];
-  rows.forEach((r) => w1cAddRow(r));
+  let rows = Array.isArray(positionsList) ? positionsList : null;
+  if (rows === null) {
+    try {
+      const raw = localStorage.getItem(w1cStorageKey());
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) rows = parsed;
+    } catch (_) {}
+  }
+  if (!rows || !rows.length) {
+    rows = [{ id: "", code: "", shares: "", buy_price: "", entry_date: "", t_plus_mode: "settled", position_type: "auto", partial_tp_taken: false }];
+  }
+  rows.forEach((r) => w1cAddRow(r, false));
+  w1cSetDirty(false);
+  w1cRefreshRowCount();
 }
 
 function w1cParsePaste(text) {
@@ -2988,91 +3043,216 @@ function w1cParsePaste(text) {
   (text || "").split(/\r?\n/).forEach((line) => {
     const t = line.trim();
     if (!t) return;
-    const parts = t.split(/\s+/);
+    const parts = t.split(/[\s,;]+/);
     if (parts.length < 3) return;
     const code = parts[0].toUpperCase();
     const shares = parseInt(parts[1], 10) || 0;
     const buy = parseFloat(parts[2]) || 0;
-    const type = (parts[3] || "auto").toLowerCase();
+    let entryDate = "";
+    let ptype = "auto";
+    for (let i = 3; i < parts.length; i += 1) {
+      const tok = parts[i].trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(tok)) {
+        entryDate = tok;
+      } else if (["f5", "leader", "gd4c", "auto"].includes(tok.toLowerCase())) {
+        ptype = tok.toLowerCase();
+      }
+    }
     if (code && shares > 0 && buy > 0) {
-      rows.push({ code, shares, buy_price: buy, position_type: (["f5", "leader"].includes(type) ? type : "auto") });
+      rows.push({
+        id: "",
+        code,
+        shares,
+        buy_price: buy,
+        entry_date: entryDate,
+        t_plus_mode: entryDate ? "auto" : "settled",
+        position_type: ptype,
+        partial_tp_taken: false,
+      });
     }
   });
   return rows;
 }
 
-function w1cRecBadge(rec) {
-  if (rec === "BÁN") return '<span class="badge badge-fail">BÁN</span>';
-  if (rec === "GIỮ") return '<span class="badge badge-pass">GIỮ</span>';
+function w1cRecBadge(p) {
+  if (!p) return '<span class="badge badge-info">--</span>';
+  if (p.rule_code === "FLOOR_LOCKED") return '<span class="badge badge-fail">KẸT SÀN</span>';
+  if (p.rule_code === "WAIT_T_PLUS") return `<span class="badge badge-warn">Chờ T+${p.earliest_sell_bar_left ?? 1}</span>`;
+  if (p.recommendation === "BÁN") {
+    return p.sell_ratio >= 0.999
+      ? '<span class="badge badge-fail">BÁN 100%</span>'
+      : '<span class="badge badge-phase-C">BÁN 50%</span>';
+  }
+  if (p.recommendation === "GIỮ") return '<span class="badge badge-pass">GIỮ</span>';
   return '<span class="badge badge-info">--</span>';
 }
 
-function renderW1cSummary(summary, session) {
-  const g = document.getElementById("w1c-summary-grid");
-  if (!g) return;
-  const regime = (session && session.vnindex_regime) ? session.vnindex_regime : "--";
-  const pnlCls = summary.total_net_pnl_vnd >= 0 ? "var(--emerald)" : "var(--rose)";
-  g.innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Mã đang nắm giữ</div><div class="kpi-value mono">${summary.total_positions}</div><div class="kpi-sub">VN-Index: ${escHtml(regime)}</div></div>
-    <div class="kpi-card"><div class="kpi-label">BÁN toàn bộ</div><div class="kpi-value mono neg">${summary.sell_all_count}</div><div class="kpi-sub">Cắt lỗ / trailing / gãy MA</div></div>
-    <div class="kpi-card"><div class="kpi-label">BÁN 50%</div><div class="kpi-value mono" style="color:var(--amber);">${summary.sell_half_count}</div><div class="kpi-sub">Chốt mục tiêu / dưới MA20</div></div>
-    <div class="kpi-card"><div class="kpi-label">GIỮ</div><div class="kpi-value mono pos">${summary.hold_count}</div><div class="kpi-sub">Chưa chạm ngưỡng thoát</div></div>
-    <div class="kpi-card"><div class="kpi-label">Lãi/Lỗ ròng (ước tính)</div><div class="kpi-value mono" style="color:${pnlCls};">${fmtSignedVndMillions(summary.total_net_pnl_vnd)}</div><div class="kpi-sub">${fmtSign(summary.total_net_pnl_pct, 2)}% sau phí 0.25%</div></div>`;
+function w1cBuyStatusBadge(status) {
+  if (status === "BUY_NOW") return '<span class="badge badge-pass">MUA NGAY ATC</span>';
+  if (status === "BUY_AFTER_SELL") return '<span class="badge badge-phase-E">MUA SAU KHI BÁN</span>';
+  if (status === "WATCH_GD4") return '<span class="badge badge-warn">CHỜ TIỀN (GĐ4)</span>';
+  if (status === "WAIT_CASH") return '<span class="badge badge-warn">THIẾU TIỀN MẶT</span>';
+  if (status === "WAIT_SLOT") return '<span class="badge badge-info">CHỜ SLOT</span>';
+  return '<span class="badge badge-fail">KHÓA MUA TT</span>';
 }
 
-function renderW1cResult(data) {
-  if (!data) return;
-  const sum = data.summary || {};
-  const positions = data.positions || [];
-  const unknown = data.unknown || [];
-  const session = data.session || {};
+function renderW1cPersonalBot(payload) {
+  if (!payload) return;
+  w1cState.data = payload;
+  const acct = payload.account || {};
+  const sum = payload.summary || {};
+  const gate = payload.market_gate || {};
+  const adtv = payload.adtv_policy || {};
+  const positions = payload.positions_advice || [];
+  const buys = payload.buy_recommendations || [];
+  const alerts = payload.slot_alerts || [];
+  const unknown = payload.unknown || [];
+  const closed = payload.closed_trades || [];
+  const logs = payload.action_log || [];
 
+  const sessBadge = document.getElementById("w1c-session-badge");
+  if (sessBadge) {
+    const modeTag = payload.session_mode === "ATC_PROVISIONAL" ? "ATC 14:30" : (payload.session_mode === "INTRADAY_WAIT_ATC" ? "TRONG PHIÊN" : "CHỐT EOD");
+    sessBadge.textContent = `${modeTag} • ${payload.as_of || "--"}`;
+  }
+  const gateBadge = document.getElementById("w1c-gate-badge");
+  if (gateBadge) {
+    gateBadge.textContent = gate.gate_summary_vi || "--";
+    gateBadge.className = `badge ${gate.fast_bear_active || gate.sideways_buy_paused_ma20 ? "badge-phase-A" : "badge-phase-D"}`;
+  }
+
+  // Account KPI strip
+  const grid = document.getElementById("w1c-summary-grid");
+  if (grid) {
+    const totPnl = Number(acct.total_pnl_vnd ?? 0);
+    const unrPnl = Number(acct.unrealized_pnl_vnd ?? sum.total_net_pnl_vnd ?? 0);
+    const realPnl = Number(acct.realized_pnl_vnd ?? 0);
+    const netDep = Number(acct.net_contributed_vnd ?? 0);
+    grid.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">Tổng Tài sản ròng (NAV)</div>
+        <div class="kpi-value mono" style="color:var(--emerald);">${fmtVndMillions(acct.nav_vnd)}</div>
+        <div class="kpi-sub">Vốn nạp ròng: <strong>${fmtVndMillions(netDep)}</strong></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Tiền mặt khả dụng</div>
+        <div class="kpi-value mono" style="color:var(--cyan);">${fmtVndMillions(acct.cash_vnd)}</div>
+        <div class="kpi-sub">${fmtNum(acct.cash_pct, 1)}% NAV • Sau bán dự kiến: <strong>${fmtVndMillions(gate.projected_cash_after_sell_vnd)}</strong></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Cổ phiếu đang giữ</div>
+        <div class="kpi-value mono">${fmtVndMillions(acct.holdings_value_vnd)}</div>
+        <div class="kpi-sub">${positions.length} mã (${gate.used_slots ?? 0}/${gate.max_pos_allowed ?? 5} slot × ${gate.pos_weight_pct ?? 25}%)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Lãi / Lỗ (Tạm + Đã chốt)</div>
+        <div class="kpi-value mono ${totPnl >= 0 ? "pos" : "neg"}">${fmtSignedVndMillions(totPnl)}</div>
+        <div class="kpi-sub">Đang giữ ${fmtSignedVndMillions(unrPnl)} (${fmtSign(sum.total_net_pnl_pct, 2)}) • Chốt ${fmtSignedVndMillions(realPnl)}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">ADTV Tối ưu (Theo NAV)</div>
+        <div class="kpi-value mono" style="color:var(--amber);">${fmtNum(adtv.effective_pct, 1)}%</div>
+        <div class="kpi-sub">Khung ${adtv.min_pct ?? 10}% (≤${adtv.ramp_start_bn ?? 2.5} tỷ) → ${adtv.max_pct ?? 22}% (≥${adtv.ramp_end_bn ?? 10} tỷ)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Khuyến nghị ATC W1c</div>
+        <div class="kpi-value mono" style="font-size:15px;">
+          <span class="pos">${sum.buy_rec_count ?? 0} MUA</span> •
+          <span class="neg">${(sum.sell_all_count ?? 0) + (sum.sell_half_count ?? 0)} BÁN</span> •
+          <span>${sum.hold_count ?? 0} GIỮ</span>
+        </div>
+        <div class="kpi-sub">Cập nhật: ${escHtml(payload.last_advised_at || "--")}</div>
+      </div>`;
+  }
+
+  const adtvNote = document.getElementById("w1c-adtv-policy-note");
+  if (adtvNote && adtv.rule_vi) {
+    adtvNote.textContent = `${adtv.rule_vi} • Giá trị NAV hiện tại: ${fmtVndMillions(acct.nav_vnd)} (Tiền mặt: ${fmtVndMillions(acct.cash_vnd)})`;
+  }
+
+  // Slot / Deleverage / Rotation Alerts
+  const alertBox = document.getElementById("w1c-slot-alerts-box");
+  if (alertBox) {
+    if (alerts.length) {
+      alertBox.style.display = "block";
+      alertBox.innerHTML = `<div class="w1c-slot-alert-box">
+        <div style="font-weight:700;color:var(--amber);">Cảnh báo Co slot / Đảo hàng nâng cấp (Bot W1C-2)</div>
+        ${alerts.map((al) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>• <strong>${escHtml(al.code)}</strong> (${Number(al.shares).toLocaleString("vi-VN")} cp @ ${fmtNum(al.cur_price, 2)}): ${escHtml(al.reason)}</span>
+            ${!window.WQ_STATIC_MODE ? `<button class="btn btn-amber w1c-exec-sell" type="button" data-code="${escHtml(al.code)}" data-shares="${al.shares}" data-price="${al.cur_price}" data-reason="${escHtml(al.reason)}" style="padding:3px 9px;font-size:11px;">Khớp BÁN hết</button>` : ""}
+          </div>
+        `).join("")}
+      </div>`;
+    } else {
+      alertBox.style.display = "none";
+      alertBox.innerHTML = "";
+    }
+  }
+
+  // Sell / Hold recommendations table & cards
   const cntEl = document.getElementById("w1c-result-count");
   if (cntEl) cntEl.textContent = String(positions.length);
-  const badgeEl = document.getElementById("w1c-session-badge");
-  if (badgeEl) badgeEl.textContent = session.vnindex_regime ? `VN-Index: ${session.vnindex_regime} • ${fmtNum(session.vnindex_close, 2)}` : "Phiên ATC";
   const noteEl = document.getElementById("w1c-live-session-note");
   if (noteEl) {
     const liveCount = positions.filter((p) => p.session).length;
     noteEl.textContent = `${liveCount}/${positions.length} mã có giá trong ngày (SSI)`;
   }
 
-  renderW1cSummary(sum, session);
-
-  const table = document.getElementById("w1c-result-table");
-  if (table) {
-    let body = "";
-    positions.forEach((p) => {
-      const pnlCls = p.net_pnl_pct >= 0 ? "pos" : "neg";
-      const actionTxt = p.sell_shares > 0
-        ? `Bán ${p.sell_ratio >= 1 ? "100%" : "50%"} (${p.sell_shares.toLocaleString("vi-VN")} cp)`
-        : "Giữ nguyên";
-      const atcTag = p.session === "ATC" ? ' <span style="color:var(--cyan);font-size:10px;">ATC</span>' : "";
-      body += `<tr>
-        <td><span class="paper-code-link" data-code="${escHtml(p.code)}" style="font-weight:700;cursor:pointer;">${escHtml(p.code)}</span><div style="font-size:10.5px;color:var(--text-muted);">${escHtml(p.company_name)}</div></td>
-        <td class="mono">${fmtNum(p.cur_price, 2)}${atcTag}</td>
-        <td class="mono ${p.change_pct >= 0 ? "pos" : "neg"}">${fmtSign(p.change_pct, 1)}</td>
-        <td class="mono ${pnlCls}">${fmtSign(p.net_pnl_pct, 1)}<div style="font-size:10px;color:var(--text-muted);">${fmtSignedVndMillions(p.net_pnl_vnd)}</div></td>
-        <td class="mono">${p.ma20 != null ? fmtNum(p.ma20, 2) : "--"}</td>
-        <td class="mono">${p.ma50 != null ? fmtNum(p.ma50, 2) : "--"}</td>
-        <td class="mono" style="font-size:11px;">Đỉnh ${fmtNum(p.peak, 2)}<br/>TS ${p.trailing_stop != null ? fmtNum(p.trailing_stop, 2) : "--"} / SL ${fmtNum(p.stop_loss, 2)}</td>
-        <td>${w1cRecBadge(p.recommendation)}<div style="font-size:10.5px;color:var(--text-muted);">${p.position_type === "leader" ? "Leader" : "F5"}</div></td>
-        <td><strong>${actionTxt}</strong><div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${escHtml(p.reason)}</div></td>
-      </tr>`;
-    });
-    table.innerHTML = `<thead><tr><th>Mã</th><th>Giá hiện tại</th><th>1D%</th><th>Lãi/Lỗ</th><th>MA20</th><th>MA50</th><th>Đỉnh / TS / SL</th><th>Khuyến nghị</th><th>Hành động ATC</th></tr></thead><tbody>${body}</tbody>`;
+  const resTbl = document.getElementById("w1c-result-table");
+  if (resTbl) {
+    if (!positions.length) {
+      resTbl.innerHTML = `<tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Chưa có cổ phiếu nào trong danh mục cá nhân. Nhập cổ phiếu ở bảng bên trái hoặc bấm "Khớp MUA" từ danh sách khuyến nghị bên dưới.</td></tr></tbody>`;
+    } else {
+      resTbl.innerHTML = `
+        <thead>
+          <tr>
+            <th>Mã &amp; GĐ</th>
+            <th>Giá / 1D%</th>
+            <th>Lãi/Lỗ ròng</th>
+            <th>SL / TS / Mục tiêu</th>
+            <th>T+2.5</th>
+            <th>Khuyến nghị ATC</th>
+            <th>Thực thi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${positions.map((p) => {
+            const pnlCls = p.net_pnl_pct >= 0 ? "pos" : "neg";
+            const atcTag = p.session === "ATC" ? ' <span style="color:var(--cyan);font-size:10px;">ATC</span>' : "";
+            const execBtn = (!window.WQ_STATIC_MODE && p.shares > 0)
+              ? (p.sell_shares > 0
+                ? `<button class="btn btn-amber w1c-exec-sell" type="button" data-code="${escHtml(p.code)}" data-shares="${p.sell_shares}" data-price="${p.cur_price}" data-reason="${escHtml(p.reason)}" style="padding:3px 8px;font-size:11px;">Khớp BÁN ${p.sell_shares.toLocaleString("vi-VN")}</button>`
+                : (!p.t_plus_locked ? `<button class="btn w1c-exec-sell" type="button" data-code="${escHtml(p.code)}" data-shares="${p.shares}" data-price="${p.cur_price}" data-reason="Bán chủ động theo điều khiển" style="padding:3px 8px;font-size:11px;">Bán hết</button>` : `<span style="font-size:10.5px;color:var(--text-muted);">Chờ T+</span>`))
+              : "";
+            return `<tr>
+              <td>
+                <span class="paper-code-link mono" data-code="${escHtml(p.code)}">${escHtml(p.code)}</span>
+                <div style="font-size:10.5px;color:var(--text-muted);">${p.position_type === "leader" ? "Leader" : (p.position_type === "gd4c" ? "GĐ4" : "F5")} • ${escHtml(p.canonical_phase || "")}</div>
+              </td>
+              <td class="mono">${fmtNum(p.cur_price, 2)}${atcTag}<div class="${p.change_pct >= 0 ? "pos" : "neg"}" style="font-size:10.5px;">${fmtSign(p.change_pct, 1)}</div></td>
+              <td class="mono ${pnlCls}"><strong>${fmtSign(p.net_pnl_pct, 1)}</strong><div style="font-size:10.5px;">${fmtSignedVndMillions(p.net_pnl_vnd)}</div></td>
+              <td class="mono" style="font-size:10.5px;">SL ${fmtNum(p.stop_loss, 2)}<br/>TS ${p.trailing_stop != null ? fmtNum(p.trailing_stop, 2) : "--"}<br/>TP ${p.target != null ? fmtNum(p.target, 2) : "Trail"}</td>
+              <td class="mono" style="font-size:11px;">${p.t_plus_locked ? `<span class="badge badge-warn">Chờ T+${p.earliest_sell_bar_left}</span>` : `<span class="badge badge-pass">Đủ T+</span>`}<div style="font-size:10px;color:var(--text-muted);">${p.bars_held ?? 0}p</div></td>
+              <td>${w1cRecBadge(p)} <strong style="font-size:11.5px;">${p.sell_shares > 0 ? `Bán ${p.sell_shares.toLocaleString("vi-VN")} cp` : "Giữ nguyên"}</strong><div style="font-size:10.5px;color:var(--text-secondary);margin-top:2px;white-space:normal;max-width:250px;">${escHtml(p.reason)}</div></td>
+              <td>${execBtn}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>`;
+    }
   }
 
-  const cards = document.getElementById("w1c-result-cards");
-  if (cards) {
-    cards.innerHTML = positions.map((p) => `
+  const resCards = document.getElementById("w1c-result-cards");
+  if (resCards) {
+    resCards.innerHTML = positions.map((p) => `
       <div class="m-stock-card">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong class="paper-code-link" data-code="${escHtml(p.code)}" style="cursor:pointer;">${escHtml(p.code)}</strong>
-          ${w1cRecBadge(p.recommendation)}
+          <strong class="paper-code-link" data-code="${escHtml(p.code)}">${escHtml(p.code)} (${Number(p.shares).toLocaleString("vi-VN")} cp)</strong>
+          ${w1cRecBadge(p)}
         </div>
-        <div class="mono" style="margin:4px 0;">${fmtNum(p.cur_price, 2)} • ${fmtSign(p.net_pnl_pct, 1)}</div>
-        <div style="font-size:11px;color:var(--text-secondary);">${escHtml(p.reason)}</div>
+        <div class="mono" style="margin:4px 0;">Giá ${fmtNum(p.cur_price, 2)} • Lãi ${fmtSign(p.net_pnl_pct, 1)} (${fmtSignedVndMillions(p.net_pnl_vnd)})</div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">${escHtml(p.atc_instruction || p.reason)}</div>
+        ${!window.WQ_STATIC_MODE && p.sell_shares > 0 ? `<button class="btn btn-amber w1c-exec-sell" type="button" data-code="${escHtml(p.code)}" data-shares="${p.sell_shares}" data-price="${p.cur_price}" data-reason="${escHtml(p.reason)}">Khớp BÁN ${p.sell_shares.toLocaleString("vi-VN")} cp</button>` : ""}
       </div>`).join("");
   }
 
@@ -3086,31 +3266,193 @@ function renderW1cResult(data) {
       unk.innerHTML = "";
     }
   }
+
+  // Buy Recommendations table & cards
+  const buyExecCount = buys.filter((b) => b.status === "BUY_NOW" || b.status === "BUY_AFTER_SELL").length;
+  const buyCntEl = document.getElementById("w1c-buy-count");
+  if (buyCntEl) buyCntEl.textContent = String(buyExecCount);
+  const buyCapPill = document.getElementById("w1c-buy-capacity-pill");
+  if (buyCapPill) {
+    buyCapPill.textContent = `Slot trống: ${gate.slots_free ?? 0} (sau bán: ${gate.slots_free_after_sell ?? 0}) • Sức mua: ${fmtVndMillions(gate.projected_cash_after_sell_vnd)} • ADTV ${fmtNum(adtv.effective_pct, 1)}%`;
+  }
+
+  const buyTbl = document.getElementById("w1c-buy-table");
+  if (buyTbl) {
+    if (!buys.length) {
+      buyTbl.innerHTML = `<tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">${escHtml(gate.gate_summary_vi || "Hôm nay chưa có cổ phiếu nào đạt chuẩn MUA của Bot W1c (W1C-2).")}</td></tr></tbody>`;
+    } else {
+      buyTbl.innerHTML = `
+        <thead>
+          <tr>
+            <th>Mã &amp; Nhóm</th>
+            <th>Giá (SSI)</th>
+            <th>Điểm / R/R</th>
+            <th>SL / Mục tiêu</th>
+            <th>Khối lượng Đề xuất</th>
+            <th>Trạng thái &amp; Lý do chuẩn Bot W1c</th>
+            <th>Thực thi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${buys.map((b) => {
+            const adtvNoteTag = b.adtv_capped ? ` <span class="badge badge-warn" title="Bị giới hạn bởi ${fmtNum(adtv.effective_pct, 1)}% ADTV20 (${fmtNum(b.adtv20_bn, 1)} tỷ/ngày)">Chạm trần ADTV</span>` : "";
+            const canClickBuy = !window.WQ_STATIC_MODE && b.est_shares >= 100 && (b.status === "BUY_NOW" || b.status === "BUY_AFTER_SELL");
+            return `<tr>
+              <td><span class="paper-code-link mono" data-code="${escHtml(b.code)}">${escHtml(b.code)}</span><div style="font-size:10.5px;color:var(--text-muted);">${escHtml(b.tag_label)} • ${escHtml(b.sector)}</div></td>
+              <td class="mono"><strong>${fmtNum(b.cur_price, 2)}</strong>${b.session === "ATC" ? ' <span style="color:var(--cyan);font-size:10px;">ATC</span>' : ""}<div class="${b.pct_1d >= 0 ? "pos" : "neg"}" style="font-size:10.5px;">${fmtSign(b.pct_1d, 1)}</div></td>
+              <td class="mono">${fmtNum(b.score, 1)}đ<div style="font-size:10.5px;color:var(--text-muted);">R/R ${fmtNum(b.rr, 2)}x</div></td>
+              <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(b.stop_loss, 2)}</span> / <span class="pos">${b.target != null ? fmtNum(b.target, 2) : "MA50/Trail"}</span></td>
+              <td class="mono">${b.est_shares > 0 ? `<strong>${Number(b.est_shares).toLocaleString("vi-VN")} cp</strong>` : "--"}<div style="font-size:10.5px;color:var(--text-muted);">${b.est_value_vnd > 0 ? `${fmtVndMillions(b.est_value_vnd)} (${fmtNum(b.pct_nav, 1)}% NAV)` : `ADTV ${fmtNum(b.adtv20_bn, 1)} tỷ`}</div></td>
+              <td style="white-space:normal;max-width:300px;">${w1cBuyStatusBadge(b.status)}${adtvNoteTag}<div style="font-size:10.5px;color:var(--text-secondary);margin-top:3px;">${escHtml(b.reason)}</div></td>
+              <td>${canClickBuy ? `<button class="btn btn-cyan w1c-exec-buy" type="button" data-code="${escHtml(b.code)}" data-shares="${b.est_shares}" data-price="${b.cur_price}" data-type="${escHtml(b.entry_type)}" data-reason="${escHtml(b.reason)}" style="padding:4px 9px;font-size:11px;">Khớp MUA</button>` : `<span style="font-size:10.5px;color:var(--text-muted);">${b.est_shares > 0 ? "Tham khảo" : "--"}</span>`}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>`;
+    }
+  }
+
+  const buyCards = document.getElementById("w1c-buy-cards");
+  if (buyCards) {
+    buyCards.innerHTML = buys.map((b) => {
+      const canClickBuy = !window.WQ_STATIC_MODE && b.est_shares >= 100 && (b.status === "BUY_NOW" || b.status === "BUY_AFTER_SELL");
+      return `<div class="m-stock-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong class="paper-code-link" data-code="${escHtml(b.code)}">${escHtml(b.code)} (${escHtml(b.tag_label)})</strong>
+          ${w1cBuyStatusBadge(b.status)}
+        </div>
+        <div class="mono" style="margin:4px 0;">Giá ${fmtNum(b.cur_price, 2)} • Đề xuất ${Number(b.est_shares || 0).toLocaleString("vi-VN")} cp (${fmtVndMillions(b.est_value_vnd)})</div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">${escHtml(b.reason)}</div>
+        ${canClickBuy ? `<button class="btn btn-cyan w1c-exec-buy" type="button" data-code="${escHtml(b.code)}" data-shares="${b.est_shares}" data-price="${b.cur_price}" data-type="${escHtml(b.entry_type)}" data-reason="${escHtml(b.reason)}">Khớp MUA ${Number(b.est_shares).toLocaleString("vi-VN")} cp</button>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  // Sync input table only if operator doesn't have unsaved table edits
+  if (!w1cState.dirty && Array.isArray(payload.open_positions)) {
+    w1cRenderInput(payload.open_positions);
+  }
+
+  // Closed trades & unified action/cashflow log
+  renderBotClosedSection(closed, acct, "w1c-closed-count", "w1c-closed-sub", "w1c-closed-table", "w1c-closed-cards", true);
+  const logCntEl = document.getElementById("w1c-log-count");
+  if (logCntEl) logCntEl.textContent = String(logs.length);
+  const logEl = document.getElementById("w1c-action-log");
+  if (logEl) {
+    if (!logs.length) {
+      logEl.innerHTML = `<div style="padding:18px;text-align:center;color:var(--text-muted);">Chưa ghi nhận thao tác Nạp/Rút tiền hay Mua/Bán nào.</div>`;
+    } else {
+      logEl.innerHTML = logs.map((a) => {
+        const act = String(a.action || "").toUpperCase();
+        let badge = `<span class="badge badge-info">${escHtml(act)}</span>`;
+        if (act === "BUY") badge = `<span class="badge badge-pass">MUA</span>`;
+        else if (act === "SELL") badge = `<span class="badge badge-fail">BÁN</span>`;
+        else if (act === "DEPOSIT") badge = `<span class="badge badge-phase-E">NẠP TIỀN</span>`;
+        else if (act === "WITHDRAW") badge = `<span class="badge badge-warn">RÚT TIỀN</span>`;
+        const isCash = ["DEPOSIT", "WITHDRAW", "ADJUST_CASH"].includes(act);
+        const codeHtml = isCash ? `<strong>TIỀN MẶT</strong>` : `<span class="paper-code-link mono" data-code="${escHtml(a.code)}">${escHtml(a.code)}</span> <span class="mono" style="font-size:11.5px;">${Number(a.shares || 0).toLocaleString()} cp @ ${fmtNum(a.raw_price || a.price, 2)}</span>`;
+        const rightHtml = a.pnl_pct != null
+          ? `<span class="mono ${Number(a.pnl_pct) >= 0 ? "pos" : "neg"}" style="font-weight:700;">${fmtSign(a.pnl_pct, 2)}</span>`
+          : `<span class="mono" style="color:var(--text-secondary);">${fmtVndMillions(a.value_vnd)}</span>`;
+        return `<div class="paper-log-item">
+          <div class="paper-log-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="mono" style="color:var(--text-secondary);font-weight:700;">${escHtml(a.date)}</span>
+              ${badge}
+              ${codeHtml}
+            </div>
+            ${rightHtml}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">${escHtml(a.reason)}</div>
+        </div>`;
+      }).join("");
+    }
+  }
 }
 
-async function w1cSubmit() {
-  const rows = w1cReadRows().filter((r) => r.code && r.shares > 0 && r.buy_price > 0);
-  if (!rows.length) { showToast("Hãy nhập ít nhất 1 mã có số lượng và giá mua hợp lệ."); return; }
-  const btn = document.getElementById("btn-w1c-advise");
-  if (btn) { btn.disabled = true; btn.textContent = "Đang tư vấn..."; }
-  try {
-    const resp = await fetch("/api/w1c-advise", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ positions: rows }),
-    });
-    if (!resp.ok) {
-      const t = await resp.text();
-      throw new Error(t || `HTTP ${resp.status}`);
+async function w1cCallApi(url, method, bodyObj, toastOk) {
+  const opts = { method, headers: { "Content-Type": "application/json" } };
+  if (bodyObj !== undefined) opts.body = JSON.stringify(bodyObj);
+  const resp = await fetch(url, opts);
+  if (!resp.ok) {
+    let msg = `HTTP ${resp.status}`;
+    try {
+      const errJson = await resp.json();
+      if (errJson && errJson.detail) msg = errJson.detail;
+    } catch (_) {
+      try { msg = await resp.text(); } catch (_) {}
     }
-    const data = await resp.json();
-    w1cState.result = data;
-    renderW1cResult(data);
-    showToast("Đã tư vấn xong danh mục phiên ATC.");
+    throw new Error(msg);
+  }
+  const data = await resp.json();
+  w1cSetDirty(false);
+  renderW1cPersonalBot(data);
+  if (toastOk) showToast(toastOk);
+  return data;
+}
+
+async function w1cSavePortfolio(fetchLive = true) {
+  const rows = w1cReadRows().filter((r) => r.code && r.shares > 0 && r.buy_price > 0);
+  if (window.WQ_STATIC_MODE) {
+    w1cPersistLocal();
+    w1cSetDirty(false);
+    showToast("Đã lưu tạm danh mục vào trình duyệt (Static Mode).");
+    return;
+  }
+  const btn = document.getElementById("btn-w1c-save");
+  if (btn) { btn.disabled = true; btn.textContent = "Đang lưu..."; }
+  try {
+    await w1cCallApi("/api/w1c-bot/portfolio", "PUT", { positions: rows, fetch_live: fetchLive }, `Đã lưu ${rows.length} mã lên server & cập nhật khuyến nghị ATC.`);
   } catch (err) {
-    showToast(`Lỗi tư vấn ATC: ${err.message || err}`);
+    showToast(`Lỗi lưu danh mục: ${err.message || err}`);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Tư vấn ATC ngay"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Lưu & Chạy ATC"; }
+  }
+}
+
+async function w1cRunAdvise() {
+  if (window.WQ_STATIC_MODE) {
+    showToast("Tính năng khuyến nghị & lưu server đầy đủ hoạt động trên Web Local (start_local_web.bat).");
+    return;
+  }
+  const btn = document.getElementById("btn-w1c-advise");
+  if (btn) { btn.disabled = true; btn.textContent = "Đang chạy ATC..."; }
+  try {
+    if (w1cState.dirty) {
+      const rows = w1cReadRows().filter((r) => r.code && r.shares > 0 && r.buy_price > 0);
+      await w1cCallApi("/api/w1c-bot/portfolio", "PUT", { positions: rows, fetch_live: true }, "Đã lưu thay đổi & cập nhật khuyến nghị ATC.");
+    } else {
+      await w1cCallApi("/api/w1c-bot/advise", "POST", { fetch_live: true }, "Đã cập nhật khuyến nghị ATC theo Bot W1c (W1C-2).");
+    }
+  } catch (err) {
+    showToast(`Lỗi chạy khuyến nghị ATC: ${err.message || err}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Chạy khuyến nghị ATC ngay"; }
+  }
+}
+
+async function w1cHandleCashflow(action) {
+  if (window.WQ_STATIC_MODE) {
+    showToast("Nạp / Rút tiền lưu server chỉ hoạt động trên Web Local.");
+    return;
+  }
+  const inp = document.getElementById("w1c-cf-amount-tr");
+  const noteInp = document.getElementById("w1c-cf-note");
+  const trVal = parseFloat(inp?.value || "");
+  if (Number.isNaN(trVal) || (action !== "set_cash" && trVal <= 0) || (action === "set_cash" && trVal < 0)) {
+    showToast("Hãy nhập số tiền hợp lệ (tính theo Triệu VNĐ, VD: 500).");
+    return;
+  }
+  const amountVnd = Math.round(trVal * 1_000_000);
+  const note = (noteInp?.value || "").trim();
+  const label = action === "deposit" ? `Nạp +${trVal} triệu đ` : (action === "withdraw" ? `Rút −${trVal} triệu đ` : `Đặt số dư ${trVal} triệu đ`);
+  try {
+    await w1cCallApi("/api/w1c-bot/cashflow", "POST", { action, amount_vnd: amountVnd, note, fetch_live: false }, `${label} thành công & đã tính lại sức mua W1c.`);
+    if (inp) inp.value = "";
+    if (noteInp) noteInp.value = "";
+    const prev = document.getElementById("w1c-cf-preview");
+    if (prev) prev.textContent = "= 0 đ";
+  } catch (err) {
+    showToast(`Lỗi điều chỉnh tiền: ${err.message || err}`);
   }
 }
 
@@ -3118,30 +3460,73 @@ function initW1cAdvisorControls() {
   if (w1cState.wired) return;
   w1cState.wired = true;
 
-  const addBtn = document.getElementById("btn-w1c-add-row");
-  if (addBtn) addBtn.addEventListener("click", () => { w1cAddRow(null); w1cPersist(); });
+  if (window.WQ_STATIC_MODE) {
+    const warn = document.getElementById("w1c-static-warn-badge");
+    if (warn) warn.style.display = "inline-flex";
+    ["btn-dl-personal-actions", "btn-dl-personal-trades", "btn-w1c-reset"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = "none";
+    });
+  }
 
-  const clearBtn = document.getElementById("btn-w1c-clear");
-  if (clearBtn) clearBtn.addEventListener("click", () => {
+  // Cashflow amount preview & presets
+  const cfInp = document.getElementById("w1c-cf-amount-tr");
+  const cfPrev = document.getElementById("w1c-cf-preview");
+  const updatePreview = () => {
+    const v = parseFloat(cfInp?.value || "0") || 0;
+    if (cfPrev) cfPrev.textContent = `= ${Math.round(v * 1_000_000).toLocaleString("vi-VN")} đ`;
+  };
+  if (cfInp) cfInp.addEventListener("input", updatePreview);
+  document.querySelectorAll("#w1c-cash-presets .chip").forEach((ch) => {
+    ch.addEventListener("click", () => {
+      if (cfInp) {
+        cfInp.value = ch.dataset.cashTr || "";
+        updatePreview();
+      }
+    });
+  });
+  document.getElementById("btn-w1c-deposit")?.addEventListener("click", () => w1cHandleCashflow("deposit"));
+  document.getElementById("btn-w1c-withdraw")?.addEventListener("click", () => w1cHandleCashflow("withdraw"));
+  document.getElementById("btn-w1c-set-cash")?.addEventListener("click", () => w1cHandleCashflow("set_cash"));
+
+  // Portfolio table actions
+  document.getElementById("btn-w1c-add-row")?.addEventListener("click", () => { w1cAddRow(null, true); w1cPersistLocal(); });
+  document.getElementById("btn-w1c-save")?.addEventListener("click", () => w1cSavePortfolio(true));
+
+  document.getElementById("btn-w1c-clear")?.addEventListener("click", async () => {
+    if (!confirm("Xóa toàn bộ cổ phiếu đang nắm giữ khỏi danh mục lưu trữ?")) return;
     try { localStorage.removeItem(w1cStorageKey()); } catch (_) {}
-    w1cState.result = null;
-    w1cRenderInput();
-    showToast("Đã xóa danh mục.");
+    w1cRenderInput([]);
+    if (!window.WQ_STATIC_MODE) {
+      try {
+        await w1cCallApi("/api/w1c-bot/portfolio", "PUT", { positions: [], fetch_live: false }, "Đã xóa danh sách cổ phiếu trên server.");
+      } catch (err) {
+        showToast(`Lỗi xóa danh mục: ${err.message || err}`);
+      }
+    }
   });
 
-  const pasteBtn = document.getElementById("btn-w1c-paste");
-  if (pasteBtn) pasteBtn.addEventListener("click", () => {
+  document.getElementById("btn-w1c-paste")?.addEventListener("click", async () => {
     const txt = document.getElementById("w1c-paste")?.value || "";
     const rows = w1cParsePaste(txt);
-    if (!rows.length) { showToast("Không nhận dạng được dòng nào (cần MÃ SỐLƯỢNG GIÁMUA)."); return; }
+    if (!rows.length) { showToast("Không nhận dạng được dòng nào (cần: MÃ  SỐ_LƯỢNG  GIÁ_MUA [NGÀY])."); return; }
     try { localStorage.setItem(w1cStorageKey(), JSON.stringify(rows)); } catch (_) {}
-    w1cRenderInput();
+    w1cRenderInput(rows);
     document.getElementById("w1c-paste").value = "";
-    showToast(`Đã nạp ${rows.length} mã.`);
+    await w1cSavePortfolio(true);
   });
 
-  const adviseBtn = document.getElementById("btn-w1c-advise");
-  if (adviseBtn) adviseBtn.addEventListener("click", w1cSubmit);
+  document.getElementById("btn-w1c-advise")?.addEventListener("click", w1cRunAdvise);
+
+  document.getElementById("btn-w1c-reset")?.addEventListener("click", async () => {
+    if (window.WQ_STATIC_MODE) return;
+    if (!confirm("Đặt lại toàn bộ Sổ Bot W1c cá nhân (tiền mặt về 0, xóa cổ phiếu & lịch sử)?")) return;
+    try {
+      await w1cCallApi("/api/w1c-bot/reset", "POST", { clear_positions: true, clear_cash: true, clear_history: true }, "Đã đặt lại sổ Bot W1c cá nhân.");
+    } catch (err) {
+      showToast(`Lỗi đặt lại sổ: ${err.message || err}`);
+    }
+  });
 
   const rulesHeader = document.getElementById("w1c-rules-toggle-header");
   const rulesBody = document.getElementById("w1c-rules-body");
@@ -3150,27 +3535,69 @@ function initW1cAdvisorControls() {
     rulesHeader.addEventListener("click", () => {
       w1cState.rulesExpanded = !w1cState.rulesExpanded;
       rulesBody.style.display = w1cState.rulesExpanded ? "block" : "none";
-      rulesBtn.textContent = w1cState.rulesExpanded ? "Ẩn luật bán ▴" : "Xem luật bán ▾";
+      rulesBtn.textContent = w1cState.rulesExpanded ? "Ẩn luật Bot W1c ▴" : "Xem luật Bot W1c ▾";
       rulesBtn.setAttribute("aria-expanded", String(w1cState.rulesExpanded));
     });
   }
 
-  const resultPanel = document.getElementById("w1c-result-panel");
-  if (resultPanel) {
-    resultPanel.addEventListener("click", (ev) => {
+  // Delegated click handlers inside Tab 6 (ticker chart open + one-click Execute BUY/SELL)
+  const w1cPane = document.getElementById("tab-w1c-advise");
+  if (w1cPane) {
+    w1cPane.addEventListener("click", async (ev) => {
       const link = ev.target.closest(".paper-code-link");
-      if (link && link.dataset.code) openStockFromPaper(link.dataset.code);
+      if (link && link.dataset.code) {
+        openStockFromPaper(link.dataset.code);
+        return;
+      }
+      const buyBtn = ev.target.closest(".w1c-exec-buy");
+      if (buyBtn && !window.WQ_STATIC_MODE) {
+        const code = buyBtn.dataset.code || "";
+        const shares = parseInt(buyBtn.dataset.shares || "0", 10) || 0;
+        const price = parseFloat(buyBtn.dataset.price || "0") || 0;
+        const etype = buyBtn.dataset.type || "f5";
+        const reason = buyBtn.dataset.reason || "";
+        if (!confirm(`Xác nhận KHỚP MUA ${shares.toLocaleString("vi-VN")} cp ${code} @ ${fmtNum(price, 2)} (sẽ trừ tiền mặt)?`)) return;
+        try {
+          await w1cCallApi("/api/w1c-bot/execute", "POST", { action: "BUY", code, shares, price, entry_type: etype, reason }, `Đã khớp MUA ${shares.toLocaleString("vi-VN")} cp ${code}.`);
+        } catch (err) {
+          showToast(`Không khớp được MUA: ${err.message || err}`);
+        }
+        return;
+      }
+      const sellBtn = ev.target.closest(".w1c-exec-sell");
+      if (sellBtn && !window.WQ_STATIC_MODE) {
+        const code = sellBtn.dataset.code || "";
+        const shares = parseInt(sellBtn.dataset.shares || "0", 10) || 0;
+        const price = parseFloat(sellBtn.dataset.price || "0") || 0;
+        const reason = sellBtn.dataset.reason || "";
+        if (!confirm(`Xác nhận KHỚP BÁN ${shares.toLocaleString("vi-VN")} cp ${code} @ ${fmtNum(price, 2)} (cộng tiền về tài khoản)?`)) return;
+        try {
+          await w1cCallApi("/api/w1c-bot/execute", "POST", { action: "SELL", code, shares, price, reason }, `Đã khớp BÁN ${shares.toLocaleString("vi-VN")} cp ${code}.`);
+        } catch (err) {
+          showToast(`Không khớp được BÁN: ${err.message || err}`);
+        }
+      }
     });
   }
 }
 
-function loadW1cAdvisor() {
+async function loadW1cAdvisor() {
   initW1cAdvisorControls();
-  if (!w1cState.inputRendered) {
-    w1cState.inputRendered = true;
-    w1cRenderInput();
-  } else {
-    w1cRefreshRowCount();
+  if (window.WQ_STATIC_MODE) {
+    w1cRenderInput(null);
+    return;
   }
-  if (w1cState.result) renderW1cResult(w1cState.result);
+  if (w1cState.data) {
+    renderW1cPersonalBot(w1cState.data);
+    return;
+  }
+  try {
+    const resp = await fetch("/api/w1c-bot", { cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    renderW1cPersonalBot(data);
+  } catch (err) {
+    showToast(`Chưa tải được sổ Bot W1c cá nhân: ${err.message || err}`);
+    w1cRenderInput(null);
+  }
 }
