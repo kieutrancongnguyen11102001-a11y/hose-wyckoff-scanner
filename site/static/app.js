@@ -2330,14 +2330,14 @@ function applyPaperBotView(mode) {
   document.querySelectorAll("#paper-bot-view-chips .chip").forEach((ch) => {
     ch.classList.toggle("active", ch.dataset.botView === state.paperBotView);
   });
-  const showF5 = state.paperBotView === "both" || state.paperBotView === "f5";
+  const showAI = state.paperBotView === "both" || state.paperBotView === "ai";
   const showW1c = state.paperBotView === "both" || state.paperBotView === "w1c";
   const isSingle = state.paperBotView !== "both";
   ["paper-dual-open-grid", "paper-dual-closed-grid", "paper-dual-log-grid"].forEach((gid) => {
     const g = document.getElementById(gid);
     if (!g) return;
     g.classList.toggle("single-col", isSingle);
-    g.querySelectorAll('[data-bot-col="f5"]').forEach((el) => { el.style.display = showF5 ? "" : "none"; });
+    g.querySelectorAll('[data-bot-col="ai"]').forEach((el) => { el.style.display = showAI ? "" : "none"; });
     g.querySelectorAll('[data-bot-col="w1c"]').forEach((el) => { el.style.display = showW1c ? "" : "none"; });
   });
 }
@@ -2532,9 +2532,9 @@ function renderDualBenchmarkAndW1c(payload) {
         <tr>
           <th>Chỉ tiêu thống kê (${escHtml(refSum.start_date || "--")} → ${escHtml(refSum.last_processed_date || "--")})</th>
           <th>VN-Index (Mua &amp; Giữ 1 tỷ)</th>
-          <th>Bot F5 (${escHtml((f5 && f5.strategy_version) || "V4-2")} • Wyckoff)</th>
+          <th>Bot AI (${escHtml((f5 && f5.strategy_version) || "W1C-AI")} • Điểm AI)</th>
           <th>Bot W1c (${escHtml((w && w.strategy_version) || "W1C-2")} • Hybrid + Leader)</th>
-          <th>Chênh lệch (W1c − F5)</th>
+          <th>Chênh lệch (W1c − AI)</th>
         </tr>
       </thead>
       <tbody>
@@ -2566,7 +2566,7 @@ function renderDualBenchmarkAndW1c(payload) {
             <th>Chế độ TT</th>
             <th>Số phiên</th>
             <th>VN-Index</th>
-            <th>Bot F5 (Alpha)</th>
+            <th>Bot AI (Alpha)</th>
             <th>Bot W1c (Alpha)</th>
             <th>Tỷ trọng CP TB</th>
           </tr>
@@ -2580,7 +2580,7 @@ function renderDualBenchmarkAndW1c(payload) {
               <td class="mono">${pctCell(fr.vni_return_pct)}</td>
               <td class="mono">${fmtBotVsVni(fr.bot_return_pct, fr.alpha_pct)}</td>
               <td class="mono">${wr ? fmtBotVsVni(wr.bot_return_pct, wr.alpha_pct) : "--"}</td>
-              <td class="mono" style="font-size:11px;">F5: ${numCell(fr.avg_exposure_pct, 1)}%${wr ? `<br/>W1c: ${numCell(wr.avg_exposure_pct, 1)}%` : ""}</td>
+              <td class="mono" style="font-size:11px;">AI: ${numCell(fr.avg_exposure_pct, 1)}%${wr ? `<br/>W1c: ${numCell(wr.avg_exposure_pct, 1)}%` : ""}</td>
             </tr>`;
           }).join("")}
           <tr style="border-top:1px solid var(--border-strong);background:rgba(6,182,212,0.05);">
@@ -2589,7 +2589,7 @@ function renderDualBenchmarkAndW1c(payload) {
             <td class="mono"><strong>${pctCell(vniRet)}</strong></td>
             <td class="mono">${fmtBotVsVni(f5.total_return_pct, f5Alpha)}</td>
             <td class="mono">${w ? fmtBotVsVni(w.total_return_pct, wAlpha) : "--"}</td>
-            <td class="mono" style="font-size:11px;">F5: ${numCell(f5.avg_exposure_pct, 1)}%${w ? `<br/>W1c: ${numCell(w.avg_exposure_pct, 1)}%` : ""}</td>
+            <td class="mono" style="font-size:11px;">AI: ${numCell(f5.avg_exposure_pct, 1)}%${w ? `<br/>W1c: ${numCell(w.avg_exposure_pct, 1)}%` : ""}</td>
           </tr>
         </tbody>
       `;
@@ -2608,8 +2608,8 @@ function renderDualBenchmarkAndW1c(payload) {
           <tr>
             <th>Tháng</th>
             <th>VN-Index</th>
-            <th>Bot F5</th>
-            <th>Alpha F5</th>
+            <th>Bot AI</th>
+            <th>Alpha AI</th>
             <th>Bot W1c</th>
             <th>Alpha W1c</th>
             <th>Dẫn đầu</th>
@@ -2625,7 +2625,7 @@ function renderDualBenchmarkAndW1c(payload) {
             if (wm && wR >= fR && wR > vR) {
               leaderBadge = `<span class="badge badge-pass">Bot W1c</span>`;
             } else if (fR >= wR && fR > vR) {
-              leaderBadge = `<span class="badge badge-info">Bot F5</span>`;
+              leaderBadge = `<span class="badge badge-info">Bot AI</span>`;
             }
             return `<tr>
               <td class="mono"><strong>${escHtml(fm.month)}</strong> <span style="font-size:10.5px;color:var(--text-muted);">(${fm.sessions}p)</span></td>
@@ -2644,7 +2644,7 @@ function renderDualBenchmarkAndW1c(payload) {
             <td class="mono"><strong>${pctCell(f5Alpha)}</strong><br/><span style="font-size:10px;color:var(--text-muted);">Thắng ${f5.beat_vni_months ?? 0}/${f5.total_months ?? f5Mons.length}T</span></td>
             <td class="mono">${w ? `<strong>${pctCell(w.total_return_pct)}</strong>` : "--"}</td>
             <td class="mono">${w ? `<strong>${pctCell(wAlpha)}</strong><br/><span style="font-size:10px;color:var(--text-muted);">Thắng ${w.beat_vni_months ?? 0}/${w.total_months ?? f5Mons.length}T</span>` : "--"}</td>
-            <td>${w && Number(w.total_return_pct) >= Number(f5.total_return_pct) ? `<span class="badge badge-pass">Bot W1c</span>` : `<span class="badge badge-info">Bot F5</span>`}</td>
+            <td>${w && Number(w.total_return_pct) >= Number(f5.total_return_pct) ? `<span class="badge badge-pass">Bot W1c</span>` : `<span class="badge badge-info">Bot AI</span>`}</td>
           </tr>
         </tbody>
       `;
@@ -2685,12 +2685,12 @@ function initPaperControls() {
   state.paperBotView = "both";
 
   if (window.WQ_STATIC_MODE) {
-    const dlAct = document.getElementById("btn-dl-paper-actions");
-    const dlTrd = document.getElementById("btn-dl-paper-trades");
+    const dlAct = document.getElementById("btn-dl-ai-actions");
+    const dlTrd = document.getElementById("btn-dl-ai-trades");
     const dlW1cAct = document.getElementById("btn-dl-w1c-actions");
     const dlW1cTrd = document.getElementById("btn-dl-w1c-trades");
-    if (dlAct) dlAct.href = withCacheBust("./data/paper_actions.csv");
-    if (dlTrd) dlTrd.href = withCacheBust("./data/paper_trades.csv");
+    if (dlAct) dlAct.href = withCacheBust("./data/ai_actions.csv");
+    if (dlTrd) dlTrd.href = withCacheBust("./data/ai_trades.csv");
     if (dlW1cAct) dlW1cAct.href = withCacheBust("./data/w1c_actions.csv");
     if (dlW1cTrd) dlW1cTrd.href = withCacheBust("./data/w1c_trades.csv");
   }
@@ -2731,6 +2731,7 @@ async function loadPaperTradingData() {
   initPaperControls();
   if (state.paper) {
     renderPaperTrading(state.paper);
+    loadAiBotData();
     return;
   }
   const url = window.WQ_STATIC_MODE ? withCacheBust("./data/paper_trading.json") : "/api/paper-trading";
@@ -2742,6 +2743,7 @@ async function loadPaperTradingData() {
     }
     state.paper = await resp.json();
     renderPaperTrading(state.paper);
+    loadAiBotData();
   } catch (err) {
     showToast(`Lỗi tải dữ liệu Paper Trading: ${err}`);
   }
@@ -2773,16 +2775,16 @@ function renderPaperTrading(payload) {
       `Thực chiến song song 2 Bot (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Vốn gốc 1.00 tỷ VNĐ/bot • T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán${provTag}.`;
   }
 
-  // 1. Render Symmetric Dual-Bot Top KPI Hero Cards (Bot F5 & Bot W1c)
+  // 1. Render Symmetric Dual-Bot Top KPI Hero Cards (Bot AI & Bot W1c)
   const kpiGrid = document.getElementById("paper-kpi-grid");
   if (kpiGrid) {
     kpiGrid.classList.toggle("single-col", !hasCand);
-    const f5CardHtml = buildBotHeroCardHtml({
-      botClass: "bot-f5",
+    const aiCardHtml = buildBotHeroCardHtml({
+      botClass: "bot-ai",
       badgeClass: "badge-info",
-      botTitle: "Bot F5",
-      versionTag: rules.strategy_version || "V4-2",
-      descText: "Chống Bo cung • Tách GĐ 2 VSA ≥ 14/25 • 0.5–1.5 suất × 20% NAV",
+      botTitle: "Bot AI",
+      versionTag: rules.strategy_version || "W1C-AI",
+      descText: "Chiến lược mua/bán theo W1c (R4_FULL_BASE25 + Leader + SC–AR–ST) • Điểm chấm 100% theo AI",
       sum,
       openList,
       isW1c: false,
@@ -2799,10 +2801,10 @@ function renderPaperTrading(payload) {
           isW1c: true,
         })
       : "";
-    kpiGrid.innerHTML = f5CardHtml + w1cCardHtml;
+    kpiGrid.innerHTML = aiCardHtml + w1cCardHtml;
   }
 
-  // 2. Render Collapsible Dual-Bot Rules Panel (Bot F5 | Bot W1c)
+  // 2. Render Collapsible Dual-Bot Rules Panel (Bot AI | Bot W1c)
   const liveGuardsEl = document.getElementById("paper-rules-live-guards");
   if (liveGuardsEl) {
     const p3Badge = rules.market_part3_warning_today
@@ -2825,13 +2827,12 @@ function renderPaperTrading(payload) {
 
     rulesEl.innerHTML = `
       <div class="bot-rules-col">
-        <div class="paper-rule-item bot-accent-f5">
-          <div class="paper-rule-title" style="color:var(--cyan);">BOT 1 — Quy tắc Bot F5 (${escHtml(rules.strategy_version || "V4-2")} • Wyckoff 3 Chế độ Nâng cấp)</div>
+        <div class="paper-rule-item bot-accent-ai">
+          <div class="paper-rule-title" style="color:var(--purple, #a78bfa);">BOT 1 — Quy tắc Bot AI (${escHtml(rules.strategy_version || "W1C-AI")} • Chiến lược Mua/Bán W1c + Điểm Chấm 100% AI)</div>
           <div>
-            • <strong>Cổng Lọc Cứng Trước Chấm Điểm (0.0đ chiều Mua):</strong> Loại tức thì mã <strong>Bo cung / làm giá thanh khoản đều</strong>, thanh khoản dưới ngưỡng, diện kiểm soát, gãy đáy nền hoặc phân phối đỉnh GĐ 3 (giữ nguyên điểm <code>hold_score</code> cho vị thế đang cầm để không ép bán hoảng loạn).<br/>
-            • <strong>Tách Thang Điểm GĐ 1 &amp; GĐ 2:</strong> Mua <strong>GĐ 1 • Phase D</strong> (có SOS/LPS/Spring, điểm <strong>≥ ${rules.min_score_normal ?? 70}đ</strong>, cách KC -1.5% → +6%, R/R ≥ ${rules.min_expected_rr ?? 1.75}x, RS chịu VNI &gt; 0). Mua <strong>GĐ 2 • Phase D Tái tích lũy</strong> theo thang riêng 100đ (<strong>≥ ${rules.part2_min_score ?? 72}đ</strong>, bắt buộc đạt sàn cạn cung <strong>Pullback VSA ≥ ${rules.stage2_min_pullback_vsa_25 ?? 14}/25</strong>) khi VNI UPTREND thật (≥ MA20). Chặn GĐ 3 (≥ ${rules.block_stage3_max_risk ?? 60}đ), cấm GĐ 4 &amp; chặn mua trước GDKHQ ≤ ${rules.dividend_guard_lookahead_days ?? 12} ngày.<br/>
-            • <strong>Siết 4 Cổng SIDEWAYS (gồm UPTREND bị hạ cấp khi VNI &lt; MA20):</strong> (1) VNI ≥ MA20, (2) Nến đóng ≥ ${rules.sideways_min_close_pos_pct ?? 60}% biên, (3) Ngoại + Tự doanh 20p ≥ ${rules.sideways_min_inst_net_20d_bn ?? -50} tỷ, (4) Giá ≥ ${rules.sideways_min_ma200_ratio_pct ?? 97}% MA200; tắt đảo hàng.<br/>
-            • <strong>Quản trị Thoát Lệnh GĐ 2 &amp; Phân bổ Vốn (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> Ngay khi vị thế bứt phá sang GĐ 2 Đẩy giá, <strong>ngắt hoàn toàn luật bán theo điểm Tích lũy &lt; 48đ</strong> để không bán non chân sóng — chuyển sang quản trị bằng Chốt 50% Target + <strong>Trailing Stop</strong> (-${rules.trailing_drawdown_pct_uptrend ?? 7}%/-${rules.trailing_drawdown_after_tp_pct_uptrend ?? 7.5}% ở UPTREND; -${rules.trailing_drawdown_pct ?? 6}%/-${rules.trailing_drawdown_after_tp_pct ?? 6.5}% ở SIDEWAYS) + <strong>Cảnh báo Phân phối Đỉnh GĐ 3</strong> (≥ ${rules.stage3_exit_min_risk ?? 65}đ). Tối đa <strong>${rules.max_positions_normal ?? 5} slot × ${rules.max_weight_normal_pct ?? 20}% NAV</strong> (≥ 80đ đi 1.5 suất, 70–78đ đi 0.5 suất); SIDEWAYS tối đa <strong>${rules.max_positions_sideways ?? 2} slot</strong>; DOWNTREND/FastBear <strong>0 slot</strong>. Ngưỡng thanh khoản lệnh: <strong>${rules.effective_adtv_pct ?? 10}% ADTV20</strong> (tối ưu theo NAV ${rules.adtv_participation_min_pct ?? 10}%→${rules.adtv_participation_max_pct ?? 22}%).<br/>
+            • <strong>Điểm Chấm 100% Từ AI (Không Dùng Điểm Wyckoff):</strong> Thay thế hoàn toàn điểm Wyckoff (<code>score_total</code> &amp; <code>hold_score</code>) bằng <strong>Điểm AI (0–100)</strong> do mô hình học trực tiếp từ biến động giá/khối lượng thuần dữ liệu, dòng tiền Ngoại/Tự doanh, <em>Ngành×Vĩ mô</em> (USD/VND, DXY, US10Y, VIX, Brent) và <em>Vốn hóa×Chỉ số</em> (Large/Mid/Small × VN30/VNI) cùng xác suất thắng T+2.5 / rủi ro đảo chiều — hoàn toàn không cộng/trừ trên điểm Wyckoff.<br/>
+            • <strong>Chiến Lược Giao Dịch Theo W1c (${escHtml(w1cRules.strategy_version || "W1C-2")}):</strong> Áp dụng trọn vẹn bộ khung thực thi W1c: Cổng SC–AR–ST chống bẫy hồi dưới MA200 • Cổng chống Bo cung chiều Mua • Pullback VSA GĐ 2 ≥ ${rules.stage2_min_pullback_vsa_25 ?? 14}/25 • Ngưỡng chọn mua theo Điểm AI <strong>≥ ${rules.min_score_normal ?? 66}đ</strong> (GĐ2 ≥ ${rules.part2_min_score ?? 72}đ, Đảo hàng ≥ ${rules.rotation_min_new_score ?? 80}đ) • Tỉ trọng R4_FULL_BASE25 (14%–32% NAV theo dải Điểm AI + 1 slot Leader + GĐ4 bắt đáy Bear) • Thoát lệnh theo SL -${rules.max_stop_loss_pct ?? 7.5}%, Chốt 50% +${rules.min_target_pct_uptrend ?? 10}% Uptrend, Trailing Stop &amp; Time Stop T+${rules.time_stop_bars ?? 25}.<br/>
+            • <strong>Tự Retrain 15:30 EOD:</strong> sau khi chốt dữ liệu cuối ngày, mô hình AI tự học lại toàn bộ lịch sử <code>2020-01 → hiện tại</code> (chống rò rỉ nhãn T+2.5) để cập nhật Điểm AI cho phiên ATC kế tiếp.<br/>
             • <strong>Hàng rào TT hôm nay:</strong> Phân phối TT ${p3MktTxt} • Vĩ mô M9 ${m9Txt}.
           </div>
         </div>
@@ -2850,7 +2851,7 @@ function renderPaperTrading(payload) {
     `;
   }
 
-  // 3. Render Full-Width 3-Way Equity Curve Chart (Bot F5 vs Bot W1c vs VN-Index)
+  // 3. Render Full-Width 3-Way Equity Curve Chart (Bot AI vs Bot W1c vs VN-Index)
   const chartEl = document.getElementById("paper-equity-chart");
   const fbEl = document.getElementById("paper-equity-fallback");
   const metaEl = document.getElementById("paper-chart-meta");
@@ -2860,7 +2861,7 @@ function renderPaperTrading(payload) {
 
   if (metaEl) {
     const w1cMeta = w1cSum ? ` • Bot W1c ${fmtSign(w1cSum.total_return_pct, 2)}` : "";
-    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Bot F5 ${fmtSign(sum.total_return_pct, 2)}${w1cMeta} vs VN-Index ${fmtSign(sum.vnindex_return_pct, 2)}`;
+    metaEl.textContent = `${navPts.length} phiên (${sum.start_date || "--"} → ${sum.last_processed_date || "--"}) • Bot AI ${fmtSign(sum.total_return_pct, 2)}${w1cMeta} vs VN-Index ${fmtSign(sum.vnindex_return_pct, 2)}`;
   }
 
   if (!state.charts.paper && chartEl) {
@@ -2872,7 +2873,7 @@ function renderPaperTrading(payload) {
       timeScale: { borderColor: "#233044" },
     });
     state.charts.paperSeries = [
-      state.charts.paper.addLineSeries({ color: "#06b6d4", lineWidth: 2.2, priceLineVisible: false }),
+      state.charts.paper.addLineSeries({ color: "#a78bfa", lineWidth: 2.2, priceLineVisible: false }),
       state.charts.paper.addLineSeries({ color: "#10b981", lineWidth: 2.2, priceLineVisible: false }),
       state.charts.paper.addLineSeries({ color: "#f59e0b", lineWidth: 1.6, lineStyle: 2, priceLineVisible: false }),
     ];
@@ -2904,9 +2905,9 @@ function renderPaperTrading(payload) {
     }
   }
 
-  // 4. Render Synchronized Bot F5 Open Positions, Closed Trades & Daily Action Log
-  renderBotOpenSection(openList, "paper-open-count", "paper-open-table", "paper-open-cards", "Bot F5");
-  renderBotClosedSection(closedList, sum, "paper-closed-count", "paper-f5-closed-sub", "paper-closed-table", "paper-closed-cards", false);
+  // 4. Render Synchronized Bot AI Open Positions, Closed Trades & Daily Action Log
+  renderBotOpenSection(openList, "paper-open-count", "paper-open-table", "paper-open-cards", "Bot AI");
+  renderBotClosedSection(closedList, sum, "paper-closed-count", "paper-ai-closed-sub", "paper-closed-table", "paper-closed-cards", false);
   renderBotLogSection(logList, "paper-action-log");
 
   // 5. Render Dual-Bot Benchmark Tables vs VN-Index & Bot W1c Portfolio Sections
@@ -3599,5 +3600,157 @@ async function loadW1cAdvisor() {
   } catch (err) {
     showToast(`Chưa tải được sổ Bot W1c cá nhân: ${err.message || err}`);
     w1cRenderInput(null);
+  }
+}
+
+// ============================================================
+// BOT AI TWO-TOWER (Tab 5 — section 4: plan ATC + paper ledger)
+// ============================================================
+
+async function loadAiBotData() {
+  initAiBotControls();
+  if (state.aiPending) return;
+  state.aiPending = true;
+  try {
+    const url = window.WQ_STATIC_MODE ? withCacheBust("./data/ai_bot.json") : "/api/ai-bot";
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    state.aiBot = data;
+    renderAiBot(data);
+  } catch (err) {
+    const panel = document.getElementById("paper-ai-panel");
+    if (panel) panel.style.display = "none";
+  } finally {
+    state.aiPending = false;
+  }
+}
+
+function renderAiBot(p) {
+  if (!p) return;
+  const panel = document.getElementById("paper-ai-panel");
+  if (!panel) return;
+  panel.style.display = "";
+
+  if (!p.model || !p.model.available) {
+    const sub = document.getElementById("ai-panel-sub");
+    if (sub) sub.textContent = "Chưa sẵn sàng: " + (p.unavailable_reason || "mô hình AI chưa được train");
+    const tbl = document.getElementById("ai-plan-table");
+    if (tbl) {
+      tbl.innerHTML = `<thead><tr><th>Kế hoạch AI</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Mô hình AI chưa sẵn sàng — sẽ tự train lúc 15:30 EOD (hoặc bấm "Train lại AI ngay").</td></tr></tbody>`;
+    }
+    return;
+  }
+
+  // Session & retrain badges
+  const sessBadge = document.getElementById("ai-session-badge");
+  if (sessBadge) {
+    const sess = p.session_mode || "--";
+    sessBadge.textContent = sess;
+    sessBadge.className = "badge " + (String(sess).startsWith("ATC") ? "badge-phase-E" : "badge-info");
+  }
+  const rt = p.retrain || {};
+  const rtBadge = document.getElementById("ai-retrain-badge");
+  if (rtBadge) {
+    if (rt.running) {
+      rtBadge.textContent = "Đang train AI… (" + (rt.latest_market_date || "…") + ")";
+      rtBadge.className = "badge badge-warn";
+    } else if (rt.ok) {
+      rtBadge.textContent = "Train xong " + (rt.latest_market_date || "") + " • " + Math.round(rt.elapsed_seconds || 0) + "s";
+      rtBadge.className = "badge badge-pass";
+    } else if (rt.last_error) {
+      rtBadge.textContent = "Train lỗi — xem log";
+      rtBadge.className = "badge badge-fail";
+    } else {
+      rtBadge.textContent = "Retrain tự động 15:30 EOD";
+      rtBadge.className = "badge";
+    }
+  }
+
+  // AI trading plan table
+  const plan = p.plan || {};
+  const dateEl = document.getElementById("ai-plan-date");
+  const regimeEl = document.getElementById("ai-plan-regime");
+  if (dateEl) dateEl.textContent = plan.date || "--";
+  if (regimeEl) regimeEl.textContent = plan.regime || "--";
+  // Append model train info to the plan subtitle
+  const m = p.model || {};
+  const subEl2 = document.getElementById("ai-panel-sub");
+  if (subEl2 && m.train_start_date) {
+    subEl2.textContent =
+      `Phiên ${plan.date || "--"} (Chế độ: ${plan.regime || "--"}) — Bot AI chạy đúng chiến lược mua/bán W1c nhưng chấm điểm 0–100 hoàn toàn bằng AI (không dùng điểm Wyckoff) • Train ${m.train_start_date} → ${m.train_end_date} (${m.train_rows} mẫu, Tháp 2: ${m.context_weight})`;
+  }
+  const noteEl = document.getElementById("ai-plan-note");
+  if (noteEl) noteEl.textContent = plan.note_vi || "";
+  const picks = plan.top_picks || [];
+  const tbl = document.getElementById("ai-plan-table");
+  if (tbl) {
+    if (!picks.length) {
+      tbl.innerHTML = `<thead><tr><th>Bảng Điểm AI (W1C-AI)</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Chưa có dự báo AI cho phiên này (chưa đủ mã đạt điều kiện ADTV/lịch sử hoặc mô hình chưa nạp).</td></tr></tbody>`;
+    } else {
+      tbl.innerHTML = `
+      <thead><tr>
+        <th>#</th><th>Mã</th><th>Ngành</th><th>Vốn hóa</th><th>Điểm AI</th><th>Hạng AI</th>
+        <th>Alpha 15d</th><th>P(Thắng T+2.5)</th><th>P(Giảm)</th><th>Điểm Wyckoff (Bot W1c)</th><th>Chênh (AI − Wy)</th><th>SHAP Ngành/Cap</th>
+      </tr></thead>
+      <tbody>
+        ${picks
+          .map(
+            (r, i) => {
+              const shCtx = Number(r.shap_sector_macro || 0) + Number(r.shap_cap_index || 0);
+              const diff = r.ai_vs_wyckoff_diff;
+              return `
+          <tr>
+            <td class="mono">${i + 1}</td>
+            <td><span class="paper-code-link mono" data-code="${escHtml(r.code)}">${escHtml(r.code)}</span></td>
+            <td style="font-size:11.5px;">${escHtml(r.sector)}</td>
+            <td><span class="badge">${escHtml(r.cap_tier)}</span></td>
+            <td class="mono"><strong>${fmtNum(r.ai_score, 1)}</strong></td>
+            <td class="mono">${fmtNum(r.ai_rank, 1)}%</td>
+            <td class="mono ${Number(r.ai_pred_xs_ret) >= 0 ? "pos" : "neg"}">${fmtSign(r.ai_pred_xs_ret, 2)}</td>
+            <td class="mono pos">${fmtNum(r.ai_prob_win, 1)}%</td>
+            <td class="mono ${Number(r.ai_prob_drop) >= 50 ? "neg" : ""}">${fmtNum(r.ai_prob_drop, 1)}%</td>
+            <td class="mono">${r.wy_score_live == null ? "--" : fmtNum(r.wy_score_live, 1)}</td>
+            <td class="mono ${diff == null ? "" : (Number(diff) >= 0 ? "pos" : "neg")}">${diff == null ? "--" : fmtSign(diff, 1, " đ")}</td>
+            <td class="mono ${shCtx >= 0 ? "pos" : "neg"}">${fmtSign(shCtx, 2)}</td>
+          </tr>`;
+            },
+          )
+          .join("")}
+      </tbody>`;
+    }
+  }
+
+  // Static bundle: swap CSV download links to the exported data files
+  if (window.WQ_STATIC_MODE) {
+    const rtBtn = document.getElementById("btn-ai-retrain");
+    if (rtBtn) rtBtn.style.display = "none";
+  }
+}
+
+function initAiBotControls() {
+  if (state.aiWired) return;
+  state.aiWired = true;
+  const rtBtn = document.getElementById("btn-ai-retrain");
+  if (rtBtn) {
+    rtBtn.addEventListener("click", async () => {
+      if (window.WQ_STATIC_MODE) return;
+      rtBtn.disabled = true;
+      rtBtn.textContent = "Đang train AI…";
+      try {
+        const resp = await fetch("/api/ai-bot/retrain", { method: "POST" });
+        const data = await resp.json();
+        const st = (data && data.ai_train_status) || {};
+        showToast(st.running ? "Đã khởi động retrain AI Tự Hành 4-Head (chạy nền ~20–40 giây)." : "AI đang train rồi.");
+      } catch (err) {
+        showToast(`Không khởi động được retrain: ${err.message || err}`);
+      } finally {
+        setTimeout(() => {
+          rtBtn.disabled = false;
+          rtBtn.textContent = "Train lại AI ngay";
+          loadAiBotData();
+        }, 2500);
+      }
+    });
   }
 }

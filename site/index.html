@@ -7,8 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
-  <link rel="stylesheet" href="./static/styles.css?v=20261221083120" />
-  <script src="./static/lightweight-charts.js?v=20261221083120"></script>
+  <link rel="stylesheet" href="./static/styles.css?v=20261222073122" />
+  <script src="./static/lightweight-charts.js?v=20261222073122"></script>
 </head>
 <body>
   <header class="topbar">
@@ -327,6 +327,7 @@
           <div class="scenario-grid" id="scenario-grid"></div>
         </div>
       </div>
+
     </section>
 
     <!-- TAB 3: MARKET CONTEXT & SECTORS -->
@@ -437,15 +438,15 @@
       </div>
     </section>
 
-    <!-- TAB 5: DUAL AUTOMATED EOD PAPER TRADING BOTS (BOT F5 & BOT W1C) -->
+    <!-- TAB 5: DUAL AUTOMATED EOD PAPER TRADING BOTS (BOT AI & BOT W1C) -->
     <section class="tab-pane" id="tab-paper">
       <div class="panel paper-banner">
         <div class="paper-banner-top">
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span>Hệ thống 2 Bot Giao dịch Tự động Song song (EOD Mô phỏng)</span>
-              <span class="badge badge-info" style="font-size:10.5px;">Bot F5 • V4-2</span>
-              <span class="badge badge-pass" style="font-size:10.5px;">Bot W1c • W1C-2 (Hybrid)</span>
+              <span class="badge badge-info" style="font-size:10.5px;">Bot AI • W1C-AI (Chiến lược W1c • Điểm AI)</span>
+              <span class="badge badge-pass" style="font-size:10.5px;">Bot W1c • W1C-2 (Chiến lược W1c • Điểm Wyckoff)</span>
               <span class="badge badge-warn" style="font-size:10.5px;">KHÔNG NỐI TIỀN THẬT</span>
             </div>
             <div class="panel-subtitle" id="paper-mode-subtitle">
@@ -454,8 +455,8 @@
           </div>
           <div class="paper-controls">
             <div class="paper-export-group">
-              <a class="btn" id="btn-dl-paper-actions" href="/api/export/paper-actions" target="_blank" title="Tải nhật ký Mua/Bán Bot F5">CSV F5 Nhật ký</a>
-              <a class="btn" id="btn-dl-paper-trades" href="/api/export/paper-trades" target="_blank" title="Tải lịch sử lệnh chốt Bot F5">CSV F5 Lệnh chốt</a>
+              <a class="btn" id="btn-dl-ai-actions" href="/api/export/ai-actions" target="_blank" title="Tải nhật ký Mua/Bán Bot AI">CSV AI Nhật ký</a>
+              <a class="btn" id="btn-dl-ai-trades" href="/api/export/ai-trades" target="_blank" title="Tải lịch sử lệnh chốt Bot AI">CSV AI Lệnh chốt</a>
               <a class="btn" id="btn-dl-w1c-actions" href="/api/export/w1c-actions" target="_blank" title="Tải nhật ký Mua/Bán Bot W1c">CSV W1c Nhật ký</a>
               <a class="btn" id="btn-dl-w1c-trades" href="/api/export/w1c-trades" target="_blank" title="Tải lịch sử lệnh chốt Bot W1c">CSV W1c Lệnh chốt</a>
             </div>
@@ -463,7 +464,7 @@
         </div>
       </div>
 
-      <!-- TOP DUAL-BOT KPI HERO CARDS (SYMMETRIC FOR BOT F5 & BOT W1C) -->
+      <!-- TOP DUAL-BOT KPI HERO CARDS (SYMMETRIC FOR BOT AI & BOT W1C) -->
       <section class="paper-dual-grid" id="paper-kpi-grid" style="margin-top:0;margin-bottom:14px;"></section>
 
       <!-- COLLAPSIBLE DUAL-BOT RULES ACCORDION (HIDDEN BY DEFAULT, EXPAND ON DEMAND) -->
@@ -471,7 +472,7 @@
         <div class="panel-header paper-rules-toggle-header" id="paper-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>Bộ Quy tắc Giao dịch Tự động của 2 Bot (Bot F5 V4-2 &amp; Bot W1c Hybrid W1C-2)</span>
+              <span>So sánh Chiến lược &amp; Quy tắc 2 Bot (Bot AI: Luật W1c + Điểm AI vs Bot W1c: Luật W1c + Điểm Wyckoff)</span>
               <span id="paper-rules-live-guards" style="display:inline-flex;gap:6px;flex-wrap:wrap;"></span>
             </div>
             <div class="panel-subtitle">Mặc định thu gọn để ưu tiên không gian biểu đồ &amp; thống kê • Bấm vào đây khi cần tra cứu chi tiết luật Mua / Bán / Quản trị rủi ro của 2 Bot</div>
@@ -483,15 +484,15 @@
         </div>
       </div>
 
-      <!-- FULL-WIDTH 3-CURVE EQUITY GROWTH CHART (BOT F5 vs BOT W1C vs VN-INDEX) -->
+      <!-- FULL-WIDTH 3-CURVE EQUITY GROWTH CHART (BOT AI vs BOT W1C vs VN-INDEX) -->
       <div class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Đường cong Tăng trưởng NAV: Bot F5 vs Bot W1c vs VN-Index (Mốc 100)</div>
+            <div class="panel-title">Đường cong Tăng trưởng NAV: Bot AI vs Bot W1c vs VN-Index (Mốc 100)</div>
             <div class="panel-subtitle" id="paper-chart-meta">--</div>
           </div>
           <div class="chart-legend-inline">
-            <span class="legend-item"><span class="legend-line" style="background:#06b6d4;"></span>Bot F5 (V4-2)</span>
+            <span class="legend-item"><span class="legend-line" style="background:#a78bfa;"></span>Bot AI (W1C-AI • Điểm AI)</span>
             <span class="legend-item" id="paper-legend-w1c"><span class="legend-line" style="background:#10b981;"></span>Bot W1c (W1C-2 • Hybrid)</span>
             <span class="legend-item"><span class="legend-line dashed" style="border-color:#f59e0b;"></span>VN-Index</span>
           </div>
@@ -504,7 +505,7 @@
       <div class="panel" id="paper-benchmark-panel" style="margin-top:14px;">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Bảng Thống kê Đối chiếu 2 Bot Giao dịch (Bot F5 &amp; Bot W1c) so với VN-Index</div>
+            <div class="panel-title">Bảng Thống kê Đối chiếu 2 Bot Giao dịch (Bot AI &amp; Bot W1c) so với VN-Index</div>
             <div class="panel-subtitle" id="paper-benchmark-subtitle">--</div>
           </div>
         </div>
@@ -540,19 +541,19 @@
           </div>
           <div class="chip-row" id="paper-bot-view-chips" style="margin:0;">
             <button class="chip active" type="button" data-bot-view="both">Song song 2 Bot</button>
-            <button class="chip" type="button" data-bot-view="f5">Chỉ Bot F5 (V4-2)</button>
+            <button class="chip" type="button" data-bot-view="ai">Chỉ Bot AI (W1C-AI)</button>
             <button class="chip" type="button" data-bot-view="w1c">Chỉ Bot W1c (W1C-2)</button>
           </div>
         </div>
       </div>
 
-      <!-- 1. SYNCHRONIZED OPEN POSITIONS (BOT F5 | BOT W1C) -->
+      <!-- 1. SYNCHRONIZED OPEN POSITIONS (BOT AI | BOT W1C) -->
       <div class="paper-dual-grid" id="paper-dual-open-grid">
-        <div class="panel bot-open-panel bot-accent-f5" id="paper-open-panel" data-bot-col="f5" style="margin:0;">
+        <div class="panel bot-open-panel bot-accent-ai" id="paper-open-panel" data-bot-col="ai" style="margin:0;">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Bot F5 — Cổ phiếu Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
-              <div class="panel-subtitle">Phân bổ linh hoạt 0.5–1.5 suất × 20% NAV (tối đa 5 slot UPTREND / 2 slot SIDEWAYS)</div>
+              <div class="panel-title">Bot AI — Cổ phiếu Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
+              <div class="panel-subtitle">Chiến lược Mua/Bán theo W1c (SC–AR–ST, Bo cung, R4_FULL_BASE25, Leader, GĐ4) • Điểm chấm 100% bằng AI (Không dùng điểm Wyckoff)</div>
             </div>
           </div>
           <div class="table-wrap"><table id="paper-open-table"></table></div>
@@ -571,13 +572,13 @@
         </div>
       </div>
 
-      <!-- 2. SYNCHRONIZED CLOSED TRADES HISTORY (BOT F5 | BOT W1C) -->
+      <!-- 2. SYNCHRONIZED CLOSED TRADES HISTORY (BOT AI | BOT W1C) -->
       <div class="paper-dual-grid" id="paper-dual-closed-grid">
-        <div class="panel bot-closed-panel bot-accent-f5" id="paper-closed-panel" data-bot-col="f5" style="margin:0;">
+        <div class="panel bot-closed-panel bot-accent-ai" id="paper-closed-panel" data-bot-col="ai" style="margin:0;">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Bot F5 — Lịch sử Lệnh Đã Đóng (<span id="paper-closed-count">0</span> lệnh)</div>
-              <div class="panel-subtitle" id="paper-f5-closed-sub">Tỷ lệ chính xác = Số lệnh chốt lãi ròng &gt; 0 / Tổng lệnh đã bán</div>
+              <div class="panel-title">Bot AI — Lịch sử Lệnh Đã Đóng (<span id="paper-closed-count">0</span> lệnh)</div>
+              <div class="panel-subtitle" id="paper-ai-closed-sub">Tỷ lệ chính xác = Số lệnh chốt lãi ròng &gt; 0 / Tổng lệnh đã bán</div>
             </div>
           </div>
           <div class="table-wrap" style="max-height:460px;"><table id="paper-closed-table"></table></div>
@@ -588,7 +589,7 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot W1c — Lịch sử Lệnh Đã Đóng (<span id="paper-w1c-closed-count">0</span> lệnh)</div>
-              <div class="panel-subtitle" id="paper-w1c-closed-sub">Bao gồm lệnh Wyckoff F5, Leader dẫn dắt &amp; GĐ4 theo tỉ trọng R4_FULL_BASE25</div>
+              <div class="panel-subtitle" id="paper-w1c-closed-sub">Bao gồm lệnh Wyckoff chuẩn, Leader dẫn dắt &amp; GĐ4 theo tỉ trọng R4_FULL_BASE25</div>
             </div>
           </div>
           <div class="table-wrap" style="max-height:460px;"><table id="paper-w1c-closed"></table></div>
@@ -596,13 +597,13 @@
         </div>
       </div>
 
-      <!-- 3. SYNCHRONIZED DAILY ACTION LOGS (BOT F5 | BOT W1C) -->
+      <!-- 3. SYNCHRONIZED DAILY ACTION LOGS (BOT AI | BOT W1C) -->
       <div class="paper-dual-grid" id="paper-dual-log-grid">
-        <div class="panel bot-accent-f5" id="paper-log-panel" data-bot-col="f5" style="margin:0;">
+        <div class="panel bot-accent-ai" id="paper-log-panel" data-bot-col="ai" style="margin:0;">
           <div class="panel-header">
             <div>
-              <div class="panel-title">Bot F5 — Nhật ký Mua / Bán Theo Ngày</div>
-              <div class="panel-subtitle">Chi tiết ngày mua, ngày bán, khối lượng, giá khớp và lý do hành động</div>
+              <div class="panel-title">Bot AI — Nhật ký Mua / Bán Theo Ngày</div>
+              <div class="panel-subtitle">Khớp lệnh 14:30 ATC theo luật W1c với Điểm chấm AI (0–100) • Chốt số liệu 15:30 EOD</div>
             </div>
           </div>
           <div id="paper-action-log" class="paper-log-list"></div>
@@ -617,6 +618,30 @@
           </div>
           <div id="paper-w1c-log" class="paper-log-list"></div>
         </div>
+      </div>
+
+      <!-- 4. BOT AI — BẢNG ĐIỂM AI THAY THẾ ĐIỂM WYCKOFF CHO CHIẾN LƯỢC W1C -->
+      <div class="panel bot-accent-ai" id="paper-ai-panel" style="margin-top:14px;">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>Kế hoạch Giao dịch ATC — Bot AI (Chiến lược W1c • Điểm AI 0–100)</span>
+              <span class="badge badge-info" style="font-size:10.5px;">Chấm điểm AI Two-Tower (Thay điểm Wyckoff)</span>
+              <span id="ai-session-badge" class="badge">--</span>
+              <span id="ai-retrain-badge" class="badge">--</span>
+            </div>
+            <div class="panel-subtitle" id="ai-panel-sub">
+              Top cổ phiếu theo Điểm AI phiên <span id="ai-plan-date">--</span> (Chế độ: <span id="ai-plan-regime">--</span>) — Bot dùng đúng luật mua/bán W1c nhưng chấm điểm hoàn toàn bằng AI thay cho Wyckoff
+            </div>
+          </div>
+          <div class="paper-controls">
+            <div class="paper-export-group">
+              <button class="btn" id="btn-ai-retrain" type="button" title="Train lại mô hình AI ngay (cửa sổ mở rộng full 2026)">Train lại AI ngay</button>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap" style="max-height:520px;"><table id="ai-plan-table"></table></div>
+        <div id="ai-plan-note" class="panel-subtitle" style="padding:8px 14px 12px;">--</div>
       </div>
     </section>
 
@@ -686,7 +711,7 @@
         <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
             <div class="panel-title">Quy tắc Bot W1c (W1C-2 Hybrid + ADTV Tối ưu theo NAV) áp dụng đồng nhất Tab 5 &amp; Tab 6</div>
-            <div class="panel-subtitle">Đồng bộ trọn vẹn 2 chiều Mua/Bán: Leader Top 30 • F5 GĐ1/GĐ2 (min 66đ, VSA ≥ 14/25) • GĐ4 Bắt đáy • T+2.5 • Đảo hàng &amp; Co slot M9/GĐ3</div>
+            <div class="panel-subtitle">Đồng bộ trọn vẹn 2 chiều Mua/Bán: Leader Top 30 • Wyckoff GĐ1/GĐ2 (min 66đ, VSA ≥ 14/25) • GĐ4 Bắt đáy • T+2.5 • Đảo hàng &amp; Co slot M9/GĐ3</div>
           </div>
           <button class="btn" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem luật Bot W1c ▾</button>
         </div>
@@ -695,19 +720,19 @@
             <div class="bot-rules-col"><div class="paper-rule-item bot-accent-w1c">
               <div class="paper-rule-title" style="color:var(--emerald);">Chiều MUA &amp; Phân bổ Vốn (100% chuẩn W1C-2)</div>
               <div>
-                • <strong>Phân bổ tỉ trọng bất đối xứng R4_FULL_BASE25 (giữ nền 25% NAV / slot):</strong> UPTREND tối đa <strong>5 slot</strong> • SIDEWAYS tối đa <strong>2 slot</strong> • DOWNTREND khóa mua F5/Leader. Chi tiết tỉ trọng: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (RS120 &lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>.<br/>
+                • <strong>Phân bổ tỉ trọng bất đối xứng R4_FULL_BASE25 (giữ nền 25% NAV / slot):</strong> UPTREND tối đa <strong>5 slot</strong> • SIDEWAYS tối đa <strong>2 slot</strong> • DOWNTREND khóa mua Wyckoff/Leader. Chi tiết tỉ trọng: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (RS120 &lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>.<br/>
                 • <strong>ADTV tối ưu theo từng mức vốn (NAV):</strong> <code>10%</code> ADTV20 khi NAV ≤ 2.5 tỷ → tăng tuyến tính lên <code>14%</code> (5 tỷ) → <code>22%</code> (≥ 10 tỷ) để vừa thoát kẹt thanh khoản ở vốn lớn vừa tránh trượt giá nặng.<br/>
                 • <strong>1 Slot Leader (ưu tiên số 1 trong UPTREND):</strong> Top 30 thanh khoản (GTGD ≥ 20 tỷ), sạch Bo cung &amp; GĐ3, RS 120p <strong>≥ 85</strong>, Giá &gt; MA20 &amp; MA50 &gt; MA200, cách MA20 ≤ 30%.<br/>
-                • <strong>F5 GĐ1 &amp; GĐ2:</strong> Khóa SC–AR–ST GĐ1, Anti-Bo cung, điểm ≥ <strong>66đ</strong> (GĐ2 VSA ≥ 14/25, ≥ 72đ), R/R ≥ 1.75x, chặn trước GDKHQ 12 ngày.<br/>
+                • <strong>Wyckoff GĐ1 &amp; GĐ2:</strong> Khóa SC–AR–ST GĐ1, Anti-Bo cung, điểm ≥ <strong>66đ</strong> (GĐ2 VSA ≥ 14/25, ≥ 72đ), R/R ≥ 1.75x, chặn trước GDKHQ 12 ngày.<br/>
                 • <strong>GĐ4 Bắt đáy (chỉ DOWNTREND):</strong> Tối đa 1 vị thế <strong>28% NAV</strong> (khi rủi ro đè giá sâu 85–90đ) hoặc <strong>20% NAV</strong> (khi ≥ 90đ) + phiên tăng + KL ≥ 0.9x TB20.<br/>
                 • <strong>Hàng rào TT &amp; Co slot:</strong> Khi Vĩ mô M9 kích hoạt hoặc Phân phối TT ≥ 6/20p → siết tối đa <strong>1 slot</strong>.
               </div>
             </div></div>
-            <div class="bot-rules-col"><div class="paper-rule-item bot-accent-f5">
-              <div class="paper-rule-title" style="color:var(--cyan);">Chiều BÁN / Thoát lệnh (100% chuẩn W1C-2 &amp; T+2.5)</div>
+            <div class="bot-rules-col"><div class="paper-rule-item bot-accent-w1c">
+              <div class="paper-rule-title" style="color:var(--emerald);">Chiều BÁN / Thoát lệnh (100% chuẩn W1C-2 &amp; T+2.5)</div>
               <div>
                 • <strong>Khóa T+2.5 HOSE:</strong> Vị thế chưa đủ T+3 (<code>bars_held &lt; 3</code>) sẽ giữ chờ đủ T+.<br/>
-                • <strong>F5 / GĐ4 Bắt đáy:</strong> Cắt lỗ cứng <code>max(nền, -7.5%)</code>; Chốt <strong>50% Target</strong> ở +7% (SW) / +10% (UP) &amp; dời SL về hòa vốn; Bật <strong>Trailing Stop</strong> khi đỉnh +6.5%/+7% (nâng sàn +1.5%, cắt khi chỉnh 6%–7.5%); Vô hiệu hóa Wyckoff (GĐ2 dùng Governance riêng, GĐ4 chỉ thoát khi bull-trap/MA50); Cắt sớm T+5/T+10/T+25 khi yếu.<br/>
+                • <strong>Wyckoff / GĐ4 Bắt đáy:</strong> Cắt lỗ cứng <code>max(nền, -7.5%)</code>; Chốt <strong>50% Target</strong> ở +7% (SW) / +10% (UP) &amp; dời SL về hòa vốn; Bật <strong>Trailing Stop</strong> khi đỉnh +6.5%/+7% (nâng sàn +1.5%, cắt khi chỉnh 6%–7.5%); Vô hiệu hóa Wyckoff (GĐ2 dùng Governance riêng, GĐ4 chỉ thoát khi bull-trap/MA50); Cắt sớm T+5/T+10/T+25 khi yếu.<br/>
                 • <strong>Leader (dẫn sóng):</strong> Cắt lỗ cứng <strong>-10%</strong>, Trailing <strong>-20% từ đỉnh</strong> (không chốt non 50%), hoặc đóng cửa dưới MA50 đủ <strong>2 phiên liên tiếp</strong>.<br/>
                 • <strong>Tự động ATC 14:30:</strong> Mỗi lần chạy Quét ATC (14:30) / Chốt EOD (15:30), Bot tự tính lại cả khuyến nghị BÁN/GIỮ lẫn MUA mới trên danh mục &amp; tiền mặt đã lưu.
               </div>
@@ -800,7 +825,7 @@
           <div id="w1c-closed-cards" class="paper-mobile-cards"></div>
         </div>
 
-        <div class="panel bot-accent-f5" id="w1c-log-panel" style="margin:0;">
+        <div class="panel bot-accent-w1c" id="w1c-log-panel" style="margin:0;">
           <div class="panel-header">
             <div>
               <div class="panel-title">Nhật ký Giao dịch &amp; Nạp / Rút Tiền (<span id="w1c-log-count">0</span>)</div>
@@ -814,7 +839,7 @@
   </main>
 
   <div class="toast" id="toast"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261221083120";</script>
-  <script src="./static/app.js?v=20261221083120"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261222073122";</script>
+  <script src="./static/app.js?v=20261222073122"></script>
 </body>
 </html>

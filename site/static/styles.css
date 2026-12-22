@@ -1123,6 +1123,31 @@ tbody tr.selected-row {
 .bot-accent-w1c {
   border-top: 3px solid var(--emerald);
 }
+.bot-hero-card.bot-ai,
+.bot-accent-ai {
+  border-top: 3px solid var(--purple, #a78bfa);
+}
+.paper-ai-kpi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  padding: 0 14px;
+}
+.paper-ai-kpi .kpi-mini {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel, rgba(255, 255, 255, 0.03));
+}
+.paper-ai-kpi .kpi-mini .kpi-label {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+.paper-ai-kpi .kpi-mini .kpi-value {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .bot-hero-head {
   display: flex;
   justify-content: space-between;
