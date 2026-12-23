@@ -7,8 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
-  <link rel="stylesheet" href="./static/styles.css?v=20261223231049" />
-  <script src="./static/lightweight-charts.js?v=20261223231049"></script>
+  <link rel="stylesheet" href="./static/styles.css?v=20261223232536" />
+  <script src="./static/lightweight-charts.js?v=20261223232536"></script>
 </head>
 <body>
   <header class="topbar">
@@ -214,8 +214,8 @@
         <!-- RIGHT: INTERACTIVE WYCKOFF PHASE CHART & DETAIL WORKBENCH -->
         <div class="panel" id="detail-panel">
           <div class="stock-hero">
-            <div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="stock-hero-left">
+              <div class="stock-hero-badges">
                 <button class="btn mobile-back-btn" id="btn-mobile-back" type="button">← Danh sách</button>
                 <span class="hero-code mono" id="det-code">--</span>
                 <span id="det-cycle-badge" class="badge">--</span>
@@ -223,18 +223,18 @@
                 <span id="det-prebo-badge" class="badge" style="display:none;background:var(--emerald-soft);color:var(--emerald);">PRE-BREAKOUT</span>
                 <span id="det-admin-badge" class="badge" style="display:none;"></span>
               </div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;" id="det-name-sector">--</div>
+              <div class="stock-hero-sub" id="det-name-sector">--</div>
             </div>
 
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="stock-hero-right">
               <button class="btn btn-add-personal" id="btn-add-to-personal" type="button" title="Đưa mã này sang Tab 5 (Danh mục Cá nhân) kèm giá hiện tại">＋ Theo dõi / Mua Cá nhân</button>
-              <div style="text-align:right;">
-                <div class="mono" style="font-size:19px;font-weight:800;" id="det-price">--</div>
-                <div class="mono" style="font-size:11.5px;" id="det-chg-rs">--</div>
+              <div class="stock-hero-price">
+                <div class="mono" style="font-size:19px;font-weight:800;line-height:1.2;" id="det-price">--</div>
+                <div class="mono" style="font-size:11.5px;margin-top:2px;" id="det-chg-rs">--</div>
               </div>
-              <div style="text-align:center;background:var(--bg-canvas);border:1px solid var(--border-strong);border-radius:8px;padding:4px 10px;">
+              <div class="stock-hero-score">
                 <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;" id="det-score-label">Điểm Giai đoạn</div>
-                <div class="mono" style="font-size:18px;font-weight:800;color:var(--cyan);" id="det-score">--</div>
+                <div class="mono" style="font-size:18px;font-weight:800;color:var(--cyan);line-height:1.2;" id="det-score">--</div>
               </div>
             </div>
           </div>
@@ -899,8 +899,8 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261223231049";</script>
-  <script src="./static/app.js?v=20261223231049"></script>
-  <script src="./static/upgrade_v3.js?v=20261223231049"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261223232536";</script>
+  <script src="./static/app.js?v=20261223232536"></script>
+  <script src="./static/upgrade_v3.js?v=20261223232536"></script>
 </body>
 </html>

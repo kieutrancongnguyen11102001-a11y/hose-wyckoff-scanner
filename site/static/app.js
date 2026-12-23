@@ -549,8 +549,11 @@ function renderStockChartAndDetails(detail) {
     admBadge.style.display = "none";
   }
 
-  document.getElementById("det-name-sector").textContent =
-    `${detail.company_name} • Ngành: ${detail.sector}${detail.sector_l3 ? " (" + detail.sector_l3 + ")" : ""}`;
+  const secL3Suffix = detail.sector_l3 && detail.sector_l3 !== detail.sector ? ` (${detail.sector_l3})` : "";
+  const nameSectorTxt = `${detail.company_name} • Ngành: ${detail.sector}${secL3Suffix}`;
+  const nameSectorEl = document.getElementById("det-name-sector");
+  nameSectorEl.textContent = nameSectorTxt;
+  nameSectorEl.title = nameSectorTxt;
   document.getElementById("det-price").textContent = `${Math.round(Number(detail.summary.raw_close || 0) * 1000).toLocaleString("vi-VN")} đ`;
   const chg1 = detail.summary.pct_change_1d;
   const rs20 = detail.summary.rs_20d_pct;
