@@ -2,7 +2,6 @@
   color-scheme: dark;
   --bg-canvas: #090d14;
   --bg-surface: #111824;
-  --bg-panel: #111824;
   --bg-elevated: #172030;
   --bg-hover: #1e293b;
   --border: #233044;
@@ -20,8 +19,6 @@
   --rose-soft: rgba(244, 63, 94, 0.14);
   --blue: #3b82f6;
   --blue-soft: rgba(59, 130, 246, 0.14);
-  --purple: #a78bfa;
-  --purple-soft: rgba(167, 139, 250, 0.16);
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
 }
@@ -554,11 +551,6 @@ tbody tr.selected-row {
   font-size: 11px;
   font-weight: 600;
 }
-
-.badge-pass { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.36); }
-.badge-fail { background: rgba(244, 63, 94, 0.18); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.38); }
-.badge-warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.36); }
-.badge-info { background: rgba(59, 130, 246, 0.18); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.36); }
 
 .badge-phase-D, .badge-phase-CD { background: var(--emerald-soft); color: var(--emerald); }
 .badge-phase-C { background: var(--amber-soft); color: var(--amber); }
