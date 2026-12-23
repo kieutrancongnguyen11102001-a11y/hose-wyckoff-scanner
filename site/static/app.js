@@ -94,7 +94,12 @@ function phaseBadgeClass(phase) {
   return "badge-phase-Undef";
 }
 
-function scoreClass(score) {
+function scoreClass(score, stageNum = 1) {
+  if (stageNum === 3 || stageNum === 4 || stageNum === "STAGE_3_DISTRIBUTION" || stageNum === "STAGE_4_MARKDOWN") {
+    if (score >= 75) return "score-danger";
+    if (score >= 60) return "score-warn";
+    return "score-low";
+  }
   if (score >= 75) return "score-high";
   if (score >= 65) return "score-mid";
   return "score-low";
@@ -119,6 +124,9 @@ function applyTabLayout(target) {
   const screenerPanel = document.getElementById("screener-panel");
   const detailPanel = document.getElementById("detail-panel");
   const kpiGrid = document.getElementById("kpi-grid");
+  const cbBar = document.getElementById("cycle-breadth-bar");
+  const atcPanel = document.getElementById("atc-screener-panel");
+  const tbBar = document.getElementById("trader-briefing-bar");
 
   screenerPane.classList.remove("active");
   mktPane.classList.remove("active");
@@ -129,20 +137,26 @@ function applyTabLayout(target) {
     state.expandedChart = false;
     screenerPanel.style.display = "";
     kpiGrid.style.display = "";
+    if (cbBar) cbBar.style.display = "";
+    if (atcPanel) atcPanel.style.display = "";
+    if (tbBar) tbBar.style.display = "";
     detailPanel.style.display = isMobileViewport() ? "none" : "";
     splitEl.style.gridTemplateColumns = "";
     document.getElementById("main-chart-wrap").classList.remove("tall");
-    document.getElementById("btn-toggle-expand").textContent = "Mở rộng biểu đồ";
+    document.getElementById("btn-toggle-expand").textContent = "⤢ Toàn màn hình";
     setTimeout(resizeCharts, 40);
   } else if (target === "chart-full") {
     screenerPane.classList.add("active");
     state.expandedChart = true;
     screenerPanel.style.display = "none";
     kpiGrid.style.display = "none";
+    if (cbBar) cbBar.style.display = "none";
+    if (atcPanel) atcPanel.style.display = "none";
+    if (tbBar) tbBar.style.display = "none";
     detailPanel.style.display = "";
     splitEl.style.gridTemplateColumns = "1fr";
     document.getElementById("main-chart-wrap").classList.add("tall");
-    document.getElementById("btn-toggle-expand").textContent = "Thu gọn 2 cột";
+    document.getElementById("btn-toggle-expand").textContent = "↙ Thu về 2 cột";
     setTimeout(resizeCharts, 40);
   } else if (target === "market") {
     mktPane.classList.add("active");
@@ -292,7 +306,7 @@ function createStockCharts() {
       <span>H: <strong>${bar.high.toFixed(2)}</strong></span>
       <span>L: <strong>${bar.low.toFixed(2)}</strong></span>
       <span>C: <strong>${bar.close.toFixed(2)}</strong> <span class="${chgCls}">(${fmtSign(bar.pct_change, 2)})</span></span>
-      <span>Thực tế: <strong>${bar.raw_close.toFixed(2)}</strong></span>
+      <span>Thực tế: <strong>${Number(bar.raw_close ?? bar.close ?? 0).toFixed(2)} nghìn đ</strong></span>
       <span>Giai đoạn: ${phaseTxt}</span>
     `;
   });
@@ -537,7 +551,7 @@ function renderStockChartAndDetails(detail) {
 
   document.getElementById("det-name-sector").textContent =
     `${detail.company_name} • Ngành: ${detail.sector}${detail.sector_l3 ? " (" + detail.sector_l3 + ")" : ""}`;
-  document.getElementById("det-price").textContent = `${fmtNum(detail.summary.raw_close)} đ`;
+  document.getElementById("det-price").textContent = `${Math.round(Number(detail.summary.raw_close || 0) * 1000).toLocaleString("vi-VN")} đ`;
   const chg1 = detail.summary.pct_change_1d;
   const rs20 = detail.summary.rs_20d_pct;
   document.getElementById("det-chg-rs").innerHTML =
@@ -546,7 +560,11 @@ function renderStockChartAndDetails(detail) {
   const scoreLblEl = document.getElementById("det-score-label");
   if (scoreLblEl) scoreLblEl.textContent = cyInfo.scoreLabel;
   const heroScore = cy.cycle_score !== undefined ? cy.cycle_score : detail.scores.total;
-  document.getElementById("det-score").textContent = `${fmtNum(heroScore, 1)}/100`;
+  const detScoreEl = document.getElementById("det-score");
+  detScoreEl.textContent = `${fmtNum(heroScore, 1)}/100`;
+  detScoreEl.style.color = (stageNum === 3 || stageNum === 4)
+    ? (heroScore >= 75 ? "var(--rose)" : "var(--amber)")
+    : (heroScore >= 75 ? "var(--emerald)" : "var(--cyan)");
 
   // Populate series
   const { candle, ma20, ma50, ma200, volHist, volMa20, rsLine, flowHist, main } = state.charts;
@@ -610,11 +628,11 @@ function renderStockChartAndDetails(detail) {
   // or show exact requested window when user switches lookback in static/dynamic mode.
   const lookbackVal = Number(document.getElementById("chart-lookback").value || 260);
   const baseIdx = detail.levels.base_found ? state.dateToLogical.get(detail.levels.base_start_date) : undefined;
-  if (lookbackVal <= 260 && baseIdx !== undefined && ser.candles.length > 0 && lookbackVal === 260) {
+  if (lookbackVal === 260 && baseIdx !== undefined && ser.candles.length > 0) {
     const fromIdx = Math.max(0, baseIdx - 32);
     const toIdx = ser.candles.length + 5;
     main.timeScale().setVisibleLogicalRange({ from: fromIdx, to: toIdx });
-  } else if (window.WQ_STATIC_MODE && ser.candles.length > lookbackVal) {
+  } else if (ser.candles.length > lookbackVal) {
     const fromIdx = Math.max(0, ser.candles.length - lookbackVal);
     main.timeScale().setVisibleLogicalRange({ from: fromIdx, to: ser.candles.length + 5 });
   } else {
@@ -1033,7 +1051,7 @@ function renderScreenerTable() {
           <td class="mono ${chgCls}">${fmtSign(r.pct_change_1d, 1)}</td>
           <td><span class="badge ${gd.cls}">${gd.short}</span></td>
           <td><span class="badge ${phaseBadgeClass(phase)}">${phase}</span></td>
-          <td><span class="score-pill mono ${scoreClass(score)}">${fmtNum(score, 1)}</span></td>
+          <td><span class="score-pill mono ${scoreClass(score, r.cycle_stage || r.primary_cycle)}">${fmtNum(score, 1)}</span></td>
           <td class="mono">${boxWin}p</td>
           <td class="mono">${fmtSign(distPct, 1)}</td>
           <td class="mono">${fmtNum(r.vol_ratio20, 2)}x</td>
@@ -1068,7 +1086,7 @@ function renderScreenerTable() {
               </div>
               <div class="m-card-right">
                 <div class="m-card-price mono">${fmtNum(r.raw_close)} <span class="${chgCls}" style="font-size:11px;">(${fmtSign(r.pct_change_1d, 1)})</span></div>
-                <span class="score-pill mono ${scoreClass(score)}">${fmtNum(score, 1)}</span>
+                <span class="score-pill mono ${scoreClass(score, r.cycle_stage || r.primary_cycle)}">${fmtNum(score, 1)}</span>
               </div>
             </div>
             <div class="m-card-meta">
@@ -1114,7 +1132,7 @@ function renderOverview(ov) {
   const p3HdrEl = document.getElementById("hdr-p3-dist");
   if (p3HdrEl) {
     const distCnt = Number(ctx.dist_days_20 || 0);
-    p3HdrEl.textContent = ctx.market_part3_warning ? `${distCnt}/20p (Co 2 slot)` : `${distCnt}/20p`;
+    p3HdrEl.textContent = ctx.market_part3_warning ? `${distCnt}/20p (Co 1 slot)` : `${distCnt}/20p`;
     p3HdrEl.className = `mono ${ctx.market_part3_warning ? "neg" : (distCnt >= 4 ? "warn" : "pos")}`;
   }
   document.getElementById("hdr-date").textContent = ctx.date;
@@ -1497,7 +1515,7 @@ function applyLiveQuotesToUI(data) {
     if (q.bu !== null && q.bu !== undefined) det.summary.ssi_bu_ratio_latest = q.bu;
 
     const detPriceEl = document.getElementById("det-price");
-    if (detPriceEl) detPriceEl.textContent = `${fmtNum(q.p)} đ`;
+    if (detPriceEl) detPriceEl.textContent = `${Math.round(Number(q.p || 0) * 1000).toLocaleString("vi-VN")} đ`;
     const detChgRsEl = document.getElementById("det-chg-rs");
     if (detChgRsEl) {
       const rs20 = det.summary.rs_20d_pct;
@@ -1514,13 +1532,17 @@ function applyLiveQuotesToUI(data) {
     if (state.charts.candle && state.charts.volHist && det.series && det.series.candles && det.series.candles.length) {
       const liveDate = q.d || data.trading_date;
       if (liveDate) {
+        const candles = det.series.candles;
+        const lastC = candles[candles.length - 1];
+        const adjRatio = (lastC && lastC.raw_close > 0 && lastC.close > 0) ? (lastC.close / lastC.raw_close) : 1.0;
         const up = q.p >= q.o;
         const bar = {
           time: liveDate,
-          open: q.o,
-          high: Math.max(q.h, q.p, q.o),
-          low: Math.min(q.l, q.p, q.o),
-          close: q.p,
+          open: Number((q.o * adjRatio).toFixed(2)),
+          high: Number((Math.max(q.h, q.p, q.o) * adjRatio).toFixed(2)),
+          low: Number((Math.min(q.l, q.p, q.o) * adjRatio).toFixed(2)),
+          close: Number((q.p * adjRatio).toFixed(2)),
+          raw_close: Number(q.p),
           volume: q.v,
           pct_change: q.chg,
         };
@@ -1529,8 +1551,6 @@ function applyLiveQuotesToUI(data) {
           value: q.v,
           color: up ? "rgba(16, 185, 129, 0.55)" : "rgba(244, 63, 94, 0.55)",
         };
-        const candles = det.series.candles;
-        const lastC = candles[candles.length - 1];
         if (lastC && lastC.time === liveDate) {
           candles[candles.length - 1] = bar;
           state.candleByTime.set(liveDate, bar);
@@ -1697,7 +1717,7 @@ function renderSessionAndAtcPanel(ov) {
       return;
     }
     tbl.innerHTML = `
-      <thead><tr><th>Mã</th><th>GĐ • Phase</th><th>Giá tạm</th><th>1D%</th><th>Điểm</th><th>Cách KC</th><th>KL/TB20</th><th>R/R</th><th>SL / Target</th><th>Đặt mua / Bot V4-1</th></tr></thead>
+      <thead><tr><th>Mã</th><th>GĐ • Phase</th><th>Giá tạm</th><th>1D%</th><th>Điểm</th><th>Cách KC</th><th>KL/TB20</th><th>R/R</th><th>SL / Target</th><th>Đặt mua / Bot W1c &amp; AI</th></tr></thead>
       <tbody>
         ${buyList.map((b) => `
           <tr class="atc-row" data-code="${escHtml(b.code)}">
@@ -2532,8 +2552,8 @@ function renderDualBenchmarkAndW1c(payload) {
         <tr>
           <th>Chỉ tiêu thống kê (${escHtml(refSum.start_date || "--")} → ${escHtml(refSum.last_processed_date || "--")})</th>
           <th>VN-Index (Mua &amp; Giữ 1 tỷ)</th>
-          <th>Bot AI (${escHtml((f5 && f5.strategy_version) || "W1C-AI")} • Điểm AI)</th>
-          <th>Bot W1c (${escHtml((w && w.strategy_version) || "W1C-2")} • Hybrid + Leader)</th>
+          <th>Bot AI (${escHtml((f5 && f5.strategy_version) || "W1C-AI5")} • AI_5 Meta-Label)</th>
+          <th>Bot W1c (${escHtml((w && w.strategy_version) || "W1C-3")} • Hybrid V3 + Leader)</th>
           <th>Chênh lệch (W1c − AI)</th>
         </tr>
       </thead>
@@ -2783,7 +2803,7 @@ function renderPaperTrading(payload) {
       botClass: "bot-ai",
       badgeClass: "badge-info",
       botTitle: "Bot AI",
-      versionTag: rules.strategy_version || "W1C-AI",
+      versionTag: rules.strategy_version || "W1C-AI5",
       descText: "Chiến lược mua/bán theo W1c (R4_FULL_BASE25 + Leader + SC–AR–ST) • Điểm chấm 100% theo AI",
       sum,
       openList,
@@ -2794,7 +2814,7 @@ function renderPaperTrading(payload) {
           botClass: "bot-w1c",
           badgeClass: "badge-pass",
           botTitle: "Bot W1c",
-          versionTag: w1cRules.strategy_version || "W1C-2",
+          versionTag: w1cRules.strategy_version || "W1C-3",
           descText: "Hybrid SC–AR–ST • Tỉ trọng R4_FULL_BASE25 (14%–36% NAV) + Leader",
           sum: w1cSum,
           openList: cand.live.open_positions || [],
@@ -2828,22 +2848,22 @@ function renderPaperTrading(payload) {
     rulesEl.innerHTML = `
       <div class="bot-rules-col">
         <div class="paper-rule-item bot-accent-ai">
-          <div class="paper-rule-title" style="color:var(--purple, #a78bfa);">BOT 1 — Quy tắc Bot AI (${escHtml(rules.strategy_version || "W1C-AI")} • Chiến lược Mua/Bán W1c + Điểm Chấm 100% AI)</div>
+          <div class="paper-rule-title" style="color:var(--purple, #a78bfa);">BOT 1 — Quy tắc Bot AI (${escHtml(rules.strategy_version || "W1C-AI5")} • Chiến lược W1C-3 + AI_5 Meta-Label)</div>
           <div>
-            • <strong>Điểm Chấm 100% Từ AI (Không Dùng Điểm Wyckoff):</strong> Thay thế hoàn toàn điểm Wyckoff (<code>score_total</code> &amp; <code>hold_score</code>) bằng <strong>Điểm AI (0–100)</strong> do mô hình học trực tiếp từ biến động giá/khối lượng thuần dữ liệu, dòng tiền Ngoại/Tự doanh, <em>Ngành×Vĩ mô</em> (USD/VND, DXY, US10Y, VIX, Brent) và <em>Vốn hóa×Chỉ số</em> (Large/Mid/Small × VN30/VNI) cùng xác suất thắng T+2.5 / rủi ro đảo chiều — hoàn toàn không cộng/trừ trên điểm Wyckoff.<br/>
-            • <strong>Chiến Lược Giao Dịch Theo W1c (${escHtml(w1cRules.strategy_version || "W1C-2")}):</strong> Áp dụng trọn vẹn bộ khung thực thi W1c: Cổng SC–AR–ST chống bẫy hồi dưới MA200 • Cổng chống Bo cung chiều Mua • Pullback VSA GĐ 2 ≥ ${rules.stage2_min_pullback_vsa_25 ?? 14}/25 • Ngưỡng chọn mua theo Điểm AI <strong>≥ ${rules.min_score_normal ?? 66}đ</strong> (GĐ2 ≥ ${rules.part2_min_score ?? 72}đ, Đảo hàng ≥ ${rules.rotation_min_new_score ?? 80}đ) • Tỉ trọng R4_FULL_BASE25 (14%–32% NAV theo dải Điểm AI + 1 slot Leader + GĐ4 bắt đáy Bear) • Thoát lệnh theo SL -${rules.max_stop_loss_pct ?? 7.5}%, Chốt 50% +${rules.min_target_pct_uptrend ?? 10}% Uptrend, Trailing Stop &amp; Time Stop T+${rules.time_stop_bars ?? 25}.<br/>
-            • <strong>Tự Retrain 15:30 EOD:</strong> sau khi chốt dữ liệu cuối ngày, mô hình AI tự học lại toàn bộ lịch sử <code>2020-01 → hiện tại</code> (chống rò rỉ nhãn T+2.5) để cập nhật Điểm AI cho phiên ATC kế tiếp.<br/>
+            • <strong>AI_5 — Meta-Label có điều kiện (López de Prado):</strong> Cấu trúc Wyckoff V3 tìm điểm mua (Phase D / Tái tích lũy, điểm ≥ 58); 2 mô hình LightGBM học trên ~60.000 sự kiện setup thật 2020–2026 cùng dữ liệu mới (E/P, ROE, vòng quay Free-Float, giao dịch thỏa thuận, Basis &amp; OI phái sinh VN30F1M, độ rộng liên sàn) chấm <strong>P(Thắng)</strong> &amp; <strong>Alpha 20 phiên</strong> của từng điểm mua, rồi <strong>cộng/trừ tối đa ±4.5 điểm</strong> vào điểm MUA hoặc <strong>phủ quyết</strong> bẫy (EPS âm &amp; ROE âm, hoặc xác suất thắng &amp; alpha đều rất thấp). Điểm GIỮ lệnh vẫn theo cấu trúc Wyckoff.<br/>
+            • <strong>Chiến Lược Giao Dịch Theo W1c (${escHtml(w1cRules.strategy_version || "W1C-3")}):</strong> Dùng nguyên bộ thực thi của Bot W1c: SC–AR–ST • Chống Bo cung 2 lớp • Pullback VSA GĐ 2 ≥ ${rules.stage2_min_pullback_vsa_25 ?? 14}/25 • Ngưỡng mua <strong>≥ ${rules.min_score_normal ?? 66}đ</strong> (GĐ2 ≥ ${rules.part2_min_score ?? 72}đ) • Tối đa 2 mã/ngành • Bỏ lệnh bụi &lt; 1.5% NAV • Tỉ trọng R4_FULL_BASE25 + 1 slot Leader + GĐ4 bắt đáy Bear • SL -${rules.max_stop_loss_pct ?? 7.5}%, Chốt 50% +${rules.min_target_pct_uptrend ?? 10}% Uptrend, Trailing &amp; Time Stop T+${rules.time_stop_bars ?? 25}.<br/>
+            • <strong>Tự Retrain 15:30 EOD:</strong> mô hình AI_5 học lại trên toàn bộ sự kiện setup đã có nhãn (lịch sử + các setup mới ghi nhận mỗi ngày), chống rò rỉ nhãn bằng cách chỉ dùng tín hiệu có kết quả 20 phiên đã khép lại.<br/>
             • <strong>Hàng rào TT hôm nay:</strong> Phân phối TT ${p3MktTxt} • Vĩ mô M9 ${m9Txt}.
           </div>
         </div>
       </div>
       <div class="bot-rules-col">
         <div class="paper-rule-item bot-accent-w1c">
-          <div class="paper-rule-title" style="color:var(--emerald);">BOT 2 — Quy tắc Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-2")} • R4_FULL_BASE25 + SC–AR–ST + Leader)</div>
+          <div class="paper-rule-title" style="color:var(--emerald);">BOT 2 — Quy tắc Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-3")} • R4_FULL_BASE25 + SC–AR–ST + Leader + Trần ngành)</div>
           <div>
             • <strong>Khóa Cấu Trúc Gốc SC–AR–ST Chống Bẫy Hồi Dưới MA200:</strong> Tích hợp thêm <strong>Cổng neo sự kiện dừng giảm Phase A (SC → AR → ST ≥ 36 phiên)</strong> để triệt tiêu các nhịp hồi kỹ thuật (dead-cat bounce) dưới MA200 đang dốc xuống, kết hợp trọn bộ Cổng cứng chống Bo cung, Tách thang GĐ 2 (<code>Pullback VSA ≥ ${w1cRules.stage2_min_pullback_vsa_25 ?? 14}/25</code>) và Quản trị thoát lệnh GĐ 2.<br/>
             • <strong>Phân bổ Tỉ trọng Bất Đối Xứng R4_FULL_BASE25 (Giữ nền ${w1cRules.max_weight_normal_pct ?? 25}% NAV / Slot):</strong> Tối đa ${w1cRules.max_positions_normal ?? 5} slot ở UPTREND, ${w1cRules.max_positions_sideways ?? 2} slot ở SIDEWAYS, 0 slot mở + 1 slot GĐ4 bắt đáy ở DOWNTREND. Tỉ trọng theo dải hiệu suất thực nghiệm: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (&lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>; <strong>GĐ4 Bắt đáy Bear</strong> <code>28%</code> (risk 85–90) / <code>20%</code> (risk ≥ 90). Giới hạn ADTV tối ưu theo NAV: hiện áp <strong>${w1cRules.effective_adtv_pct ?? 10}% ADTV20</strong> (${w1cRules.adtv_participation_min_pct ?? 10}% khi ≤2.5 tỷ → ${w1cRules.adtv_participation_max_pct ?? 22}% khi ≥10 tỷ).<br/>
-            • <strong>Bổ sung ${w1cRules.leader_slots ?? 1} Slot Leader Sạch Bo Cung (chỉ mở trong UPTREND thật):</strong> Ưu tiên chọn 1 cổ phiếu dẫn sóng thuộc <strong>Top ${w1cRules.leader_top_liquidity ?? 30} thanh khoản khớp lệnh</strong> (GTGD TB20 ≥ ${w1cRules.leader_min_val20_bn ?? 20} tỷ, đã lọc sạch mã bo cung &amp; phân phối đỉnh), hạng lợi suất 120p <strong>≥ ${w1cRules.leader_min_rank_120d ?? 85}</strong>, <code>Giá &gt; MA20</code>, <code>MA50 &gt; MA200</code>, cách MA20 ≤ 30%.<br/>
+            • <strong>Bổ sung ${w1cRules.leader_slots ?? 1} Slot Leader Sạch Bo Cung (chỉ mở trong UPTREND thật):</strong> Ưu tiên chọn 1 cổ phiếu dẫn sóng thuộc <strong>Top ${w1cRules.leader_top_liquidity ?? 30} thanh khoản khớp lệnh</strong> (GTGD TB20 ≥ ${w1cRules.leader_min_val20_bn ?? 20} tỷ, đã lọc sạch mã bo cung &amp; phân phối đỉnh), hạng lợi suất 120p <strong>≥ ${w1cRules.leader_min_rank_120d ?? 85}</strong>, <code>Giá &gt; MA20</code>, <code>MA50 &gt; MA200</code>, cách MA20 ≤ ${w1cRules.leader_max_ext_ma20_pct ?? 18.5}%, điểm cấu trúc ≥ ${w1cRules.leader_min_hold_score ?? 46}, rủi ro phân phối &lt; ${w1cRules.leader_max_d3_risk ?? 60}, chặn mã sắp chốt quyền cổ tức; không xoay tua bán mã khác khi đã có Leader.<br/>• <strong>V3 (23/12/2026):</strong> Chống Bo cung cả 20 phiên TRƯỚC phiên nổ • Tối đa ${w1cRules.max_per_sector ?? 2} mã/ngành • Bỏ lệnh nhỏ &lt; ${w1cRules.min_order_nav_pct ?? 1.5}% NAV • Điểm Wyckoff V3 (sức mạnh ngành theo xếp hạng ngành).<br/>
             • <strong>Luật Gồng Sóng &amp; Thoát Lệnh Leader (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> Không chốt non 50% ở +10% và miễn hạ tỷ trọng co slot điều kiện; chỉ thoát khi chạm <strong>Cắt lỗ -${w1cRules.leader_stop_loss_pct ?? 10}%</strong>, <strong>Trailing -${w1cRules.leader_trailing_pct ?? 20}% từ đỉnh</strong>, hoặc <strong>đóng cửa dưới MA50 đủ ${w1cRules.leader_exit_below_ma50_days ?? 2} phiên liên tiếp</strong>.
           </div>
         </div>
@@ -2918,7 +2938,7 @@ function renderPaperTrading(payload) {
 document.addEventListener("DOMContentLoaded", initPaperControls);
 
 /* ============================================================
-   TAB 6 — BOT W1c PERSONAL TRADING DESK (100% PARITY WITH TAB 5 W1C-2)
+   TAB 6 — BOT W1c PERSONAL TRADING DESK (100% PARITY WITH TAB 5 W1C-3)
    ============================================================ */
 
 const w1cState = { wired: false, rulesExpanded: false, dirty: false, data: null };
@@ -3177,7 +3197,7 @@ function renderW1cPersonalBot(payload) {
     if (alerts.length) {
       alertBox.style.display = "block";
       alertBox.innerHTML = `<div class="w1c-slot-alert-box">
-        <div style="font-weight:700;color:var(--amber);">Cảnh báo Co slot / Đảo hàng nâng cấp (Bot W1C-2)</div>
+        <div style="font-weight:700;color:var(--amber);">Cảnh báo Co slot / Đảo hàng nâng cấp (Bot W1C-3)</div>
         ${alerts.map((al) => `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <span>• <strong>${escHtml(al.code)}</strong> (${Number(al.shares).toLocaleString("vi-VN")} cp @ ${fmtNum(al.cur_price, 2)}): ${escHtml(al.reason)}</span>
@@ -3280,7 +3300,7 @@ function renderW1cPersonalBot(payload) {
   const buyTbl = document.getElementById("w1c-buy-table");
   if (buyTbl) {
     if (!buys.length) {
-      buyTbl.innerHTML = `<tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">${escHtml(gate.gate_summary_vi || "Hôm nay chưa có cổ phiếu nào đạt chuẩn MUA của Bot W1c (W1C-2).")}</td></tr></tbody>`;
+      buyTbl.innerHTML = `<tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">${escHtml(gate.gate_summary_vi || "Hôm nay chưa có cổ phiếu nào đạt chuẩn MUA của Bot W1c (W1C-3).")}</td></tr></tbody>`;
     } else {
       buyTbl.innerHTML = `
         <thead>
@@ -3422,7 +3442,7 @@ async function w1cRunAdvise() {
       const rows = w1cReadRows().filter((r) => r.code && r.shares > 0 && r.buy_price > 0);
       await w1cCallApi("/api/w1c-bot/portfolio", "PUT", { positions: rows, fetch_live: true }, "Đã lưu thay đổi & cập nhật khuyến nghị ATC.");
     } else {
-      await w1cCallApi("/api/w1c-bot/advise", "POST", { fetch_live: true }, "Đã cập nhật khuyến nghị ATC theo Bot W1c (W1C-2).");
+      await w1cCallApi("/api/w1c-bot/advise", "POST", { fetch_live: true }, "Đã cập nhật khuyến nghị ATC theo Bot W1c (W1C-3).");
     }
   } catch (err) {
     showToast(`Lỗi chạy khuyến nghị ATC: ${err.message || err}`);
@@ -3604,7 +3624,7 @@ async function loadW1cAdvisor() {
 }
 
 // ============================================================
-// BOT AI TWO-TOWER (Tab 5 — section 4: plan ATC + paper ledger)
+// BOT AI_5 META-LABEL (Tab 5 — section 4: plan ATC + paper ledger)
 // ============================================================
 
 async function loadAiBotData() {
@@ -3678,7 +3698,7 @@ function renderAiBot(p) {
   const subEl2 = document.getElementById("ai-panel-sub");
   if (subEl2 && m.train_start_date) {
     subEl2.textContent =
-      `Phiên ${plan.date || "--"} (Chế độ: ${plan.regime || "--"}) — Bot AI chạy đúng chiến lược mua/bán W1c nhưng chấm điểm 0–100 hoàn toàn bằng AI (không dùng điểm Wyckoff) • Train ${m.train_start_date} → ${m.train_end_date} (${m.train_rows} mẫu, Tháp 2: ${m.context_weight})`;
+      `Phiên ${plan.date || "--"} (Chế độ: ${plan.regime || "--"}) — Bot AI_5 chạy đúng chiến lược mua/bán W1C-3; AI chấm xác suất thành công từng điểm mua Wyckoff (điểm V3) và cộng/trừ tối đa ±4.5đ hoặc phủ quyết bẫy • Train ${m.train_start_date} → ${m.train_end_date} (${Number(m.train_rows || 0).toLocaleString("vi-VN")} sự kiện setup, ${m.feature_count || 0} biến)`;
   }
   const noteEl = document.getElementById("ai-plan-note");
   if (noteEl) noteEl.textContent = plan.note_vi || "";
@@ -3686,33 +3706,33 @@ function renderAiBot(p) {
   const tbl = document.getElementById("ai-plan-table");
   if (tbl) {
     if (!picks.length) {
-      tbl.innerHTML = `<thead><tr><th>Bảng Điểm AI (W1C-AI)</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Chưa có dự báo AI cho phiên này (chưa đủ mã đạt điều kiện ADTV/lịch sử hoặc mô hình chưa nạp).</td></tr></tbody>`;
+      tbl.innerHTML = `<thead><tr><th>Bảng Meta-Label AI_5</th></tr></thead><tbody><tr><td style="padding:18px;text-align:center;color:var(--text-muted);">Hôm nay chưa có mã nào có cấu trúc mua Wyckoff (Phase D / Tái tích lũy) để AI_5 chấm điểm.</td></tr></tbody>`;
     } else {
       tbl.innerHTML = `
       <thead><tr>
-        <th>#</th><th>Mã</th><th>Ngành</th><th>Vốn hóa</th><th>Điểm AI</th><th>Hạng AI</th>
-        <th>Alpha 15d</th><th>P(Thắng T+2.5)</th><th>P(Giảm)</th><th>Điểm Wyckoff (Bot W1c)</th><th>Chênh (AI − Wy)</th><th>SHAP Ngành/Cap</th>
+        <th>#</th><th>Mã</th><th>Ngành</th><th title="Điểm Wyckoff V3 của Bot W1c">Điểm Wyckoff V3</th><th title="Điểm AI cộng/trừ (tối đa ±4.5)">AI điều chỉnh</th>
+        <th title="Điểm dùng để xét MUA = Wyckoff V3 ± AI">Điểm vào lệnh</th><th title="Xác suất chạm +10% trước -6% hoặc vượt thị trường +3.5% trong 20 phiên">P(Thắng)</th>
+        <th title="Alpha vượt thị trường dự báo 20 phiên">Alpha 20p</th><th title="Lớp cơ bản: E/P, ROE, vòng quay Free-Float, thỏa thuận">Cơ bản</th><th>Trạng thái</th>
       </tr></thead>
       <tbody>
         ${picks
           .map(
             (r, i) => {
-              const shCtx = Number(r.shap_sector_macro || 0) + Number(r.shap_cap_index || 0);
-              const diff = r.ai_vs_wyckoff_diff;
+              const status = r.ai_veto
+                ? `<span class="badge badge-fail">AI PHỦ QUYẾT${r.loss_trap ? " • Bẫy lỗ" : ""}</span>`
+                : (r.is_setup ? `<span class="badge badge-pass">Setup ≥ 58đ</span>` : `<span class="badge">Chưa đủ 58đ</span>`);
               return `
           <tr>
             <td class="mono">${i + 1}</td>
             <td><span class="paper-code-link mono" data-code="${escHtml(r.code)}">${escHtml(r.code)}</span></td>
             <td style="font-size:11.5px;">${escHtml(r.sector)}</td>
-            <td><span class="badge">${escHtml(r.cap_tier)}</span></td>
-            <td class="mono"><strong>${fmtNum(r.ai_score, 1)}</strong></td>
-            <td class="mono">${fmtNum(r.ai_rank, 1)}%</td>
-            <td class="mono ${Number(r.ai_pred_xs_ret) >= 0 ? "pos" : "neg"}">${fmtSign(r.ai_pred_xs_ret, 2)}</td>
-            <td class="mono pos">${fmtNum(r.ai_prob_win, 1)}%</td>
-            <td class="mono ${Number(r.ai_prob_drop) >= 50 ? "neg" : ""}">${fmtNum(r.ai_prob_drop, 1)}%</td>
             <td class="mono">${r.wy_score_live == null ? "--" : fmtNum(r.wy_score_live, 1)}</td>
-            <td class="mono ${diff == null ? "" : (Number(diff) >= 0 ? "pos" : "neg")}">${diff == null ? "--" : fmtSign(diff, 1, " đ")}</td>
-            <td class="mono ${shCtx >= 0 ? "pos" : "neg"}">${fmtSign(shCtx, 2)}</td>
+            <td class="mono ${r.ai_tilt == null ? "neg" : (Number(r.ai_tilt) >= 0 ? "pos" : "neg")}">${r.ai_tilt == null ? "⛔" : fmtSign(r.ai_tilt, 1, " đ")}</td>
+            <td class="mono"><strong>${fmtNum(r.ai_score, 1)}</strong></td>
+            <td class="mono">${r.ai_prob_win == null ? "--" : fmtNum(r.ai_prob_win, 1) + "%"}</td>
+            <td class="mono ${Number(r.ai_pred_xs_ret) >= 0 ? "pos" : "neg"}">${r.ai_pred_xs_ret == null ? "--" : fmtSign(r.ai_pred_xs_ret, 2)}</td>
+            <td class="mono ${Number(r.fund_overlay) >= 0 ? "pos" : "neg"}">${fmtSign(r.fund_overlay, 2, "")}</td>
+            <td>${status}</td>
           </tr>`;
             },
           )
@@ -3741,7 +3761,7 @@ function initAiBotControls() {
         const resp = await fetch("/api/ai-bot/retrain", { method: "POST" });
         const data = await resp.json();
         const st = (data && data.ai_train_status) || {};
-        showToast(st.running ? "Đã khởi động retrain AI Tự Hành 4-Head (chạy nền ~20–40 giây)." : "AI đang train rồi.");
+        showToast(st.running ? "Đã khởi động retrain AI_5 Meta-Label (chạy nền ~30–90 giây)." : "AI đang train rồi.");
       } catch (err) {
         showToast(`Không khởi động được retrain: ${err.message || err}`);
       } finally {

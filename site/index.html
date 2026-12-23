@@ -7,8 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
-  <link rel="stylesheet" href="./static/styles.css?v=20261223083028" />
-  <script src="./static/lightweight-charts.js?v=20261223083028"></script>
+  <link rel="stylesheet" href="./static/styles.css?v=20261223105107" />
+  <script src="./static/lightweight-charts.js?v=20261223105107"></script>
 </head>
 <body>
   <header class="topbar">
@@ -32,57 +32,62 @@
 
       <div class="controls-bar">
         <div class="search-box">
-          <input type="text" id="global-ticker-search" placeholder="Tìm mã HOSE (VD: BFC, VCB)..." list="hose-tickers-datalist" />
+          <input type="text" id="global-ticker-search" placeholder="Tìm mã hoặc tên công ty (VD: BFC, FPT, VCB)..." list="hose-tickers-datalist" />
           <datalist id="hose-tickers-datalist"></datalist>
         </div>
-        <button class="btn btn-primary" id="btn-rescan" title="Quét lại trên cache hiện tại">Quét cache</button>
-        <button class="btn btn-amber" id="btn-scan-atc" title="Quét dữ liệu tạm trong phiên / đầu phiên ATC (14:30) từ VNDirect + SSI để lọc cổ phiếu MUA">Quét ATC (14:30)</button>
-        <button class="btn btn-cyan" id="btn-scan-eod" title="Quét lại lúc 15:30 để sửa dữ liệu tạm 14:30 sang giá chốt phiên chính thức &amp; đối chiếu Bot">Chốt EOD (15:30)</button>
-        <button class="btn scheduler-pill active" id="scheduler-pill" type="button" title="Bật/tắt tự động quét 14:30 (ATC) &amp; 15:30 (sửa dữ liệu EOD) trên Web Local">Tự động 14:30 / 15:30: BẬT</button>
-        <button class="btn live-pill" id="live-hose-pill" type="button" title="Nhảy giá trực tiếp như sàn HOSE (SSI iBoard); tự khóa lúc 14:30 để chạy Wyckoff và chốt EOD lúc 15:30">○ LIVE HOSE</button>
-        <span id="static-mode-badge" class="badge" style="display:none;background:var(--cyan-soft);color:var(--cyan);">Tự động cập nhật mỗi ngày (GitHub Pages)</span>
-        <a class="btn" id="export-top15-link" href="/api/export/top15" download>CSV Top 15</a>
-        <a class="btn" id="export-full-link" href="/api/export/full" download>CSV Toàn sàn</a>
+        <button class="btn live-pill" id="live-hose-pill" type="button" title="Cập nhật giá khớp lệnh trực tiếp từ sàn HOSE (SSI iBoard)">○ LIVE HOSE</button>
+        <button class="btn btn-guide" id="btn-open-guide" type="button" title="Giải thích dễ hiểu về 4 Giai đoạn Wyckoff, 5 Phase A–E, R/R, T+2.5 và Phái sinh VN30F1M">? Hướng dẫn dễ hiểu</button>
+        <span id="static-mode-badge" class="badge" style="display:none;background:var(--cyan-soft);color:var(--cyan);">Bản tĩnh GitHub Pages</span>
+        <div class="ops-dropdown" id="ops-dropdown">
+          <button class="btn btn-primary" id="btn-ops-toggle" type="button">⚙ Cập nhật &amp; Tải CSV ▾</button>
+          <div class="ops-menu" id="ops-menu">
+            <div class="ops-section-lbl">Quét &amp; Đồng bộ dữ liệu (Web Local)</div>
+            <button class="btn" id="btn-rescan" type="button" title="Quét lại trên dữ liệu cache hiện tại">↻ Quét nhanh trên Cache</button>
+            <button class="btn btn-amber" id="btn-scan-atc" type="button" title="Quét dữ liệu tạm đầu phiên ATC (14:30) từ VNDirect + SSI để lọc cổ phiếu MUA">⚡ Quét lọc MUA ATC (14:30)</button>
+            <button class="btn btn-cyan" id="btn-scan-eod" type="button" title="Quét chốt giá chính thức sau 15:15 để đối chiếu sổ lệnh EOD">✓ Chốt số liệu EOD (15:30)</button>
+            <button class="btn scheduler-pill active" id="scheduler-pill" type="button">Tự động 14:30 / 15:30: BẬT</button>
+            <div class="ops-section-lbl">Xuất bảng dữ liệu CSV</div>
+            <a class="btn" id="export-top15-link" href="/api/export/top15" download>⬇ Tải CSV Giai đoạn đang chọn</a>
+            <a class="btn" id="export-full-link" href="/api/export/full" download>⬇ Tải CSV Toàn sàn HOSE</a>
+          </div>
+        </div>
       </div>
     </div>
 
     <nav class="nav-tabs">
       <button class="tab-btn active" data-tab="screener">
         <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-        <span class="tab-label-desktop">1. Cổ phiếu &amp; Biểu đồ Phase</span>
-        <span class="tab-label-mobile">Cổ phiếu</span>
-      </button>
-      <button class="tab-btn" data-tab="chart-full">
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
-        <span class="tab-label-desktop">2. Biểu đồ Toàn màn hình</span>
-        <span class="tab-label-mobile">Biểu đồ</span>
+        <span class="tab-label-desktop">1. Sàng lọc &amp; Biểu đồ</span>
+        <span class="tab-label-mobile">Sàng lọc</span>
       </button>
       <button class="tab-btn" data-tab="market">
         <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="10" width="4" height="10"/><rect x="10" y="6" width="4" height="14"/><rect x="17" y="3" width="4" height="17"/></svg>
-        <span class="tab-label-desktop">3. Thị trường &amp; Ngành</span>
+        <span class="tab-label-desktop">2. Thị trường, Phái sinh &amp; Ngành</span>
         <span class="tab-label-mobile">Thị trường</span>
       </button>
       <button class="tab-btn" data-tab="backtest">
         <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6v4l4 9a2 2 0 0 1-1.8 2.9H6.8A2 2 0 0 1 5 16l4-9V3z"/></svg>
-        <span class="tab-label-desktop">4. Backtest Out-of-Sample</span>
-        <span class="tab-label-mobile">Backtest</span>
+        <span class="tab-label-desktop">3. Kiểm định Chiến lược</span>
+        <span class="tab-label-mobile">Kiểm định</span>
       </button>
       <button class="tab-btn" data-tab="paper">
         <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>
-        <span class="tab-label-desktop">5. Bot Giao dịch (Mô phỏng)</span>
-        <span class="tab-label-mobile">Bot GD</span>
+        <span class="tab-label-desktop">4. Hai Bot Tự động (AI &amp; W1c)</span>
+        <span class="tab-label-mobile">2 Bot</span>
       </button>
       <button class="tab-btn" data-tab="w1c-advise">
         <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M3 12h18"/><path d="M4 4l16 16M20 4L4 20"/></svg>
-        <span class="tab-label-desktop">6. Bot W1c — Giao dịch Cá nhân (ATC)</span>
-        <span class="tab-label-mobile">Bot W1c</span>
+        <span class="tab-label-desktop">5. Danh mục Cá nhân (ATC)</span>
+        <span class="tab-label-mobile">Cá nhân</span>
       </button>
     </nav>
   </header>
 
   <main class="container">
-    <!-- TAB 1 & 2 SHARE WORKBENCH -->
+    <!-- TAB 1 WORKBENCH -->
     <section class="tab-pane active" id="tab-screener">
+      <!-- FRIENDLY TRADER QUICK-BRIEFING STRIP -->
+      <div class="trader-briefing-bar" id="trader-briefing-bar"></div>
       <div class="kpi-grid" id="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">Cổ phiếu HOSE đủ dữ liệu</div>
@@ -221,7 +226,8 @@
               <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;" id="det-name-sector">--</div>
             </div>
 
-            <div style="display:flex;align-items:center;gap:14px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn-add-personal" id="btn-add-to-personal" type="button" title="Đưa mã này sang Tab 5 (Danh mục Cá nhân) kèm giá hiện tại">＋ Theo dõi / Mua Cá nhân</button>
               <div style="text-align:right;">
                 <div class="mono" style="font-size:19px;font-weight:800;" id="det-price">--</div>
                 <div class="mono" style="font-size:11.5px;" id="det-chg-rs">--</div>
@@ -250,7 +256,7 @@
                 </select>
               </label>
               <button class="btn" id="btn-reset-chart" style="padding:4px 9px;font-size:11.5px;">Căn lại khung</button>
-              <button class="btn" id="btn-toggle-expand" style="padding:4px 9px;font-size:11.5px;">Mở rộng biểu đồ</button>
+              <button class="btn btn-cyan" id="btn-toggle-expand" style="padding:4px 9px;font-size:11.5px;">⤢ Toàn màn hình</button>
             </div>
           </div>
 
@@ -312,6 +318,14 @@
               </div>
               <div class="kv-list kv-grid-wide" id="metrics-flow-kv"></div>
             </div>
+
+            <div class="subcard subcard-wide" id="det-fundamentals-card" style="display:none;">
+              <div class="subcard-head subcard-head-row">
+                <h4>Hồ sơ Cơ bản Doanh nghiệp, Vốn hóa thực &amp; Free-Float (Dữ liệu mới)</h4>
+                <span class="subcard-pill mono" id="det-fund-quarter">--</span>
+              </div>
+              <div class="kv-list kv-grid-wide" id="fundamentals-kv"></div>
+            </div>
           </div>
 
           <!-- PHASE A - E EVIDENCE CHECKLIST -->
@@ -333,6 +347,15 @@
     <!-- TAB 3: MARKET CONTEXT & SECTORS -->
     <section class="tab-pane" id="tab-market">
       <div class="kpi-grid" id="mkt-kpis"></div>
+      <div class="panel" id="mkt-radar-panel" style="margin-bottom:14px;display:none;">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Radar Phái sinh VN30F1M, Luân chuyển Vốn hóa (VN30 • VNMID • VNSML) &amp; Độ rộng Đa sàn</div>
+            <div class="panel-subtitle">Dữ liệu định lượng mới tích hợp giúp nhận diện sớm đỉnh hưng phấn, đáy hoảng loạn phái sinh và dòng tiền xoay trục vốn hóa</div>
+          </div>
+        </div>
+        <div class="panel-body" id="mkt-radar-box"></div>
+      </div>
       <div class="panel" style="margin-bottom:14px;">
         <div class="panel-header"><div class="panel-title">Độ rộng Chu kỳ 4 Giai đoạn toàn sàn HOSE (Market Breadth by Cycle)</div></div>
         <div class="panel-body" id="mkt-cycle-breadth-box"></div>
@@ -398,7 +421,12 @@
         </div>
       </div>
 
-      <div class="detail-grid bt-grid">
+      <div class="chip-row bt-subtabs-bar" id="bt-subtabs-bar" style="margin-bottom:12px;">
+        <button class="chip active" type="button" data-bt-group="core">1. Tổng quan &amp; Bối cảnh Thị trường</button>
+        <button class="chip" type="button" data-bt-group="sens">2. Độ nhạy Tham số Chốt lời / Cắt lỗ</button>
+        <button class="chip" type="button" data-bt-group="stages">3. Kiểm định GĐ 2 • GĐ 3 • GĐ 4</button>
+      </div>
+      <div class="detail-grid bt-grid" id="bt-tables-grid">
         <div class="panel">
           <div class="panel-header"><div class="panel-title">So sánh Tổng thể: Nhóm điểm cao vs Đối chứng (&lt;50đ)</div></div>
           <div class="table-wrap"><table id="bt-overall-table"></table></div>
@@ -445,8 +473,8 @@
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span>Hệ thống 2 Bot Giao dịch Tự động Song song (EOD Mô phỏng)</span>
-              <span class="badge badge-info" style="font-size:10.5px;">Bot AI • W1C-AI (Chiến lược W1c • Điểm AI)</span>
-              <span class="badge badge-pass" style="font-size:10.5px;">Bot W1c • W1C-2 (Chiến lược W1c • Điểm Wyckoff)</span>
+              <span class="badge badge-info" style="font-size:10.5px;">Bot AI • W1C-AI5 (Chiến lược W1C-3 • AI_5 Meta-Label)</span>
+              <span class="badge badge-pass" style="font-size:10.5px;">Bot W1c • W1C-3 (Chiến lược W1c V3 • Điểm Wyckoff V3)</span>
               <span class="badge badge-warn" style="font-size:10.5px;">KHÔNG NỐI TIỀN THẬT</span>
             </div>
             <div class="panel-subtitle" id="paper-mode-subtitle">
@@ -492,8 +520,8 @@
             <div class="panel-subtitle" id="paper-chart-meta">--</div>
           </div>
           <div class="chart-legend-inline">
-            <span class="legend-item"><span class="legend-line" style="background:#a78bfa;"></span>Bot AI (W1C-AI • Điểm AI)</span>
-            <span class="legend-item" id="paper-legend-w1c"><span class="legend-line" style="background:#10b981;"></span>Bot W1c (W1C-2 • Hybrid)</span>
+            <span class="legend-item"><span class="legend-line" style="background:#a78bfa;"></span>Bot AI (W1C-AI5 • AI_5)</span>
+            <span class="legend-item" id="paper-legend-w1c"><span class="legend-line" style="background:#10b981;"></span>Bot W1c (W1C-3 • Hybrid V3)</span>
             <span class="legend-item"><span class="legend-line dashed" style="border-color:#f59e0b;"></span>VN-Index</span>
           </div>
         </div>
@@ -541,8 +569,8 @@
           </div>
           <div class="chip-row" id="paper-bot-view-chips" style="margin:0;">
             <button class="chip active" type="button" data-bot-view="both">Song song 2 Bot</button>
-            <button class="chip" type="button" data-bot-view="ai">Chỉ Bot AI (W1C-AI)</button>
-            <button class="chip" type="button" data-bot-view="w1c">Chỉ Bot W1c (W1C-2)</button>
+            <button class="chip" type="button" data-bot-view="ai">Chỉ Bot AI (W1C-AI5)</button>
+            <button class="chip" type="button" data-bot-view="w1c">Chỉ Bot W1c (W1C-3)</button>
           </div>
         </div>
       </div>
@@ -626,7 +654,7 @@
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span>Kế hoạch Giao dịch ATC — Bot AI (Chiến lược W1c • Điểm AI 0–100)</span>
-              <span class="badge badge-info" style="font-size:10.5px;">Chấm điểm AI Two-Tower (Thay điểm Wyckoff)</span>
+              <span class="badge badge-info" style="font-size:10.5px;">AI_5 Meta-Label (±4.5đ trên điểm Wyckoff V3)</span>
               <span id="ai-session-badge" class="badge">--</span>
               <span id="ai-retrain-badge" class="badge">--</span>
             </div>
@@ -652,13 +680,13 @@
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span>Bot W1c Cá nhân — Giao dịch &amp; Khuyến nghị ATC (Đồng bộ 100% Bot W1c Tab 5)</span>
-              <span class="badge badge-pass">Bot W1c • W1C-2</span>
+              <span class="badge badge-pass">Bot W1c • W1C-3</span>
               <span id="w1c-session-badge" class="badge badge-phase-E">--</span>
               <span id="w1c-gate-badge" class="badge">--</span>
               <span id="w1c-static-warn-badge" class="badge badge-warn" style="display:none;">Bản tĩnh GitHub Pages (Chỉ lưu tạm trình duyệt)</span>
             </div>
             <div class="panel-subtitle" id="w1c-session-sub">
-              Áp trọn bộ luật W1C-2 • R4_FULL_BASE25 (SC–AR–ST • Anti-Bo cung • GĐ2 VSA ≥ 14/25 • Tỉ trọng bất đối xứng R4 14%–36% NAV + 1 Leader + GĐ4 28%/20% • ADTV tối ưu theo NAV 10%→22%). Mã đã nhập &amp; tiền mặt được lưu trên server để tự động chạy khuyến nghị ATC lúc 14:30.
+              Áp trọn bộ luật W1C-3 • R4_FULL_BASE25 (SC–AR–ST • Anti-Bo cung 2 lớp • Tối đa 2 mã/ngành • GĐ2 VSA ≥ 14/25 • Tỉ trọng bất đối xứng R4 14%–36% NAV + 1 Leader + GĐ4 28%/20% • ADTV tối ưu theo NAV 10%→22%). Mã đã nhập &amp; tiền mặt được lưu trên server để tự động chạy khuyến nghị ATC lúc 14:30.
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -706,11 +734,11 @@
         </div>
       </div>
 
-      <!-- W1C RULES (COLLAPSIBLE, 100% SYNCED WITH TAB 5 W1C-2) -->
+      <!-- W1C RULES (COLLAPSIBLE, 100% SYNCED WITH TAB 5 W1C-3) -->
       <div class="panel" style="margin-bottom:14px;">
         <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
-            <div class="panel-title">Quy tắc Bot W1c (W1C-2 Hybrid + ADTV Tối ưu theo NAV) áp dụng đồng nhất Tab 5 &amp; Tab 6</div>
+            <div class="panel-title">Quy tắc Bot W1c (W1C-3 Hybrid + ADTV Tối ưu theo NAV) áp dụng đồng nhất Tab 5 &amp; Tab 6</div>
             <div class="panel-subtitle">Đồng bộ trọn vẹn 2 chiều Mua/Bán: Leader Top 30 • Wyckoff GĐ1/GĐ2 (min 66đ, VSA ≥ 14/25) • GĐ4 Bắt đáy • T+2.5 • Đảo hàng &amp; Co slot M9/GĐ3</div>
           </div>
           <button class="btn" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem luật Bot W1c ▾</button>
@@ -718,7 +746,7 @@
         <div id="w1c-rules-body" style="display:none;border-top:1px solid var(--border);padding:12px 14px;font-size:12px;line-height:1.6;color:var(--text-secondary);">
           <div class="paper-dual-grid" style="margin-top:0;">
             <div class="bot-rules-col"><div class="paper-rule-item bot-accent-w1c">
-              <div class="paper-rule-title" style="color:var(--emerald);">Chiều MUA &amp; Phân bổ Vốn (100% chuẩn W1C-2)</div>
+              <div class="paper-rule-title" style="color:var(--emerald);">Chiều MUA &amp; Phân bổ Vốn (100% chuẩn W1C-3)</div>
               <div>
                 • <strong>Phân bổ tỉ trọng bất đối xứng R4_FULL_BASE25 (giữ nền 25% NAV / slot):</strong> UPTREND tối đa <strong>5 slot</strong> • SIDEWAYS tối đa <strong>2 slot</strong> • DOWNTREND khóa mua Wyckoff/Leader. Chi tiết tỉ trọng: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (RS120 &lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>.<br/>
                 • <strong>ADTV tối ưu theo từng mức vốn (NAV):</strong> <code>10%</code> ADTV20 khi NAV ≤ 2.5 tỷ → tăng tuyến tính lên <code>14%</code> (5 tỷ) → <code>22%</code> (≥ 10 tỷ) để vừa thoát kẹt thanh khoản ở vốn lớn vừa tránh trượt giá nặng.<br/>
@@ -729,7 +757,7 @@
               </div>
             </div></div>
             <div class="bot-rules-col"><div class="paper-rule-item bot-accent-w1c">
-              <div class="paper-rule-title" style="color:var(--emerald);">Chiều BÁN / Thoát lệnh (100% chuẩn W1C-2 &amp; T+2.5)</div>
+              <div class="paper-rule-title" style="color:var(--emerald);">Chiều BÁN / Thoát lệnh (100% chuẩn W1C-3 &amp; T+2.5)</div>
               <div>
                 • <strong>Khóa T+2.5 HOSE:</strong> Vị thế chưa đủ T+3 (<code>bars_held &lt; 3</code>) sẽ giữ chờ đủ T+.<br/>
                 • <strong>Wyckoff / GĐ4 Bắt đáy:</strong> Cắt lỗ cứng <code>max(nền, -7.5%)</code>; Chốt <strong>50% Target</strong> ở +7% (SW) / +10% (UP) &amp; dời SL về hòa vốn; Bật <strong>Trailing Stop</strong> khi đỉnh +6.5%/+7% (nâng sàn +1.5%, cắt khi chỉnh 6%–7.5%); Vô hiệu hóa Wyckoff (GĐ2 dùng Governance riêng, GĐ4 chỉ thoát khi bull-trap/MA50); Cắt sớm T+5/T+10/T+25 khi yếu.<br/>
@@ -799,7 +827,7 @@
         </div>
       </div>
 
-      <!-- BUY RECOMMENDATIONS PANEL (FULL W1C-2 CANDIDATES SIZED TO ACCOUNT NAV & ADAPTIVE ADTV) -->
+      <!-- BUY RECOMMENDATIONS PANEL (FULL W1C-3 CANDIDATES SIZED TO ACCOUNT NAV & ADAPTIVE ADTV) -->
       <div class="panel" id="w1c-buy-panel" style="margin-top:14px;">
         <div class="panel-header" style="flex-wrap:wrap;gap:8px;">
           <div>
@@ -838,8 +866,41 @@
     </section>
   </main>
 
+  <!-- INTERACTIVE BEGINNER/PRO WYCKOFF & TRADING GLOSSARY MODAL -->
+  <div class="guide-modal-backdrop" id="guide-modal-backdrop" style="display:none;">
+    <div class="guide-modal">
+      <div class="guide-modal-head">
+        <div>
+          <h3 style="margin:0;font-size:16px;color:#f8fafc;">Cẩm nang Đọc nhanh Hệ thống Wyckoff &amp; Bot Định lượng HOSE</h3>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">Thiết kế giúp nhà đầu tư nắm bắt tín hiệu trong 30 giây mà không cần nhớ thuật ngữ phức tạp</div>
+        </div>
+        <button class="btn" id="btn-close-guide" type="button">✕ Đóng</button>
+      </div>
+      <div class="guide-modal-body">
+        <div class="guide-card">
+          <div class="guide-title" style="color:var(--emerald);">1. Bốn Giai đoạn Chu kỳ Cổ phiếu (GĐ 1 → GĐ 4)</div>
+          <p><strong>• GĐ 1 — Tích lũy (Màu xanh lá):</strong> Tổ chức âm thầm gom hàng khi giá đi ngang siết chặt, khối lượng bán cạn dần. <em>Vùng ưu tiên săn điểm nổ (Phase D).</em><br/>
+          <strong>• GĐ 2 — Đẩy giá (Màu xanh ngọc):</strong> Cổ phiếu đã vào sóng tăng (MA20 &gt; MA50 &gt; MA200). Mua khi nhịp chỉnh cạn cung (Tái tích lũy) hoặc nắm giữ theo Trailing Stop.<br/>
+          <strong>• GĐ 3 — Phân phối (Màu cam — Điểm đỏ = Rủi ro cao!):</strong> Tổ chức xả hàng vùng đỉnh, biến động lỏng, khối lượng lớn nhưng giá không tăng. <em>Ưu tiên chốt lời, không mua đuổi.</em><br/>
+          <strong>• GĐ 4 — Đè giá (Màu đỏ — Cấm bắt dao rơi!):</strong> Xu hướng giảm. Chỉ theo dõi nhóm <em>Kiệt sức bán ≥ 70 điểm</em> để chờ tạo đáy mới.</p>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title" style="color:var(--cyan);">2. Năm Phase Wyckoff (Phase A → Phase E)</div>
+          <p><strong>Phase A:</strong> Chặn đà giảm cũ (SC/AR) • <strong>Phase B:</strong> Xây nền hấp thụ dài ngày • <strong>Phase C:</strong> Rũ bỏ cuối cùng (Spring) hoặc kiểm tra cạn cung • <strong>Phase D:</strong> Dòng tiền lớn vào đẩy sát kháng cự (SOS/LPS) — <strong>Thời điểm MUA tối ưu nhất!</strong> • <strong>Phase E:</strong> Đã bứt thoát khỏi nền.</p>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title" style="color:var(--amber);">3. Quy tắc Sàn HOSE &amp; Quản trị Vốn Thực chiến</div>
+          <p><strong>• Chu kỳ T+2.5:</strong> Mua phiên ATC hôm nay (T0) thì chiều ngày làm việc thứ 2 (T+2 / T+3) cổ phiếu mới về tài khoản để bán.<br/>
+          <strong>• Tỷ lệ Lợi nhuận / Rủi ro (R/R ≥ 1.75x):</strong> Mức lãi kỳ vọng phải gấp ít nhất 1.75 lần mức cắt lỗ mới giải ngân.<br/>
+          <strong>• Radar Phái sinh VN30F1M &amp; Free-Float:</strong> Basis âm sâu kèm thanh khoản phái sinh đột biến báo hiệu hoảng loạn/phòng vệ cực độ; vòng quay Free-Float quá nóng báo hiệu nhỏ lẻ đu bám vùng đỉnh.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261223083028";</script>
-  <script src="./static/app.js?v=20261223083028"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261223105107";</script>
+  <script src="./static/app.js?v=20261223105107"></script>
+  <script src="./static/upgrade_v3.js?v=20261223105107"></script>
 </body>
 </html>
