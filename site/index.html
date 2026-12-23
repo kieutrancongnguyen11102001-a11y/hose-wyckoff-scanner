@@ -7,8 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
-  <link rel="stylesheet" href="./static/styles.css?v=20261223105107" />
-  <script src="./static/lightweight-charts.js?v=20261223105107"></script>
+  <link rel="stylesheet" href="./static/styles.css?v=20261223150527" />
+  <script src="./static/lightweight-charts.js?v=20261223150527"></script>
 </head>
 <body>
   <header class="topbar">
@@ -500,7 +500,7 @@
         <div class="panel-header paper-rules-toggle-header" id="paper-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>So sánh Chiến lược &amp; Quy tắc 2 Bot (Bot AI: Luật W1c + Điểm AI vs Bot W1c: Luật W1c + Điểm Wyckoff)</span>
+              <span>So sánh Chiến lược &amp; Quy tắc 2 Bot (Bot AI: W1C-3 + AI_5 Meta-Label ±4.5đ vs Bot W1c: W1C-3 + Điểm Wyckoff V3)</span>
               <span id="paper-rules-live-guards" style="display:inline-flex;gap:6px;flex-wrap:wrap;"></span>
             </div>
             <div class="panel-subtitle">Mặc định thu gọn để ưu tiên không gian biểu đồ &amp; thống kê • Bấm vào đây khi cần tra cứu chi tiết luật Mua / Bán / Quản trị rủi ro của 2 Bot</div>
@@ -581,7 +581,7 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot AI — Cổ phiếu Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
-              <div class="panel-subtitle">Chiến lược Mua/Bán theo W1c (SC–AR–ST, Bo cung, R4_FULL_BASE25, Leader, GĐ4) • Điểm chấm 100% bằng AI (Không dùng điểm Wyckoff)</div>
+              <div class="panel-subtitle">Chiến lược Mua/Bán theo W1C-3 (SC–AR–ST, Bo cung, R4_FULL_BASE25, Leader, GĐ4) • AI_5 Meta-Label (±4.5đ trên điểm Wyckoff V3 &amp; phủ quyết bẫy)</div>
             </div>
           </div>
           <div class="table-wrap"><table id="paper-open-table"></table></div>
@@ -631,7 +631,7 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot AI — Nhật ký Mua / Bán Theo Ngày</div>
-              <div class="panel-subtitle">Khớp lệnh 14:30 ATC theo luật W1c với Điểm chấm AI (0–100) • Chốt số liệu 15:30 EOD</div>
+              <div class="panel-subtitle">Khớp lệnh 14:30 ATC theo luật W1C-3 với Điểm vào lệnh = Wyckoff V3 ± AI_5 (±4.5đ) • Chốt số liệu 15:30 EOD</div>
             </div>
           </div>
           <div id="paper-action-log" class="paper-log-list"></div>
@@ -648,18 +648,18 @@
         </div>
       </div>
 
-      <!-- 4. BOT AI — BẢNG ĐIỂM AI THAY THẾ ĐIỂM WYCKOFF CHO CHIẾN LƯỢC W1C -->
+      <!-- 4. BOT AI — BẢNG META-LABEL AI_5 TRÊN ĐIỂM WYCKOFF V3 -->
       <div class="panel bot-accent-ai" id="paper-ai-panel" style="margin-top:14px;">
         <div class="panel-header">
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>Kế hoạch Giao dịch ATC — Bot AI (Chiến lược W1c • Điểm AI 0–100)</span>
+              <span>Kế hoạch Giao dịch ATC — Bot AI (Chiến lược W1C-3 • AI_5 Meta-Label)</span>
               <span class="badge badge-info" style="font-size:10.5px;">AI_5 Meta-Label (±4.5đ trên điểm Wyckoff V3)</span>
               <span id="ai-session-badge" class="badge">--</span>
               <span id="ai-retrain-badge" class="badge">--</span>
             </div>
             <div class="panel-subtitle" id="ai-panel-sub">
-              Top cổ phiếu theo Điểm AI phiên <span id="ai-plan-date">--</span> (Chế độ: <span id="ai-plan-regime">--</span>) — Bot dùng đúng luật mua/bán W1c nhưng chấm điểm hoàn toàn bằng AI thay cho Wyckoff
+              Top setup Wyckoff được AI_5 chấm điểm phiên <span id="ai-plan-date">--</span> (Chế độ: <span id="ai-plan-regime">--</span>) — Bot dùng đúng chiến lược W1C-3, AI cộng/trừ tối đa ±4.5đ vào điểm mua Wyckoff V3 hoặc phủ quyết bẫy lỗ
             </div>
           </div>
           <div class="paper-controls">
@@ -679,7 +679,7 @@
         <div class="paper-banner-top">
           <div>
             <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>Bot W1c Cá nhân — Giao dịch &amp; Khuyến nghị ATC (Đồng bộ 100% Bot W1c Tab 5)</span>
+              <span>Bot W1c Cá nhân — Giao dịch &amp; Khuyến nghị ATC (Đồng bộ 100% Bot W1c Tab 4)</span>
               <span class="badge badge-pass">Bot W1c • W1C-3</span>
               <span id="w1c-session-badge" class="badge badge-phase-E">--</span>
               <span id="w1c-gate-badge" class="badge">--</span>
@@ -734,11 +734,11 @@
         </div>
       </div>
 
-      <!-- W1C RULES (COLLAPSIBLE, 100% SYNCED WITH TAB 5 W1C-3) -->
+      <!-- W1C RULES (COLLAPSIBLE, 100% SYNCED WITH TAB 4 W1C-3) -->
       <div class="panel" style="margin-bottom:14px;">
         <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
-            <div class="panel-title">Quy tắc Bot W1c (W1C-3 Hybrid + ADTV Tối ưu theo NAV) áp dụng đồng nhất Tab 5 &amp; Tab 6</div>
+            <div class="panel-title">Quy tắc Bot W1c (W1C-3 Hybrid + ADTV Tối ưu theo NAV) áp dụng đồng nhất Tab 4 &amp; Tab 5</div>
             <div class="panel-subtitle">Đồng bộ trọn vẹn 2 chiều Mua/Bán: Leader Top 30 • Wyckoff GĐ1/GĐ2 (min 66đ, VSA ≥ 14/25) • GĐ4 Bắt đáy • T+2.5 • Đảo hàng &amp; Co slot M9/GĐ3</div>
           </div>
           <button class="btn" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem luật Bot W1c ▾</button>
@@ -749,9 +749,9 @@
               <div class="paper-rule-title" style="color:var(--emerald);">Chiều MUA &amp; Phân bổ Vốn (100% chuẩn W1C-3)</div>
               <div>
                 • <strong>Phân bổ tỉ trọng bất đối xứng R4_FULL_BASE25 (giữ nền 25% NAV / slot):</strong> UPTREND tối đa <strong>5 slot</strong> • SIDEWAYS tối đa <strong>2 slot</strong> • DOWNTREND khóa mua Wyckoff/Leader. Chi tiết tỉ trọng: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (RS120 &lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>.<br/>
-                • <strong>ADTV tối ưu theo từng mức vốn (NAV):</strong> <code>10%</code> ADTV20 khi NAV ≤ 2.5 tỷ → tăng tuyến tính lên <code>14%</code> (5 tỷ) → <code>22%</code> (≥ 10 tỷ) để vừa thoát kẹt thanh khoản ở vốn lớn vừa tránh trượt giá nặng.<br/>
-                • <strong>1 Slot Leader (ưu tiên số 1 trong UPTREND):</strong> Top 30 thanh khoản (GTGD ≥ 20 tỷ), sạch Bo cung &amp; GĐ3, RS 120p <strong>≥ 85</strong>, Giá &gt; MA20 &amp; MA50 &gt; MA200, cách MA20 ≤ 30%.<br/>
-                • <strong>Wyckoff GĐ1 &amp; GĐ2:</strong> Khóa SC–AR–ST GĐ1, Anti-Bo cung, điểm ≥ <strong>66đ</strong> (GĐ2 VSA ≥ 14/25, ≥ 72đ), R/R ≥ 1.75x, chặn trước GDKHQ 12 ngày.<br/>
+                • <strong>ADTV tối ưu theo từng mức vốn (NAV) &amp; Trần ngành:</strong> <code>10%</code> ADTV20 khi NAV ≤ 2.5 tỷ → tăng tuyến tính lên <code>14%</code> (5 tỷ) → <code>22%</code> (≥ 10 tỷ); tối đa <strong>2 mã/ngành</strong>; bỏ lệnh bụi <strong>&lt; 1.5% NAV</strong>.<br/>
+                • <strong>1 Slot Leader (ưu tiên số 1 trong UPTREND):</strong> Top 30 thanh khoản (GTGD ≥ 20 tỷ), sạch Bo cung 2 lớp &amp; GĐ3, RS 120p <strong>≥ 85</strong>, Giá &gt; MA20 &amp; MA50 &gt; MA200, cách MA20 <strong>≤ 18.5%</strong>, điểm cấu trúc <strong>≥ 46</strong>, rủi ro PP <strong>&lt; 60</strong>, chặn mã cận cổ tức; không xoay tua khi đã có Leader.<br/>
+                • <strong>Wyckoff GĐ1 &amp; GĐ2:</strong> Khóa SC–AR–ST GĐ1, Anti-Bo cung 2 lớp (kể cả 20p trước phiên nổ), điểm ≥ <strong>66đ</strong> (GĐ2 VSA ≥ 14/25, ≥ 72đ), R/R ≥ 1.75x, chặn trước GDKHQ 12 ngày.<br/>
                 • <strong>GĐ4 Bắt đáy (chỉ DOWNTREND):</strong> Tối đa 1 vị thế <strong>28% NAV</strong> (khi rủi ro đè giá sâu 85–90đ) hoặc <strong>20% NAV</strong> (khi ≥ 90đ) + phiên tăng + KL ≥ 0.9x TB20.<br/>
                 • <strong>Hàng rào TT &amp; Co slot:</strong> Khi Vĩ mô M9 kích hoạt hoặc Phân phối TT ≥ 6/20p → siết tối đa <strong>1 slot</strong>.
               </div>
@@ -899,8 +899,8 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261223105107";</script>
-  <script src="./static/app.js?v=20261223105107"></script>
-  <script src="./static/upgrade_v3.js?v=20261223105107"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261223150527";</script>
+  <script src="./static/app.js?v=20261223150527"></script>
+  <script src="./static/upgrade_v3.js?v=20261223150527"></script>
 </body>
 </html>

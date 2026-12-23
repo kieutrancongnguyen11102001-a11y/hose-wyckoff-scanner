@@ -23,18 +23,26 @@
     const link = document.getElementById("export-top15-link");
     if (!link) return;
     const st = state.filterStage || "STAGE_1_ACCUMULATION";
+    const phSel = document.getElementById("filter-phase");
+    const curPhase = phSel ? phSel.value : "";
     const isStatic = Boolean(window.WQ_STATIC_MODE);
+    const wrapUrl = (u) => (isStatic && typeof withCacheBust === "function" ? withCacheBust(u) : u);
     if (st === "STAGE_2_MARKUP") {
-      link.href = isStatic ? "./data/stage2.csv" : "/api/export/stage2";
+      link.href = wrapUrl(isStatic ? "./data/stage2.csv" : "/api/export/stage2");
       link.textContent = "⬇ Tải CSV Top 15 GĐ 2 (Đẩy giá)";
     } else if (st === "STAGE_3_DISTRIBUTION") {
-      link.href = isStatic ? "./data/stage3.csv" : "/api/export/stage3";
+      link.href = wrapUrl(isStatic ? "./data/stage3.csv" : "/api/export/stage3");
       link.textContent = "⬇ Tải CSV Top 15 GĐ 3 (Phân phối)";
     } else if (st === "STAGE_4_MARKDOWN") {
-      link.href = isStatic ? "./data/stage4_blacklist.csv" : "/api/export/stage4-blacklist";
-      link.textContent = "⬇ Tải CSV GĐ 4 (Cảnh báo Đè giá)";
+      if (curPhase === "Phase E") {
+        link.href = wrapUrl(isStatic ? "./data/stage4_watchlist.csv" : "/api/export/stage4-watchlist");
+        link.textContent = "⬇ Tải CSV GĐ 4 (Watchlist Kiệt sức)";
+      } else {
+        link.href = wrapUrl(isStatic ? "./data/stage4_blacklist.csv" : "/api/export/stage4-blacklist");
+        link.textContent = "⬇ Tải CSV GĐ 4 (Cảnh báo Đè giá)";
+      }
     } else {
-      link.href = isStatic ? "./data/top15.csv" : "/api/export/top15";
+      link.href = wrapUrl(isStatic ? "./data/top15.csv" : "/api/export/top15");
       link.textContent = "⬇ Tải CSV Top 15 GĐ 1 (Tích lũy)";
     }
   }
@@ -258,14 +266,14 @@
     } catch (_) {
       rows = [];
     }
-    if (typeof w1cReadRows === "function") {
-      const domRows = w1cReadRows().filter((r) => r.code && r.shares > 0 && r.buy_price > 0);
-      if (domRows.length) rows = domRows;
+    if (typeof w1cReadRows === "function" && document.querySelectorAll("#w1c-input-tbody tr").length > 0) {
+      rows = w1cReadRows().filter((r) => r.code && r.shares > 0 && r.buy_price > 0);
     }
 
     const byCode = new Map((ov.all_stocks || []).map((r) => [r.code, r]));
     let mktVal = 0;
     let costVal = 0;
+    let totalNetPnl = 0;
     const posResults = rows.map((r) => {
       const sym = String(r.code || "").toUpperCase();
       const sh = Number(r.shares || 0);
@@ -277,6 +285,7 @@
       mktVal += mv;
       costVal += cv;
       const pnlVnd = mv * 0.9975 - cv;
+      totalNetPnl += pnlVnd;
       const pnlPct = cv > 0 ? (pnlVnd / cv) * 100 : 0;
       const stNum = info ? Number(info.cycle_stage || 1) : 1;
       const slPx = Number((buyPx * 0.925).toFixed(2));
@@ -307,7 +316,7 @@
         <div class="kpi-card"><div class="kpi-label">Tổng Tài sản (NAV Tạm tính)</div><div class="kpi-value mono">${(navVnd / 1e6).toFixed(1)} tr</div><div class="kpi-sub">Lưu trên trình duyệt của bạn</div></div>
         <div class="kpi-card"><div class="kpi-label">Tiền mặt Khả dụng</div><div class="kpi-value mono" style="color:var(--cyan);">${(cashVnd / 1e6).toFixed(1)} tr</div><div class="kpi-sub">Dùng ô Nạp/Đặt số dư bên dưới để đổi</div></div>
         <div class="kpi-card"><div class="kpi-label">Giá trị Cổ phiếu</div><div class="kpi-value mono">${(mktVal / 1e6).toFixed(1)} tr</div><div class="kpi-sub">${posResults.length} mã đang nắm giữ</div></div>
-        <div class="kpi-card"><div class="kpi-label">Lãi / Lỗ Tạm tính</div><div class="kpi-value mono ${(mktVal - costVal) >= 0 ? "pos" : "neg"}">${((mktVal - costVal) / 1e6).toFixed(2)} tr</div><div class="kpi-sub">Đã tính phí + thuế 0.40%</div></div>
+        <div class="kpi-card"><div class="kpi-label">Lãi / Lỗ Ròng Tạm tính</div><div class="kpi-value mono ${totalNetPnl >= 0 ? "pos" : "neg"}">${(totalNetPnl / 1e6).toFixed(2)} tr</div><div class="kpi-sub">Đã trừ đủ phí mua + bán + thuế 0.40%</div></div>
       `;
     }
 
@@ -341,8 +350,8 @@
              const px = Number(b.raw_close || 20);
              const budget = Math.min(navVnd * 0.25, cashVnd * 0.998);
              const sh = Math.max(0, Math.floor(budget / Math.max(px * 1000, 1) / 100) * 100);
-             const sl = b.stop_loss || (px * 0.925).toFixed(2);
-             const tp = b.target || (px * 1.10).toFixed(2);
+             const sl = Number(b.stop_loss) > 0 ? fmtNum(b.stop_loss, 2) : (px * 0.925).toFixed(2);
+             const tp = Number(b.target) > 0 ? fmtNum(b.target, 2) : (b.entry_kind === "leader" || b.target === 0 ? "MA50/Trail" : (px * 1.10).toFixed(2));
              return `<tr>
                <td class="mono"><strong style="color:var(--emerald);">${b.code}</strong></td>
                <td>${b.sector || ""}</td>
@@ -374,18 +383,24 @@
       });
     }
 
-    // Pre-15:05 ICT EOD Safety Guard (capture phase so accidental click during trading hours asks confirmation!)
+    // Refresh dynamic stage CSV link when Phase filter changes (e.g. Stage 4 Phase E Watchlist vs Blacklist)
+    document.getElementById("filter-phase")?.addEventListener("change", updateDynamicStageCsvLink);
+
+    // Pre-15:05 ICT EOD Safety Guard (only during active weekday trading hours 09:00–15:04 ICT, never overnight/weekends!)
     const eodBtn = document.getElementById("btn-scan-eod");
     if (eodBtn) {
       eodBtn.addEventListener(
         "click",
         (ev) => {
-          const now = new Date();
-          const ictHour = (now.getUTCHours() + 7) % 24;
-          const ictMin = now.getUTCMinutes();
-          if (ictHour < 15 || (ictHour === 15 && ictMin < 5)) {
+          const ictDate = new Date(Date.now() + 7 * 3600 * 1000);
+          const ictDay = ictDate.getUTCDay(); // 1 = Mon .. 5 = Fri
+          const ictHour = ictDate.getUTCHours();
+          const ictMin = ictDate.getUTCMinutes();
+          const isTradingWindowBeforeEod =
+            ictDay >= 1 && ictDay <= 5 && ((ictHour >= 9 && ictHour < 15) || (ictHour === 15 && ictMin < 5));
+          if (isTradingWindowBeforeEod) {
             const ok = confirm(
-              `Hiện tại là trước 15:05 giờ Việt Nam (${String(ictHour).padStart(2, "0")}:${String(ictMin).padStart(2, "0")}). Chốt EOD sớm có thể ghi giá chưa chốt phiên vào sổ lệnh. Bạn vẫn muốn tiếp tục?`
+              `Hiện tại đang trong phiên giao dịch trước 15:05 giờ Việt Nam (${String(ictHour).padStart(2, "0")}:${String(ictMin).padStart(2, "0")}). Chốt EOD sớm có thể ghi giá chưa chốt phiên vào sổ lệnh. Bạn vẫn muốn tiếp tục?`
             );
             if (!ok) {
               ev.stopImmediatePropagation();
@@ -409,20 +424,39 @@
       if (ev.target === modal) modal.style.display = "none";
     });
 
-    // 1-Click Add Current Stock to Personal Desk (Tab 5)
-    document.getElementById("btn-add-to-personal")?.addEventListener("click", () => {
+    // 1-Click Add Current Stock to Personal Desk (Tab 5) — awaits server ledger load first to prevent wiping existing holdings!
+    document.getElementById("btn-add-to-personal")?.addEventListener("click", async () => {
       if (!state.currentDetail) return;
-      const sym = state.currentDetail.code;
+      const sym = String(state.currentDetail.code || "").trim().toUpperCase();
       const px = Number(state.currentDetail.summary?.raw_close || 0);
       applyTabLayout("w1c-advise");
-      setTimeout(() => {
-        if (typeof w1cAddRow === "function") {
-          w1cAddRow({ code: sym, shares: 100, buy_price: px, entry_date: state.overview?.market_context?.date || "" }, true);
-          if (typeof w1cPersistLocal === "function") w1cPersistLocal();
-          if (window.WQ_STATIC_MODE) runStaticModePersonalW1c();
-          showToast(`Đã đưa ${sym} (giá ${px}) vào bảng Danh mục Cá nhân — hãy điều chỉnh số lượng & bấm Lưu!`);
+      if (!window.WQ_STATIC_MODE && typeof loadW1cAdvisor === "function" && (!w1cState.data || w1cState.loadingPromise)) {
+        try {
+          await loadW1cAdvisor();
+        } catch (_) {}
+      }
+      const tbody = document.getElementById("w1c-input-tbody");
+      if (tbody) {
+        tbody.querySelectorAll("tr").forEach((tr) => {
+          const c = (tr.querySelector(".w1c-code")?.value || "").trim();
+          const s = (tr.querySelector(".w1c-shares")?.value || "").trim();
+          if (!c && !s) tr.remove();
+        });
+        const existingTr = Array.from(tbody.querySelectorAll("tr")).find(
+          (tr) => (tr.querySelector(".w1c-code")?.value || "").trim().toUpperCase() === sym
+        );
+        if (existingTr) {
+          existingTr.querySelector(".w1c-shares")?.focus();
+          showToast(`Mã ${sym} đã có trong bảng Danh mục Cá nhân — bạn có thể chỉnh trực tiếp số lượng & giá vốn!`);
+          return;
         }
-      }, 80);
+      }
+      if (typeof w1cAddRow === "function") {
+        w1cAddRow({ code: sym, shares: 100, buy_price: px, entry_date: state.overview?.market_context?.date || "" }, true);
+        if (typeof w1cPersistLocal === "function") w1cPersistLocal();
+        if (window.WQ_STATIC_MODE) runStaticModePersonalW1c();
+        showToast(`Đã đưa ${sym} (giá ${px}) vào bảng Danh mục Cá nhân — hãy điều chỉnh số lượng & bấm Lưu!`);
+      }
     });
 
     // Track explicit ATC toggle
@@ -430,15 +464,27 @@
       state._userToggledAtc = true;
     });
 
-    // Static-mode cashflow & save hooks on Tab 5
+    // Static-mode cashflow, paste, clear & save hooks on Tab 5
     if (window.WQ_STATIC_MODE) {
       ["btn-w1c-save", "btn-w1c-advise"].forEach((id) => {
         document.getElementById(id)?.addEventListener("click", (ev) => {
           ev.stopImmediatePropagation();
           if (typeof w1cPersistLocal === "function") w1cPersistLocal();
+          if (typeof w1cSetDirty === "function") w1cSetDirty(false);
           runStaticModePersonalW1c();
           showToast("Đã lưu danh mục trên trình duyệt & cập nhật khuyến nghị BÁN/GIỮ/MUA!");
         }, true);
+      });
+      document.getElementById("btn-w1c-clear")?.addEventListener("click", () => {
+        setTimeout(() => runStaticModePersonalW1c(), 0);
+      });
+      document.getElementById("btn-w1c-paste")?.addEventListener("click", () => {
+        setTimeout(() => runStaticModePersonalW1c(), 0);
+      });
+      document.getElementById("w1c-input-tbody")?.addEventListener("click", (ev) => {
+        if (ev.target.closest(".w1c-del-row")) {
+          setTimeout(() => runStaticModePersonalW1c(), 0);
+        }
       });
       ["btn-w1c-deposit", "btn-w1c-withdraw", "btn-w1c-set-cash"].forEach((id) => {
         document.getElementById(id)?.addEventListener("click", (ev) => {

@@ -1729,7 +1729,7 @@ function renderSessionAndAtcPanel(ov) {
             <td class="mono">${fmtSign(b.dist_kc_pct, 1)}</td>
             <td class="mono">${fmtNum(b.vol_ratio20, 2)}x</td>
             <td class="mono">${fmtNum(b.rr, 2)}x</td>
-            <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(b.stop_loss, 2)}</span> / <span class="pos">${fmtNum(b.target, 2)}</span></td>
+            <td class="mono" style="font-size:11px;"><span class="neg">${fmtNum(b.stop_loss, 2)}</span> / <span class="pos">${Number(b.target) > 0 ? fmtNum(b.target, 2) : "MA50/Trail"}</span></td>
             <td style="white-space:normal;font-size:11.5px;color:${b.bot_executable ? "var(--emerald)" : "var(--amber)"};">${b.bot_executable ? `Dự kiến ${Number(b.est_shares).toLocaleString()} cp • ` : ""}${escHtml(b.gate_note)}</td>
           </tr>
         `).join("")}
@@ -2804,7 +2804,7 @@ function renderPaperTrading(payload) {
       badgeClass: "badge-info",
       botTitle: "Bot AI",
       versionTag: rules.strategy_version || "W1C-AI5",
-      descText: "Chiến lược mua/bán theo W1c (R4_FULL_BASE25 + Leader + SC–AR–ST) • Điểm chấm 100% theo AI",
+      descText: "Chiến lược W1C-3 (R4_FULL_BASE25 + Leader + SC–AR–ST) • AI_5 Meta-Label (±4.5đ & phủ quyết bẫy)",
       sum,
       openList,
       isW1c: false,
@@ -2941,7 +2941,7 @@ document.addEventListener("DOMContentLoaded", initPaperControls);
    TAB 6 — BOT W1c PERSONAL TRADING DESK (100% PARITY WITH TAB 5 W1C-3)
    ============================================================ */
 
-const w1cState = { wired: false, rulesExpanded: false, dirty: false, data: null };
+const w1cState = { wired: false, rulesExpanded: false, dirty: false, data: null, loadingPromise: null };
 
 function w1cStorageKey() { return "w1c_portfolio_v1"; }
 
@@ -3612,15 +3612,24 @@ async function loadW1cAdvisor() {
     renderW1cPersonalBot(w1cState.data);
     return;
   }
-  try {
-    const resp = await fetch("/api/w1c-bot", { cache: "no-store" });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
-    renderW1cPersonalBot(data);
-  } catch (err) {
-    showToast(`Chưa tải được sổ Bot W1c cá nhân: ${err.message || err}`);
-    w1cRenderInput(null);
+  if (w1cState.loadingPromise) {
+    await w1cState.loadingPromise;
+    return;
   }
+  w1cState.loadingPromise = (async () => {
+    try {
+      const resp = await fetch("/api/w1c-bot", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      renderW1cPersonalBot(data);
+    } catch (err) {
+      showToast(`Chưa tải được sổ Bot W1c cá nhân: ${err.message || err}`);
+      w1cRenderInput(null);
+    } finally {
+      w1cState.loadingPromise = null;
+    }
+  })();
+  await w1cState.loadingPromise;
 }
 
 // ============================================================
