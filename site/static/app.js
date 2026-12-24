@@ -2095,7 +2095,7 @@ function buildBotHeroCardHtml({ botClass, badgeClass, botTitle, versionTag, desc
         <div class="bot-hero-title">
           <span>${escHtml(botTitle)}</span>
           <span class="badge ${badgeClass}">${escHtml(versionTag)}</span>
-          <span style="font-size:11.5px;font-weight:500;color:var(--text-secondary);">${escHtml(descText)}</span>
+          ${descText ? `<span style="font-size:11.5px;font-weight:500;color:var(--text-secondary);">${escHtml(descText)}</span>` : ""}
         </div>
         <span class="badge" style="background:var(--bg-canvas);border:1px solid var(--border);color:var(--text-primary);">${heldSummary}</span>
       </div>
@@ -2566,56 +2566,129 @@ function renderDualBenchmarkAndW1c(payload) {
     `;
   }
 
-  // 2. 3-Regime Breakdown Table vs VN-Index
-  const regTbl = document.getElementById("paper-regime-vs-vni");
-  if (regTbl) {
+  // 2. 3-Regime Grouped Column Chart vs VN-Index
+  const regChartEl = document.getElementById("paper-regime-vs-vni");
+  if (regChartEl) {
     const f5Regs = f5.regime_vs_vnindex || [];
     const wRegsMap = {};
     ((w && w.regime_vs_vnindex) || []).forEach((x) => { wRegsMap[x.regime] = x; });
     const regLabels = {
-      UPTREND: `<span class="badge badge-pass">UPTREND</span>`,
-      SIDEWAYS: `<span class="badge badge-warn">SIDEWAYS</span>`,
-      DOWNTREND: `<span class="badge badge-fail">DOWNTREND</span>`,
+      UPTREND: `<span class="badge badge-pass" style="font-size:9.5px;padding:2px 6px;">UPTREND</span>`,
+      SIDEWAYS: `<span class="badge badge-warn" style="font-size:9.5px;padding:2px 6px;">SIDEWAYS</span>`,
+      DOWNTREND: `<span class="badge badge-fail" style="font-size:9.5px;padding:2px 6px;">DOWNTREND</span>`,
+      TOTAL: `<span class="badge badge-info" style="font-size:9.5px;padding:2px 6px;">TOÀN KỲ</span>`,
     };
-    const fmtBotVsVni = (retVal, alphaVal) => {
-      if (retVal === null || retVal === undefined) return "--";
-      return `<strong>${pctCell(retVal)}</strong><br/><span style="font-size:10.5px;">Alpha ${pctCell(alphaVal)}</span>`;
-    };
-    regTbl.innerHTML = f5Regs.length === 0
-      ? `<tbody><tr><td style="padding:14px;text-align:center;color:var(--text-muted);">Chưa đủ dữ liệu phân rã theo chế độ thị trường.</td></tr></tbody>`
-      : `
-        <thead>
-          <tr>
-            <th>Chế độ TT</th>
-            <th>Số phiên</th>
-            <th>VN-Index</th>
-            <th>Bot AI (Alpha)</th>
-            <th>Bot W1c (Alpha)</th>
-            <th>Tỷ trọng CP TB</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${f5Regs.map((fr) => {
-            const wr = wRegsMap[fr.regime] || null;
-            return `<tr>
-              <td>${regLabels[fr.regime] || escHtml(fr.regime)}</td>
-              <td class="mono">${fr.sessions}p <span style="font-size:10.5px;color:var(--text-muted);">(${numCell(fr.sessions_pct, 1)}%)</span></td>
-              <td class="mono">${pctCell(fr.vni_return_pct)}</td>
-              <td class="mono">${fmtBotVsVni(fr.bot_return_pct, fr.alpha_pct)}</td>
-              <td class="mono">${wr ? fmtBotVsVni(wr.bot_return_pct, wr.alpha_pct) : "--"}</td>
-              <td class="mono" style="font-size:11px;">AI: ${numCell(fr.avg_exposure_pct, 1)}%${wr ? `<br/>W1c: ${numCell(wr.avg_exposure_pct, 1)}%` : ""}</td>
-            </tr>`;
-          }).join("")}
-          <tr style="border-top:1px solid var(--border-strong);background:rgba(6,182,212,0.05);">
-            <td><strong>Tổng toàn kỳ</strong></td>
-            <td class="mono"><strong>${refSum.sessions_count || (refSum.nav_curve || []).length}p</strong></td>
-            <td class="mono"><strong>${pctCell(vniRet)}</strong></td>
-            <td class="mono">${fmtBotVsVni(f5.total_return_pct, f5Alpha)}</td>
-            <td class="mono">${w ? fmtBotVsVni(w.total_return_pct, wAlpha) : "--"}</td>
-            <td class="mono" style="font-size:11px;">AI: ${numCell(f5.avg_exposure_pct, 1)}%${w ? `<br/>W1c: ${numCell(w.avg_exposure_pct, 1)}%` : ""}</td>
-          </tr>
-        </tbody>
+
+    if (f5Regs.length === 0) {
+      regChartEl.innerHTML = `<div style="margin:auto;color:var(--text-muted);font-size:12.5px;">Chưa đủ dữ liệu phân rã theo chế độ thị trường.</div>`;
+    } else {
+      const totalSessions = refSum.sessions_count || (refSum.nav_curve || []).length;
+      const groups = f5Regs.map((fr) => {
+        const wr = wRegsMap[fr.regime] || null;
+        return {
+          key: fr.regime,
+          isTotal: false,
+          badgeHtml: regLabels[fr.regime] || escHtml(fr.regime),
+          sessionsTxt: `${fr.sessions}p (${numCell(fr.sessions_pct, 0)}%)`,
+          vni: Number(fr.vni_return_pct || 0),
+          ai: Number(fr.bot_return_pct || 0),
+          aiAlpha: Number(fr.alpha_pct || 0),
+          w1c: wr ? Number(wr.bot_return_pct || 0) : null,
+          w1cAlpha: wr ? Number(wr.alpha_pct || 0) : null,
+          expAi: fr.avg_exposure_pct,
+          expW1c: wr ? wr.avg_exposure_pct : null,
+        };
+      });
+      groups.push({
+        key: "TOTAL",
+        isTotal: true,
+        badgeHtml: regLabels.TOTAL,
+        sessionsTxt: `${totalSessions}p`,
+        vni: Number(vniRet || 0),
+        ai: Number(f5.total_return_pct || 0),
+        aiAlpha: Number(f5Alpha || 0),
+        w1c: w ? Number(w.total_return_pct || 0) : null,
+        w1cAlpha: w ? Number(wAlpha || 0) : null,
+        expAi: f5.avg_exposure_pct,
+        expW1c: w ? w.avg_exposure_pct : null,
+      });
+
+      const allVals = [];
+      groups.forEach((g) => {
+        allVals.push(g.vni, g.ai);
+        if (g.w1c !== null) allVals.push(g.w1c);
+      });
+      const maxPos = Math.max(5, ...allVals.filter((v) => v > 0));
+      const maxNeg = Math.max(5, ...allVals.filter((v) => v < 0).map((v) => Math.abs(v)));
+      const topMax = Math.max(10, Math.ceil((maxPos * 1.32) / 5) * 5);
+      const botMax = Math.max(10, Math.ceil((maxNeg * 1.35) / 5) * 5);
+      const totalSpan = topMax + botMax;
+      const zeroTopPct = (topMax / totalSpan) * 100;
+      const tickStep = totalSpan <= 30 ? 5 : 10;
+
+      const ticks = [];
+      for (let t = Math.floor(topMax / tickStep) * tickStep; t >= -Math.floor(botMax / tickStep) * tickStep; t -= tickStep) {
+        const topPct = ((topMax - t) / totalSpan) * 100;
+        if (topPct < 3 || topPct > 97) continue;
+        ticks.push({ val: t, topPct });
+      }
+      if (!ticks.some((x) => x.val === 0)) {
+        ticks.push({ val: 0, topPct: zeroTopPct });
+      }
+
+      const fmtShortPct = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
+      const renderBarSlot = (val, cls, labelName, colorHex, extraTip = "") => {
+        if (val === null || val === undefined || Number.isNaN(val)) return "";
+        const hPct = Math.max(0.8, (Math.abs(val) / totalSpan) * 100);
+        const isPos = val >= 0;
+        const posStyle = isPos
+          ? `bottom:${(100 - zeroTopPct).toFixed(2)}%;height:${hPct.toFixed(2)}%;`
+          : `top:${zeroTopPct.toFixed(2)}%;height:${hPct.toFixed(2)}%;`;
+        const lblStyle = isPos
+          ? `bottom:calc(${(100 - zeroTopPct + hPct).toFixed(2)}% + 3px);color:${colorHex};`
+          : `top:calc(${(zeroTopPct + hPct).toFixed(2)}% + 3px);color:${colorHex};`;
+        const tip = `${labelName}: ${fmtSign(val, 2)}${extraTip ? " • " + extraTip : ""}`;
+        return `
+          <div class="regime-bar-slot" title="${escHtml(tip)}">
+            <div class="regime-bar ${cls} ${isPos ? "is-pos" : "is-neg"}" style="${posStyle}"></div>
+            <span class="regime-bar-val" style="${lblStyle}">${fmtShortPct(val)}</span>
+          </div>
+        `;
+      };
+
+      regChartEl.innerHTML = `
+        <div class="regime-plot-box">
+          ${ticks.map((tk) => `
+            <div class="regime-grid-line ${tk.val === 0 ? "is-zero" : ""}" style="top:${tk.topPct.toFixed(2)}%;">
+              <span class="regime-grid-lbl">${tk.val > 0 ? `+${tk.val}%` : `${tk.val}%`}</span>
+            </div>
+          `).join("")}
+          <div class="regime-groups-row">
+            ${groups.map((g) => `
+              <div class="regime-col-group ${g.isTotal ? "is-total" : ""}">
+                <div class="regime-bars-track">
+                  ${renderBarSlot(g.vni, "bar-vni", `${g.key} • VN-Index`, "#fbbf24")}
+                  ${renderBarSlot(g.ai, "bar-ai", `${g.key} • Bot AI`, "#c4b5fd", `Alpha ${fmtSign(g.aiAlpha, 2)}`)}
+                  ${g.w1c !== null ? renderBarSlot(g.w1c, "bar-w1c", `${g.key} • Bot W1c`, "#34d399", `Alpha ${fmtSign(g.w1cAlpha, 2)}`) : ""}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+        <div class="regime-meta-grid">
+          ${groups.map((g) => `
+            <div class="regime-meta-card ${g.isTotal ? "is-total" : ""}">
+              <div class="regime-meta-top">
+                ${g.badgeHtml}
+                <span class="mono" style="font-size:10px;color:var(--text-muted);">${g.sessionsTxt}</span>
+              </div>
+              <div class="regime-meta-line" title="Alpha so với VN-Index">α AI <span class="${g.aiAlpha >= 0 ? "pos" : "neg"}">${fmtShortPct(g.aiAlpha)}</span>${g.w1cAlpha !== null ? ` • W1c <span class="${g.w1cAlpha >= 0 ? "pos" : "neg"}">${fmtShortPct(g.w1cAlpha)}</span>` : ""}</div>
+              <div class="regime-meta-line" title="Tỷ trọng cổ phiếu trung bình">CP TB: ${numCell(g.expAi, 0)}%${g.expW1c !== null ? ` / ${numCell(g.expW1c, 0)}%` : ""}</div>
+            </div>
+          `).join("")}
+        </div>
       `;
+    }
   }
 
   // 3. Monthly Breakdown Table vs VN-Index
@@ -2807,7 +2880,7 @@ function renderPaperTrading(payload) {
       badgeClass: "badge-info",
       botTitle: "Bot AI",
       versionTag: rules.strategy_version || "W1C-AI5",
-      descText: "Chiến lược W1C-3 (R4_FULL_BASE25 + Leader + SC–AR–ST) • AI_5 Meta-Label (±4.5đ & phủ quyết bẫy)",
+      descText: "",
       sum,
       openList,
       isW1c: false,
@@ -2818,7 +2891,7 @@ function renderPaperTrading(payload) {
           badgeClass: "badge-pass",
           botTitle: "Bot W1c",
           versionTag: w1cRules.strategy_version || "W1C-3",
-          descText: "Hybrid SC–AR–ST • Tỉ trọng R4_FULL_BASE25 (14%–36% NAV) + Leader",
+          descText: "",
           sum: w1cSum,
           openList: cand.live.open_positions || [],
           isW1c: true,
@@ -2848,26 +2921,120 @@ function renderPaperTrading(payload) {
       ? `<span class="neg">ĐANG KÍCH HOẠT (co ${rules.macro_m9_max_positions ?? 1} slot)</span>`
       : `<span class="pos">Bình thường</span>`;
 
+    const maxUpSlots = w1cRules.max_positions_normal ?? rules.max_positions_normal ?? 5;
+    const maxSwSlots = w1cRules.max_positions_sideways ?? rules.max_positions_sideways ?? 2;
+    const minScoreBuy = rules.min_score_normal ?? 66;
+    const minScoreP2 = rules.part2_min_score ?? 72;
+    const minVsaP2 = w1cRules.stage2_min_pullback_vsa_25 ?? rules.stage2_min_pullback_vsa_25 ?? 14;
+    const maxSec = w1cRules.max_per_sector ?? 2;
+    const minNavOrd = w1cRules.min_order_nav_pct ?? 1.5;
+    const effAdtv = w1cRules.effective_adtv_pct ?? 10;
+    const adtvMin = w1cRules.adtv_participation_min_pct ?? 10;
+    const adtvMax = w1cRules.adtv_participation_max_pct ?? 22;
+    const slMax = rules.max_stop_loss_pct ?? 7.5;
+    const tpUp = rules.min_target_pct_uptrend ?? 10;
+    const tsBars = rules.time_stop_bars ?? 25;
+    const tPlusBars = rules.t_plus_min_hold_bars ?? 3;
+    const ldrTop = w1cRules.leader_top_liquidity ?? 30;
+    const ldrVal = w1cRules.leader_min_val20_bn ?? 20;
+    const ldrRank = w1cRules.leader_min_rank_120d ?? 85;
+    const ldrExt = w1cRules.leader_max_ext_ma20_pct ?? 18.5;
+    const ldrHold = w1cRules.leader_min_hold_score ?? 46;
+    const ldrD3 = w1cRules.leader_max_d3_risk ?? 60;
+    const ldrSl = w1cRules.leader_stop_loss_pct ?? 10;
+    const ldrTrail = w1cRules.leader_trailing_pct ?? 20;
+    const ldrMa50Days = w1cRules.leader_exit_below_ma50_days ?? 2;
+
     rulesEl.innerHTML = `
       <div class="bot-rules-col">
         <div class="paper-rule-item bot-accent-ai">
-          <div class="paper-rule-title" style="color:var(--purple, #a78bfa);">BOT 1 — Quy tắc Bot AI (${escHtml(rules.strategy_version || "W1C-AI5")} • Chiến lược W1C-3 + AI_5 Meta-Label)</div>
-          <div>
-            • <strong>AI_5 — Meta-Label có điều kiện (López de Prado):</strong> Cấu trúc Wyckoff V3 tìm điểm mua (Phase D / Tái tích lũy, điểm ≥ 58); 2 mô hình LightGBM học trên ~60.000 sự kiện setup thật 2020–2026 cùng dữ liệu mới (E/P, ROE, vòng quay Free-Float, giao dịch thỏa thuận, Basis &amp; OI phái sinh VN30F1M, độ rộng liên sàn) chấm <strong>P(Thắng)</strong> &amp; <strong>Alpha 20 phiên</strong> của từng điểm mua, rồi <strong>cộng/trừ tối đa ±4.5 điểm</strong> vào điểm MUA hoặc <strong>phủ quyết</strong> bẫy (EPS âm &amp; ROE âm, hoặc xác suất thắng &amp; alpha đều rất thấp). Điểm GIỮ lệnh vẫn theo cấu trúc Wyckoff.<br/>
-            • <strong>Chiến Lược Giao Dịch Theo W1c (${escHtml(w1cRules.strategy_version || "W1C-3")}):</strong> Dùng nguyên bộ thực thi của Bot W1c: SC–AR–ST • Chống Bo cung 2 lớp • Pullback VSA GĐ 2 ≥ ${rules.stage2_min_pullback_vsa_25 ?? 14}/25 • Ngưỡng mua <strong>≥ ${rules.min_score_normal ?? 66}đ</strong> (GĐ2 ≥ ${rules.part2_min_score ?? 72}đ) • Tối đa 2 mã/ngành • Bỏ lệnh bụi &lt; 1.5% NAV • Tỉ trọng R4_FULL_BASE25 + 1 slot Leader + GĐ4 bắt đáy Bear • SL -${rules.max_stop_loss_pct ?? 7.5}%, Chốt 50% +${rules.min_target_pct_uptrend ?? 10}% Uptrend, Trailing &amp; Time Stop T+${rules.time_stop_bars ?? 25}.<br/>
-            • <strong>Tự Retrain 15:30 EOD:</strong> mô hình AI_5 học lại trên toàn bộ sự kiện setup đã có nhãn (lịch sử + các setup mới ghi nhận mỗi ngày), chống rò rỉ nhãn bằng cách chỉ dùng tín hiệu có kết quả 20 phiên đã khép lại.<br/>
-            • <strong>Hàng rào TT hôm nay:</strong> Phân phối TT ${p3MktTxt} • Vĩ mô M9 ${m9Txt}.
+          <div class="paper-rule-title">
+            <span style="color:var(--purple, #a78bfa);">BOT 1 — CHIẾN LƯỢC BOT AI (${escHtml(rules.strategy_version || "W1C-AI5")} • W1C-3 + AI_5 META-LABEL)</span>
+            <span class="badge badge-info" style="text-transform:none;">LightGBM ±4.5đ &amp; Veto Bẫy</span>
+          </div>
+          <div class="rule-sec-list">
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">1</span>Lõi Chấm điểm &amp; Lớp Phủ Quyết AI_5 Meta-Label (López de Prado)</div>
+              <div class="rule-sec-desc">
+                Trên các điểm mua Pre-Breakout có điểm gốc Wyckoff V3 <strong>≥ 58đ</strong>, 2 mô hình <strong>LightGBM</strong> (huấn luyện trên ~60.000 sự kiện setup 2020–2026 + E/P, ROE, vòng quay Free-Float, giao dịch thỏa thuận, Basis &amp; OI phái sinh VN30F1M, độ rộng liên sàn) dự báo <strong>P(Thắng)</strong> &amp; <strong>Alpha 20 phiên</strong> để <strong>cộng/trừ tối đa ±4.5đ</strong> vào điểm MUA, hoặc <strong>phủ quyết (về 0đ)</strong> nếu rơi vào bẫy cơ bản lỗ (EPS âm &amp; ROE âm) / xác suất thắng quá thấp. Điểm giữ lệnh (<code>hold_score</code>) giữ nguyên theo cấu trúc Wyckoff.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">2</span>Bộ Lọc Tín Hiệu Mua (Wyckoff GĐ1/GĐ2 • Leader • GĐ4 Bắt Đáy)</div>
+              <div class="rule-sec-desc">
+                • <strong>Wyckoff GĐ1 &amp; GĐ2:</strong> Điểm sau điều chỉnh AI <strong>≥ ${minScoreBuy}đ</strong> (GĐ2 Tái tích lũy <strong>≥ ${minScoreP2}đ</strong> &amp; <code>Pullback VSA ≥ ${minVsaP2}/25</code>), khóa neo <strong>SC→AR→ST ≥ 36p</strong> dưới MA200 dốc xuống, chống Bo cung 2 lớp (gồm cả 20p trước phiên nổ), R:R ≥ 1.75x, chặn mua trước GDKHQ 12 ngày.<br/>
+                • <strong>1 Slot Leader (chỉ UPTREND):</strong> Top ${ldrTop} thanh khoản (GTGD ≥ ${ldrVal} tỷ), RS120 ≥ ${ldrRank}, <code>Giá &gt; MA20 &amp; MA50 &gt; MA200</code>, cách MA20 ≤ ${ldrExt}%, điểm giữ ≥ ${ldrHold}, rủi ro GĐ3 &lt; ${ldrD3}.<br/>
+                • <strong>GĐ4 Bắt đáy (chỉ DOWNTREND):</strong> Tối đa 1 mã đè giá cạn kiệt (<code>risk ≥ 85đ</code>) + nến xanh hồi + KL ≥ 0.9x TB20.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">3</span>Phân Bổ Vốn Bất Đối Xứng R4_FULL_BASE25 &amp; Kiểm Soát Danh Mục</div>
+              <div class="rule-sec-desc">
+                • <strong>Số slot theo thị trường:</strong> UPTREND tối đa <strong>${maxUpSlots} slot</strong> • SIDEWAYS tối đa <strong>${maxSwSlots} slot</strong> (yêu cầu VNI &gt; MA20, đóng cửa ≥ 60% biên nến) • DOWNTREND khóa mua nền, chỉ mở tối đa 1 slot GĐ4.<br/>
+                • <strong>Tỷ trọng theo điểm sau AI:</strong> <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code>; <strong>Wyckoff 82–90đ</strong> <code>32%</code>, <strong>68–72đ</strong> <code>28%</code>, <strong>72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>78–80đ &amp; ≥90đ</strong> <code>19%</code>, <strong>66–68đ</strong> <code>14%</code> (SW trần 25%); <strong>GĐ4</strong> <code>28%</code> / <code>20%</code>.<br/>
+                • <strong>Giới hạn thanh khoản &amp; ngành:</strong> Trần <strong>${effAdtv}% ADTV20</strong> (${adtvMin}%→${adtvMax}% theo NAV), tối đa <strong>${maxSec} mã/ngành</strong>, bỏ lệnh bụi &lt; <strong>${minNavOrd}% NAV</strong>, lô chẵn 100 cp.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">4</span>Quản Trị Rủi Ro, Chốt Lời, Cắt Lỗ &amp; Thoát Lệnh (Chuẩn T+${tPlusBars})</div>
+              <div class="rule-sec-desc">
+                • <strong>Vị thế Wyckoff:</strong> Cắt lỗ cứng tối đa <strong>-${slMax}%</strong> (hoặc thủng vùng vô hiệu nền); chốt lời <strong>50% tại +${tpUp}%</strong> (Uptrend) / +7% (Sideways) rồi dời SL về hòa vốn; <strong>Trailing Stop</strong> kích hoạt từ +7% (lùi 7% từ đỉnh, hoặc 6% ở SW); cắt sớm <strong>Fail-Fast T+5</strong> (&lt; -3%, đỉnh &lt; +1%) &amp; <strong>T+10</strong> (&lt; -2.5%); <strong>Time-Stop T+${tsBars}</strong> nếu lãi &lt; +2%; thoát chủ động khi sang GĐ3 Phân phối (risk ≥ 65 &amp; đang lãi ≥ +4%), cooldown 5 phiên sau cắt lỗ.<br/>
+                • <strong>Vị thế Leader:</strong> Miễn chốt non +10% &amp; miễn hạ co slot; chỉ thoát khi chạm <strong>SL -${ldrSl}%</strong>, <strong>Trailing -${ldrTrail}%</strong> từ đỉnh, hoặc đóng cửa <strong>dưới MA50 đủ ${ldrMa50Days} phiên</strong>.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">5</span>Chu Trình Vận Hành, Tự Học 15:30 EOD &amp; Hàng Rào Hôm Nay</div>
+              <div class="rule-sec-desc">
+                • <strong>Khớp lệnh &amp; Tự Retrain:</strong> Ra quyết định Mua/Bán duy nhất lúc <strong>14:30 ATC</strong>; lúc <strong>15:30 EOD</strong> chốt giá thực tế và <strong>tự động retrain AI_5</strong> trên các setup đã khép đủ cửa sổ nhãn 20 phiên (chống look-ahead bias).<br/>
+                • <strong>Hàng rào TT hôm nay:</strong> Phân phối TT ${p3MktTxt} • Vĩ mô M9 ${m9Txt}.
+              </div>
+            </div>
           </div>
         </div>
       </div>
       <div class="bot-rules-col">
         <div class="paper-rule-item bot-accent-w1c">
-          <div class="paper-rule-title" style="color:var(--emerald);">BOT 2 — Quy tắc Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-3")} • R4_FULL_BASE25 + SC–AR–ST + Leader + Trần ngành)</div>
-          <div>
-            • <strong>Khóa Cấu Trúc Gốc SC–AR–ST Chống Bẫy Hồi Dưới MA200:</strong> Tích hợp thêm <strong>Cổng neo sự kiện dừng giảm Phase A (SC → AR → ST ≥ 36 phiên)</strong> để triệt tiêu các nhịp hồi kỹ thuật (dead-cat bounce) dưới MA200 đang dốc xuống, kết hợp trọn bộ Cổng cứng chống Bo cung, Tách thang GĐ 2 (<code>Pullback VSA ≥ ${w1cRules.stage2_min_pullback_vsa_25 ?? 14}/25</code>) và Quản trị thoát lệnh GĐ 2.<br/>
-            • <strong>Phân bổ Tỉ trọng Bất Đối Xứng R4_FULL_BASE25 (Giữ nền ${w1cRules.max_weight_normal_pct ?? 25}% NAV / Slot):</strong> Tối đa ${w1cRules.max_positions_normal ?? 5} slot ở UPTREND, ${w1cRules.max_positions_sideways ?? 2} slot ở SIDEWAYS, 0 slot mở + 1 slot GĐ4 bắt đáy ở DOWNTREND. Tỉ trọng theo dải hiệu suất thực nghiệm: <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code> (&lt; 94); <strong>Wyckoff đỉnh ngọt 82–90đ</strong> <code>32%</code> (SW 25%), <strong>chân sóng 68–72đ</strong> <code>28%</code> (SW 25%), <strong>chuẩn 72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>vùng trũng 78–80đ &amp; quá nhiệt ≥ 90đ</strong> <code>19%</code>, <strong>mép sàn 66–68đ</strong> <code>14%</code>; <strong>GĐ4 Bắt đáy Bear</strong> <code>28%</code> (risk 85–90) / <code>20%</code> (risk ≥ 90). Giới hạn ADTV tối ưu theo NAV: hiện áp <strong>${w1cRules.effective_adtv_pct ?? 10}% ADTV20</strong> (${w1cRules.adtv_participation_min_pct ?? 10}% khi ≤2.5 tỷ → ${w1cRules.adtv_participation_max_pct ?? 22}% khi ≥10 tỷ).<br/>
-            • <strong>Bổ sung ${w1cRules.leader_slots ?? 1} Slot Leader Sạch Bo Cung (chỉ mở trong UPTREND thật):</strong> Ưu tiên chọn 1 cổ phiếu dẫn sóng thuộc <strong>Top ${w1cRules.leader_top_liquidity ?? 30} thanh khoản khớp lệnh</strong> (GTGD TB20 ≥ ${w1cRules.leader_min_val20_bn ?? 20} tỷ, đã lọc sạch mã bo cung &amp; phân phối đỉnh), hạng lợi suất 120p <strong>≥ ${w1cRules.leader_min_rank_120d ?? 85}</strong>, <code>Giá &gt; MA20</code>, <code>MA50 &gt; MA200</code>, cách MA20 ≤ ${w1cRules.leader_max_ext_ma20_pct ?? 18.5}%, điểm cấu trúc ≥ ${w1cRules.leader_min_hold_score ?? 46}, rủi ro phân phối &lt; ${w1cRules.leader_max_d3_risk ?? 60}, chặn mã sắp chốt quyền cổ tức; không xoay tua bán mã khác khi đã có Leader.<br/>• <strong>V3 (23/12/2026):</strong> Chống Bo cung cả 20 phiên TRƯỚC phiên nổ • Tối đa ${w1cRules.max_per_sector ?? 2} mã/ngành • Bỏ lệnh nhỏ &lt; ${w1cRules.min_order_nav_pct ?? 1.5}% NAV • Điểm Wyckoff V3 (sức mạnh ngành theo xếp hạng ngành).<br/>
-            • <strong>Luật Gồng Sóng &amp; Thoát Lệnh Leader (sau T+${rules.t_plus_min_hold_bars ?? 3}):</strong> Không chốt non 50% ở +10% và miễn hạ tỷ trọng co slot điều kiện; chỉ thoát khi chạm <strong>Cắt lỗ -${w1cRules.leader_stop_loss_pct ?? 10}%</strong>, <strong>Trailing -${w1cRules.leader_trailing_pct ?? 20}% từ đỉnh</strong>, hoặc <strong>đóng cửa dưới MA50 đủ ${w1cRules.leader_exit_below_ma50_days ?? 2} phiên liên tiếp</strong>.
+          <div class="paper-rule-title">
+            <span style="color:var(--emerald);">BOT 2 — CHIẾN LƯỢC BOT W1C (${escHtml(w1cRules.strategy_version || "W1C-3")} • THUẦN ĐỊNH LƯỢNG WYCKOFF V3)</span>
+            <span class="badge badge-pass" style="text-transform:none;">100% Luật Cấu Trúc V3</span>
+          </div>
+          <div class="rule-sec-list">
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">1</span>Lõi Chấm điểm Thuần Cấu Trúc Wyckoff V3 &amp; Sức Mạnh Ngành (Không AI)</div>
+              <div class="rule-sec-desc">
+                Sử dụng <strong>100% điểm định lượng Wyckoff V3 gốc</strong> (thang 100đ: Cấu trúc nền &amp; co hẹp ATR, Cạn cung VPA, Spring/SOS/LPS, Vị trí nền, Sức mạnh tương đối RS 20/60p + xếp hạng sóng ngành ICB, Thanh khoản &amp; R:R) mà <strong>không cộng/trừ hay phủ quyết bằng ML</strong>. Đóng vai trò chuẩn đối chứng minh bạch để đo trực tiếp giá trị gia tăng (Alpha &amp; giảm Drawdown) của lớp AI_5 bên Bot AI.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">2</span>Bộ Lọc Tín Hiệu Mua (SC–AR–ST • Anti-Bo Cung 2 Lớp • Leader • GĐ4)</div>
+              <div class="rule-sec-desc">
+                • <strong>Wyckoff GĐ1 &amp; GĐ2:</strong> Điểm Wyckoff V3 thuần <strong>≥ ${w1cRules.min_score_normal ?? 66}đ</strong> (GĐ2 <strong>≥ ${w1cRules.part2_min_score ?? 72}đ</strong> &amp; <code>Pullback VSA ≥ ${minVsaP2}/25</code>), bắt buộc qua cổng <strong>SC→AR→ST ≥ 36p</strong> chống bẫy hồi dưới MA200, lọc sạch Bo cung cả hiện tại lẫn 20p trước phiên nổ, R:R ≥ 1.75x, chặn GDKHQ 12 ngày.<br/>
+                • <strong>1 Slot Leader (chỉ UPTREND):</strong> Top ${ldrTop} thanh khoản (GTGD ≥ ${ldrVal} tỷ), RS120 ≥ ${ldrRank}, <code>Giá &gt; MA20 &amp; MA50 &gt; MA200</code>, cách MA20 ≤ ${ldrExt}%, điểm giữ ≥ ${ldrHold}, rủi ro GĐ3 &lt; ${ldrD3}, không xoay tua khi đang giữ Leader.<br/>
+                • <strong>GĐ4 Bắt đáy (chỉ DOWNTREND):</strong> Tối đa 1 mã đè giá sâu (<code>risk ≥ 85đ</code>) xuất hiện phiên bật xanh kèm KL ≥ 0.9x TB20.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">3</span>Phân Bổ Vốn Bất Đối Xứng R4_FULL_BASE25 &amp; Kiểm Soát Danh Mục</div>
+              <div class="rule-sec-desc">
+                • <strong>Số slot theo thị trường:</strong> UPTREND tối đa <strong>${maxUpSlots} slot</strong> • SIDEWAYS tối đa <strong>${maxSwSlots} slot</strong> (yêu cầu VNI &gt; MA20, đóng cửa ≥ 60% biên nến) • DOWNTREND khóa mua nền, chỉ mở tối đa 1 slot GĐ4.<br/>
+                • <strong>Tỷ trọng theo điểm V3 gốc:</strong> <strong>Leader</strong> <code>36%</code> (RS120 ≥ 94) / <code>30%</code>; <strong>Wyckoff 82–90đ</strong> <code>32%</code>, <strong>68–72đ</strong> <code>28%</code>, <strong>72–78đ &amp; 80–82đ</strong> <code>25%</code>, <strong>78–80đ &amp; ≥90đ</strong> <code>19%</code>, <strong>66–68đ</strong> <code>14%</code> (SW trần 25%); <strong>GĐ4</strong> <code>28%</code> / <code>20%</code>.<br/>
+                • <strong>Giới hạn thanh khoản &amp; ngành:</strong> Trần <strong>${effAdtv}% ADTV20</strong> (${adtvMin}%→${adtvMax}% theo NAV), tối đa <strong>${maxSec} mã/ngành</strong>, bỏ lệnh bụi &lt; <strong>${minNavOrd}% NAV</strong>, lô chẵn 100 cp.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">4</span>Quản Trị Rủi Ro, Chốt Lời, Cắt Lỗ &amp; Thoát Lệnh (Chuẩn T+${tPlusBars})</div>
+              <div class="rule-sec-desc">
+                • <strong>Vị thế Wyckoff:</strong> Cắt lỗ cứng tối đa <strong>-${slMax}%</strong> (hoặc thủng vùng vô hiệu nền); chốt lời <strong>50% tại +${tpUp}%</strong> (Uptrend) / +7% (Sideways) rồi dời SL về hòa vốn; <strong>Trailing Stop</strong> kích hoạt từ +7% (lùi 7% từ đỉnh, hoặc 6% ở SW); cắt sớm <strong>Fail-Fast T+5</strong> (&lt; -3%, đỉnh &lt; +1%) &amp; <strong>T+10</strong> (&lt; -2.5%); <strong>Time-Stop T+${tsBars}</strong> nếu lãi &lt; +2%; thoát chủ động khi sang GĐ3 Phân phối (risk ≥ 65 &amp; đang lãi ≥ +4%), cooldown 5 phiên sau cắt lỗ.<br/>
+                • <strong>Vị thế Leader:</strong> Miễn chốt non +10% &amp; miễn hạ co slot; chỉ thoát khi chạm <strong>SL -${ldrSl}%</strong>, <strong>Trailing -${ldrTrail}%</strong> từ đỉnh, hoặc đóng cửa <strong>dưới MA50 đủ ${ldrMa50Days} phiên</strong>.
+              </div>
+            </div>
+            <div class="rule-sec-block">
+              <div class="rule-sec-head"><span class="rule-sec-num">5</span>Chu Trình Vận Hành Đồng Bộ Tab 6 &amp; Hàng Rào Hôm Nay</div>
+              <div class="rule-sec-desc">
+                • <strong>Khớp lệnh &amp; Đối soát EOD:</strong> Dùng chung 100% bộ luật với bàn tư vấn cá nhân (Tab 6); chỉ đặt lệnh Mua/Bán lúc <strong>14:30 ATC</strong> (phí 0.15% mua / 0.25% bán) và chốt đối soát giá đóng cửa chuẩn lúc <strong>15:30 EOD</strong>.<br/>
+                • <strong>Hàng rào TT hôm nay:</strong> Phân phối TT ${p3MktTxt} • Vĩ mô M9 ${m9Txt}.
+              </div>
+            </div>
           </div>
         </div>
       </div>

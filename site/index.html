@@ -7,8 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>HOSE Wyckoff Quant Terminal — Chu kỳ 4 Giai đoạn (Tích lũy • Đẩy giá • Phân phối • Đè giá)</title>
-  <link rel="stylesheet" href="./static/styles.css?v=20261223232536" />
-  <script src="./static/lightweight-charts.js?v=20261223232536"></script>
+  <link rel="stylesheet" href="./static/styles.css?v=20261224022040" />
+  <script src="./static/lightweight-charts.js?v=20261224022040"></script>
 </head>
 <body>
   <header class="topbar">
@@ -475,7 +475,6 @@
               <span>Hệ thống 2 Bot Giao dịch Tự động Song song (EOD Mô phỏng)</span>
               <span class="badge badge-info" style="font-size:10.5px;">Bot AI • W1C-AI5 (Chiến lược W1C-3 • AI_5 Meta-Label)</span>
               <span class="badge badge-pass" style="font-size:10.5px;">Bot W1c • W1C-3 (Chiến lược W1c V3 • Điểm Wyckoff V3)</span>
-              <span class="badge badge-warn" style="font-size:10.5px;">KHÔNG NỐI TIỀN THẬT</span>
             </div>
             <div class="panel-subtitle" id="paper-mode-subtitle">
               Vận hành song song 2 mô hình cùng vốn gốc 1.00 tỷ VNĐ/bot • Khớp giá đóng cửa HOSE (ATC 14:30 giao dịch, 15:30 chốt số liệu EOD, T+2.5, lô 100 cp, phí 0.15% mua / 0.25% bán+thuế)
@@ -503,12 +502,11 @@
               <span>So sánh Chiến lược &amp; Quy tắc 2 Bot (Bot AI: W1C-3 + AI_5 Meta-Label ±4.5đ vs Bot W1c: W1C-3 + Điểm Wyckoff V3)</span>
               <span id="paper-rules-live-guards" style="display:inline-flex;gap:6px;flex-wrap:wrap;"></span>
             </div>
-            <div class="panel-subtitle">Mặc định thu gọn để ưu tiên không gian biểu đồ &amp; thống kê • Bấm vào đây khi cần tra cứu chi tiết luật Mua / Bán / Quản trị rủi ro của 2 Bot</div>
           </div>
           <button class="btn" id="btn-toggle-paper-rules" type="button" aria-expanded="false">Xem quy tắc 2 Bot ▾</button>
         </div>
         <div id="paper-rules-body" style="display:none;border-top:1px solid var(--border);">
-          <div id="paper-rules-box" class="paper-dual-grid" style="margin-top:0;padding:12px 14px;"></div>
+          <div id="paper-rules-box" class="paper-dual-grid paper-rules-grid" style="margin-top:0;padding:12px 14px;"></div>
         </div>
       </div>
 
@@ -538,24 +536,29 @@
           </div>
         </div>
         <div class="table-wrap"><table id="paper-w1c-compare"></table></div>
-        <div class="paper-dual-grid" style="padding:0 12px 12px;">
-          <div class="panel" style="margin:0;">
+        <div class="paper-dual-grid paper-benchmark-split" style="padding:0 12px 12px;">
+          <div class="panel benchmark-equal-panel">
             <div class="panel-header">
               <div>
                 <div class="panel-title">Hiệu suất 2 Bot so với VN-Index theo 3 Chế độ Thị trường</div>
                 <div class="panel-subtitle">Phân rã nhân quả theo chế độ đầu phiên (UPTREND • SIDEWAYS • DOWNTREND)</div>
               </div>
+              <div class="regime-chart-legend">
+                <span><i style="background:#f59e0b;"></i>VN-Index</span>
+                <span><i style="background:#a78bfa;"></i>Bot AI</span>
+                <span><i style="background:#10b981;"></i>Bot W1c</span>
+              </div>
             </div>
-            <div class="table-wrap"><table id="paper-regime-vs-vni"></table></div>
+            <div id="paper-regime-vs-vni" class="regime-chart-wrap"></div>
           </div>
-          <div class="panel" style="margin:0;">
+          <div class="panel benchmark-equal-panel">
             <div class="panel-header">
               <div>
                 <div class="panel-title">Thống kê Lợi nhuận &amp; Alpha 2 Bot theo Tháng so với VN-Index</div>
                 <div class="panel-subtitle">Đối chiếu tỷ suất sinh lời từng tháng và số tháng chiến thắng thị trường chung</div>
               </div>
             </div>
-            <div class="table-wrap" style="max-height:380px;"><table id="paper-monthly-vs-vni"></table></div>
+            <div class="table-wrap benchmark-monthly-wrap"><table id="paper-monthly-vs-vni"></table></div>
           </div>
         </div>
       </div>
@@ -581,7 +584,6 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot AI — Cổ phiếu Đang Nắm giữ (<span id="paper-open-count">0</span> mã)</div>
-              <div class="panel-subtitle">Chiến lược Mua/Bán theo W1C-3 (SC–AR–ST, Bo cung, R4_FULL_BASE25, Leader, GĐ4) • AI_5 Meta-Label (±4.5đ trên điểm Wyckoff V3 &amp; phủ quyết bẫy)</div>
             </div>
           </div>
           <div class="table-wrap"><table id="paper-open-table"></table></div>
@@ -592,7 +594,6 @@
           <div class="panel-header">
             <div>
               <div class="panel-title">Bot W1c — Cổ phiếu Đang Nắm giữ (<span id="paper-w1c-open-count">0</span> mã)</div>
-              <div class="panel-subtitle">Khóa cấu trúc SC–AR–ST • Tỉ trọng R4_FULL_BASE25 (14%–36% NAV) + 1 slot Leader sạch bo cung</div>
             </div>
           </div>
           <div class="table-wrap"><table id="paper-w1c-open"></table></div>
@@ -899,8 +900,8 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261223232536";</script>
-  <script src="./static/app.js?v=20261223232536"></script>
-  <script src="./static/upgrade_v3.js?v=20261223232536"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261224022040";</script>
+  <script src="./static/app.js?v=20261224022040"></script>
+  <script src="./static/upgrade_v3.js?v=20261224022040"></script>
 </body>
 </html>
