@@ -1,1 +1,2 @@
-﻿
+﻿code,company_name,sector,stage_num,phase,entry_kind,raw_close,pct_1d,score,score_p1,entry_score,dist_kc_pct,vol_ratio20,rr,adtv20_bn,resilience,stop_loss,target,bot_executable,est_shares,reason,gate_note
+STB,Ngân hàng TMCP Sài Gòn Tài Lộc,Ngân hàng,1,Phase D,f5,70.6,6.97,78.0,78.0,78.0,2.12,0.44,1.77,157.39,0.23,65.3,78.31,False,0,"[GĐ 1 • Tích lũy] Phase D • Điểm 78.0, cách KC +2.1%, R/R 1.77x, RS chịu thị trường +0.23%",Đạt cấu trúc cổ phiếu — Tạm khóa do chế độ TT (DOWNTREND)
