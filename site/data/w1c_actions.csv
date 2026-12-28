@@ -1,76 +1,73 @@
 ﻿date,action,code,price,raw_price,shares,value_vnd,fee_vnd,score,phase,reason,pnl_pct
-2026-01-05,BUY,VJC,159.61,207.5,2200,351139800.0,526710.0,74.2,Leader dẫn dắt,"[LEADER] Top 15 thanh khoản khớp lệnh, RS 120 phiên 99/100, giá > MA20 & MA50 > MA200 (cách MA20 +3.7%) [R4: 36% NAV]",
-2026-01-05,BUY,DHC,25.85,34.0,7300,188712300.0,283068.0,79.8,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 79.8, cách KC +4.4%, R/R 2.88x, RS chịu thị trường +0.73% [R4: 19% NAV]",
-2026-01-05,BUY,DCL,42.9,42.9,5800,248820000.0,373230.0,76.8,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 76.8, cách KC +0.1%, R/R 3.05x, RS chịu thị trường +1.59% [R4: 25% NAV]",
-2026-01-05,BUY,CTG,34.96,35.5,6000,209760000.0,314640.0,71.9,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 71.9, cách KC +3.2%, R/R 3.96x, RS chịu thị trường +0.70% [R4: 28% NAV]",
-2026-01-09,SELL,CTG,40.13,40.75,3000,120393000.0,300982.0,69.0,GĐ2 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 40.13 >= 39.94; giữ 3,000 cp chạy Trailing Stop)",14.33
-2026-01-09,BUY,DPM,22.24,23.75,5300,117856100.0,176784.0,86.0,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.0, cách KC +4.0%, R/R 1.78x, RS chịu thị trường +1.09% [R4: 32% NAV]",
+2026-01-05,BUY,VJC,159.61,207.5,2200,351139800.0,526710.0,73.39,Leader dẫn dắt,"[LEADER] Top 15 thanh khoản khớp lệnh, RS 120 phiên 99/100, giá > MA20 & MA50 > MA200 (cách MA20 +3.7%) [1 suất vốn] [R4: 36% NAV]",
+2026-01-05,BUY,DHC,25.85,34.0,9600,248169600.0,372254.0,80.24,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 80.2, cách KC +4.4%, R/R 2.88x, RS chịu thị trường +0.73% [0.99 suất vốn] [R4: 25% NAV]",
+2026-01-05,BUY,DCL,42.9,42.9,5800,248820000.0,373230.0,75.9,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 75.9, cách KC +0.1%, R/R 3.05x, RS chịu thị trường +1.59% [1 suất vốn] [R4: 25% NAV]",
+2026-01-05,BUY,CTG,34.96,35.5,4300,150328000.0,225492.0,72.14,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 72.1, cách KC +3.2%, R/R 3.96x, RS chịu thị trường +0.70% [0.6 suất vốn] [R4: 25% NAV]",
+2026-01-09,SELL,CTG,40.13,40.75,2100,84275100.0,210688.0,69.3,GĐ2 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 40.13 >= 39.94; giữ 2,200 cp chạy Trailing Stop)",14.33
+2026-01-09,BUY,DPM,22.24,23.75,3700,82276900.0,123415.0,86.69,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.7, cách KC +4.0%, R/R 1.78x, RS chịu thị trường +1.09% [0.32 suất vốn] [R4: 32% NAV]",
 2026-01-13,SELL,VJC,149.99,195.0,2200,329986800.0,824967.0,56.9,GĐ3 • Phase A,THOÁT LEADER (Đóng cửa dưới MA50 2 phiên liên tiếp),-6.4
-2026-01-13,BUY,PVD,18.19,30.35,17100,310980600.0,466471.0,61.1,Leader dẫn dắt,"[LEADER] Top 26 thanh khoản khớp lệnh, RS 120 phiên 93/100, giá > MA20 & MA50 > MA200 (cách MA20 +8.2%) [R4: 30% NAV]",
-2026-01-13,BUY,VHC,55.01,58.6,300,16502400.0,24754.0,78.2,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 78.2, cách KC +3.9%, R/R 1.96x, RS chịu thị trường +0.90% [0.5 suất] [R4: 9.5% NAV]",
-2026-01-15,SELL,DHC,25.39,33.4,7300,185383500.0,463459.0,71.5,GĐ2 • Phase C,ĐẢO HÀNG NÂNG CẤP (Nhường slot cho PET 83.7đ vs 71.5đ),-2.16
-2026-01-15,BUY,PET,24.52,35.55,7600,186344400.0,279517.0,83.7,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 83.7, cách KC +6.0%, R/R 3.50x, RS chịu thị trường +0.56% [R4: 32% NAV]",
-2026-01-21,SELL,DCL,50.0,50.0,2900,145000000.0,362500.0,73.7,GĐ2 • Phase A,"CHỐT LỜI 50% TARGET (Đạt 50.00 >= 49.26; giữ 2,900 cp chạy Trailing Stop)",16.08
-2026-01-21,BUY,GMD,45.68,70.5,3100,141598700.0,212398.0,87.3,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 87.3, cách KC +2.2%, R/R 2.49x, RS chịu thị trường +1.41% [0.5 suất] [R4: 16% NAV]",
-2026-01-23,SELL,VHC,55.38,59.0,300,16614900.0,41537.0,75.1,GĐ2 • Phase D,CẮT LỖ KỶ LUẬT (Thủng 55.38 <= 55.84),0.28
-2026-01-23,BUY,DGW,43.69,45.75,400,17475200.0,26213.0,86.3,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.3, cách KC +3.0%, R/R 2.46x, RS chịu thị trường +0.32% [0.5 suất] [R4: 16% NAV]",
-2026-01-26,SELL,CTG,37.62,38.2,3000,112857000.0,282142.0,65.1,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 40.87),7.18
-2026-01-26,SELL,DPM,21.54,23.0,5300,114135500.0,285339.0,37.6,GĐ2 • Phase A,CẮT LỖ KỶ LUẬT (Thủng 21.54 <= 22.57),-3.54
-2026-01-26,SELL,PET,21.31,30.9,7600,161971200.0,404928.0,15.7,GĐ3 • Phase D,CẮT LỖ KỶ LUẬT (Thủng 21.31 <= 22.68),-13.43
-2026-01-26,SELL,GMD,41.47,64.0,3100,128544600.0,321362.0,81.3,GĐ1 • Phase C,CẮT LỖ KỶ LUẬT (Thủng 41.47 <= 42.25),-9.58
-2026-02-03,SELL,DGW,53.48,56.0,200,10695000.0,26738.0,82.8,GĐ2 • Phase E,CHỐT LỜI 50% TARGET (Đạt 53.48 >= 50.32; giữ 200 cp chạy Trailing Stop),21.91
-2026-02-09,SELL,DGW,49.85,52.2,200,9969400.0,24924.0,82.8,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 53.48),13.64
-2026-03-02,SELL,DCL,52.0,52.0,2900,150800000.0,377000.0,73.7,GĐ2 • Phase C,CHỐT LÃI TRAILING STOP (Chỉnh >7.5% từ đỉnh 57.80),20.73
-2026-03-10,BUY,NLG,25.36,25.85,12100,306868100.0,460302.0,88.3,GĐ4 • Biên dưới (Sideways),"[GĐ4 BIÊN DƯỚI SIDEWAYS] Đáy sâu 88/100 + phiên hồi KL 1.7x TB20 (SIDEWAYS VNI < MA20, R4: 28% NAV)",
-2026-03-16,SELL,NLG,27.47,28.0,6000,164826000.0,412065.0,22.6,GĐ4 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 27.47 >= 27.26; giữ 6,100 cp chạy Trailing Stop)",7.89
-2026-03-17,SELL,PVD,20.79,34.7,17100,355543200.0,888858.0,36.5,GĐ3 • Phase A,CHỐT LEADER TRAILING (Chỉnh >20% từ đỉnh 26.96),13.87
-2026-03-24,BUY,DXG,12.02,13.7,24900,299248200.0,448872.0,87.2,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 87/100 + phiên tăng + KL 1.5x TB20 (chế độ DOWNTREND, R4: 28% NAV)",
-2026-04-06,SELL,NLG,27.18,27.7,6100,165773600.0,414434.0,44.0,GĐ1 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 29.29),6.73
-2026-04-06,SELL,DXG,12.15,13.85,24900,302510100.0,756275.0,44.0,GĐ1 • Phase C,CẮT LỖ KỶ LUẬT (Thủng 12.15 <= 12.20),0.69
-2026-04-08,BUY,VIC,153.4,153.4,2500,383500000.0,575250.0,54.9,Leader dẫn dắt,"[LEADER] Top 9 thanh khoản khớp lệnh, RS 120 phiên 97/100, giá > MA20 & MA50 > MA200 (cách MA20 +10.7%) [R4: 36% NAV]",
-2026-04-08,BUY,GEX,27.04,39.2,9800,264952800.0,397429.0,80.9,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 80.9, cách KC +3.1%, R/R 2.72x, RS chịu thị trường +0.12% [R4: 25% NAV]",
-2026-04-08,BUY,NAF,48.35,48.35,4200,203070000.0,304605.0,78.0,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 78.0, cách KC +2.8%, R/R 3.68x, RS chịu thị trường +2.27% [R4: 19% NAV]",
-2026-04-08,BUY,BVH,82.31,83.5,2600,214016400.0,321025.0,75.5,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 75.5, cách KC +2.6%, R/R 2.25x, RS chịu thị trường +0.36% [R4: 25% NAV]",
-2026-04-13,SELL,BVH,74.03,75.1,2600,192488400.0,481221.0,42.2,GĐ3 • Phase C,CẮT LỖ KỶ LUẬT (Thủng 74.03 <= 76.14),-10.42
-2026-04-13,BUY,DLG,3.01,3.01,64600,194446000.0,291669.0,86.5,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.5, cách KC +2.7%, R/R 2.51x, RS chịu thị trường +0.58% [R4: 32% NAV]",
-2026-04-20,SELL,DLG,2.81,2.81,64600,181526000.0,453815.0,76.3,GĐ1 • Phase D,"CẮT SỚM T+5 (Chưa từng xanh +1%, lỗ -6.6% dưới MA20)",-7.02
-2026-04-20,BUY,TLG,49.57,50.6,3600,178444800.0,267667.0,77.8,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 77.8, cách KC +3.6%, R/R 1.79x, RS chịu thị trường +0.68% [R4: 25% NAV]",
-2026-04-23,SELL,TLG,48.24,49.25,3600,173682000.0,434205.0,71.0,GĐ2 • Phase C,VÔ HIỆU HÓA WYCKOFF (Gãy MA50 trong GĐ 2 (GĐ2 • Phase C)),-3.06
-2026-04-23,BUY,BAF,29.19,36.95,6000,175116000.0,262674.0,75.3,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 75.3, cách KC +4.1%, R/R 2.61x, RS chịu thị trường +0.95% [R4: 25% NAV]",
-2026-05-07,SELL,BAF,28.28,35.8,6000,169668000.0,424170.0,79.8,GĐ1 • Phase D,"CẮT SỚM T+7 (Chưa từng xanh +1%, lỗ -3.1% dưới MA20)",-3.5
-2026-05-07,BUY,GMD,51.51,79.5,3200,164825600.0,247238.0,88.9,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 88.9, cách KC +4.8%, R/R 2.49x, RS chịu thị trường +0.17% [R4: 32% NAV]",
-2026-05-08,SELL,GEX,33.5,33.5,4900,164150000.0,410375.0,77.7,GĐ2 • Phase E,"CHỐT LỜI 50% TARGET (Đạt 33.50 >= 31.56; giữ 4,900 cp chạy Trailing Stop)",23.41
-2026-05-08,BUY,CDC,19.1,19.1,8700,166170000.0,249255.0,86.6,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.6, cách KC +0.5%, R/R 2.70x, RS chịu thị trường +2.18% [R4: 32% NAV]",
-2026-05-21,SELL,GMD,49.67,74.5,3200,158940800.0,397352.0,83.5,GĐ2 • Phase C,CƠ CẤU SỚM (Nắm 10p lỗ -3.6% dưới MA20),-3.96
-2026-05-22,SELL,GEX,32.8,32.8,4900,160720000.0,401800.0,77.7,GĐ1 • Phase A,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 36.20),20.84
-2026-05-26,SELL,CDC,20.45,20.45,8700,177915000.0,444788.0,83.1,GĐ2 • Phase C,CHỐT LÃI TRAILING STOP (Chỉnh >6.0% từ đỉnh 22.10),6.64
-2026-05-28,SELL,VIC,210.8,210.8,2500,527000000.0,1317500.0,28.7,GĐ3 • Phase A,"CHỐT LEADER PHÂN PHỐI SIDEWAYS (GĐ3 phân phối 47/100, chỉnh -8.3% từ đỉnh 229.80 dưới MA20)",36.87
-2026-06-10,SELL,NAF,50.1,50.1,4200,210420000.0,526050.0,74.6,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.0% từ đỉnh 53.60),3.21
-2026-06-22,BUY,VHM,74.83,155.4,5900,441467500.0,662201.0,59.0,Leader dẫn dắt,"[LEADER] Top 3 thanh khoản khớp lệnh, RS 120 phiên 98/100, giá > MA20 & MA50 > MA200 (cách MA20 +5.6%) [R4: 36% NAV]",
-2026-06-26,BUY,POW,14.8,14.8,27000,399600000.0,599400.0,86.8,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.8, cách KC +1.0%, R/R 1.88x, RS chịu thị trường +0.92% [R4: 32% NAV]",
-2026-06-26,BUY,STB,73.7,73.7,5300,390610000.0,585915.0,86.5,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.5, cách KC +0.0%, R/R 1.97x, RS chịu thị trường +0.52% [R4: 32% NAV]",
-2026-07-07,SELL,STB,70.8,70.8,5300,375240000.0,938100.0,83.0,GĐ2 • Phase C,HẠ TỶ TRỌNG CO SLOT (SIDEWAYS giới hạn 2 slot; cắt mã yếu 83.0đ),-4.32
-2026-07-09,SELL,POW,14.2,14.2,27000,383400000.0,958500.0,83.3,GĐ2 • Phase C,"CẮT SỚM T+9 (Chưa từng xanh +1%, lỗ -4.1% dưới MA20)",-4.44
-2026-07-13,SELL,VHM,71.5,143.0,5900,421850000.0,1054625.0,42.0,GĐ2 • Phase C,THOÁT LEADER (Đóng cửa dưới MA50 2 phiên liên tiếp),-4.83
-2026-07-28,BUY,TDC,7.0,7.0,33400,233800000.0,350700.0,86.7,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 87/100 + phiên tăng + KL 0.9x TB20 (chế độ DOWNTREND, R4: 28% NAV)",
-2026-08-10,SELL,TDC,7.74,7.74,16700,129258000.0,323145.0,22.8,GĐ4 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 7.74 >= 7.49; giữ 16,700 cp chạy Trailing Stop)",10.13
-2026-08-24,BUY,VHM,73.4,73.4,5800,425720000.0,638580.0,63.8,Leader dẫn dắt,"[LEADER] Top 2 thanh khoản khớp lệnh, RS 120 phiên 99/100, giá > MA20 & MA50 > MA200 (cách MA20 +2.0%) [R4: 36% NAV]",
-2026-08-24,BUY,KDC,52.0,52.0,7300,379600000.0,569400.0,85.4,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 85.4, cách KC -0.8%, R/R 2.82x, RS chịu thị trường +0.99% [R4: 32% NAV]",
-2026-08-24,BUY,PVP,17.46,18.4,15200,265361600.0,398042.0,83.2,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 83.2, cách KC +5.7%, R/R 5.04x, RS chịu thị trường +0.55% [R4: 32% NAV]",
-2026-09-07,SELL,TDC,7.11,7.11,16700,118737000.0,296842.0,36.0,GĐ4 • Phase C,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 7.74),1.17
-2026-09-15,SELL,VHM,71.4,71.4,5800,414120000.0,1035300.0,46.8,GĐ3 • Phase B,THOÁT LEADER (Đóng cửa dưới MA50 2 phiên liên tiếp),-3.11
-2026-09-29,SELL,PVP,21.9,21.9,7600,166440000.0,416100.0,79.9,GĐ2 • Phase E,"CHỐT LỜI 50% TARGET (Đạt 21.90 >= 21.57; giữ 7,600 cp chạy Trailing Stop)",24.94
-2026-10-01,SELL,KDC,50.8,50.8,7300,370840000.0,927100.0,82.0,GĐ3 • Phase A,CƠ CẤU VỐN (Nắm 25 phiên chậm tiến triển -2.3%),-2.7
-2026-10-14,SELL,PVP,23.15,23.15,7600,175940000.0,439850.0,79.9,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 25.00),32.07
-2026-10-23,BUY,OCB,10.8,10.8,28700,309960000.0,464940.0,83.7,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 83.7, cách KC +5.1%, R/R 2.36x, RS chịu thị trường +0.73% [R4: 25% NAV]",
-2026-10-23,BUY,VPL,86.0,86.0,3600,309600000.0,464400.0,72.2,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 72.2, cách KC +4.7%, R/R 2.67x, RS chịu thị trường +0.57% [R4: 25% NAV]",
-2026-11-05,BUY,PNJ,15.15,15.15,23400,354510000.0,531765.0,88.0,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 88/100 + phiên tăng + KL 1.1x TB20 (chế độ DOWNTREND, R4: 28% NAV)",
-2026-11-16,SELL,PNJ,14.45,14.45,23400,338130000.0,845325.0,13.2,GĐ4 • Phase E,"CẮT SỚM T+7 (Chưa từng xanh +1%, lỗ -4.6% dưới MA20)",-5.0
-2026-11-20,BUY,VVS,60.3,60.3,5800,349740000.0,524610.0,85.4,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 85/100 + phiên tăng + KL 1.0x TB20 (chế độ DOWNTREND, R4: 28% NAV)",
-2026-11-26,SELL,OCB,10.4,10.4,28700,298480000.0,746200.0,80.4,GĐ2 • Phase C,CƠ CẤU SỚM (Nắm 23p lỗ -3.7% dưới MA20),-4.09
-2026-11-30,SELL,VVS,57.6,57.6,5800,334080000.0,835200.0,17.6,GĐ4 • Phase E,"CẮT SỚM T+5 (Chưa từng xanh +1%, lỗ -4.5% dưới MA20)",-4.86
-2026-12-09,SELL,VPL,101.9,101.9,1800,183420000.0,458550.0,69.3,GĐ2 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 101.90 >= 100.40; giữ 1,800 cp chạy Trailing Stop)",18.02
-2026-12-11,BUY,PNJ,11.95,11.95,29200,348940000.0,523410.0,87.5,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 88/100 + phiên tăng + KL 2.3x TB20 (chế độ DOWNTREND, R4: 28% NAV)",
-2026-12-16,SELL,VPL,96.2,96.2,1800,173160000.0,432900.0,65.2,GĐ2 • Phase A,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 103.10),11.41
-2026-12-16,SELL,PNJ,14.55,14.55,14600,212430000.0,531075.0,37.5,GĐ4 • Phase B,"CHỐT LỜI 50% TARGET (Đạt 14.55 >= 12.79; giữ 14,600 cp chạy Trailing Stop)",21.27
-2026-12-21,SELL,PNJ,13.3,13.3,14600,194180000.0,485450.0,38.2,GĐ4 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 14.80),10.85
+2026-01-13,BUY,HDB,21.88,28.45,14100,308564400.0,462847.0,74.74,Leader dẫn dắt,"[LEADER] Top 9 thanh khoản khớp lệnh, RS 120 phiên 91/100, giá > MA20 & MA50 > MA200 (cách MA20 +3.9%) [1 suất vốn] [R4: 30% NAV]",
+2026-01-15,SELL,DHC,25.39,33.4,9600,243792000.0,609480.0,71.9,GĐ2 • Phase C,ĐẢO HÀNG NÂNG CẤP (Nhường slot cho PET 82.9đ vs 71.9đ),-2.16
+2026-01-15,BUY,PET,24.52,35.55,10700,262353300.0,393530.0,82.91,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 82.9, cách KC +6.0%, R/R 3.50x, RS chịu thị trường +0.56% [1 suất vốn] [R4: 32% NAV]",
+2026-01-21,SELL,DCL,50.0,50.0,2900,145000000.0,362500.0,72.9,GĐ2 • Phase A,"CHỐT LỜI 50% TARGET (Đạt 50.00 >= 49.26; giữ 2,900 cp chạy Trailing Stop)",16.08
+2026-01-21,BUY,GMD,45.68,70.5,3200,146166400.0,219250.0,87.53,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 87.5, cách KC +2.2%, R/R 2.49x, RS chịu thị trường +1.41% [0.56 suất vốn] [R4: 32% NAV]",
+2026-01-23,SELL,PET,22.9,33.2,10700,245008600.0,612522.0,74.3,GĐ2 • Phase C,ĐẢO HÀNG NÂNG CẤP (Nhường slot cho DGW 86.2đ vs 74.3đ),-6.98
+2026-01-23,BUY,DGW,43.69,45.75,5500,240284000.0,360426.0,86.2,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.2, cách KC +3.0%, R/R 2.46x, RS chịu thị trường +0.32% [0.93 suất vốn] [R4: 32% NAV]",
+2026-01-26,SELL,CTG,37.62,38.2,2200,82761800.0,206904.0,65.4,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 40.87),7.18
+2026-01-26,SELL,DPM,21.54,23.0,3700,79679500.0,199199.0,37.6,GĐ2 • Phase A,CẮT LỖ KỶ LUẬT (Thủng 21.54 <= 22.57),-3.54
+2026-01-26,SELL,GMD,41.47,64.0,3200,132691200.0,331728.0,81.3,GĐ1 • Phase C,CẮT LỖ KỶ LUẬT (Thủng 41.47 <= 42.25),-9.58
+2026-02-03,SELL,DGW,53.48,56.0,2700,144382500.0,360956.0,82.8,GĐ2 • Phase E,"CHỐT LỜI 50% TARGET (Đạt 53.48 >= 50.32; giữ 2,800 cp chạy Trailing Stop)",21.91
+2026-02-09,SELL,HDB,20.61,26.8,14100,290671500.0,726679.0,60.8,GĐ3 • Phase A,THOÁT LEADER (Đóng cửa dưới MA50 2 phiên liên tiếp),-6.17
+2026-02-09,SELL,DGW,49.85,52.2,2800,139571600.0,348929.0,82.8,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 53.48),13.64
+2026-02-13,BUY,BSR,24.23,24.5,15400,373080400.0,559621.0,0.0,Leader dẫn dắt,"[LEADER] Top 16 thanh khoản khớp lệnh, RS 120 phiên 97/100, giá > MA20 & MA50 > MA200 (cách MA20 +7.6%) [1 suất vốn] [R4: 36% NAV]",
+2026-03-02,SELL,DCL,52.0,52.0,2900,150800000.0,377000.0,72.9,GĐ2 • Phase C,CHỐT LÃI TRAILING STOP (Chỉnh >7.5% từ đỉnh 57.80),20.73
+2026-03-10,BUY,NLG,25.36,25.85,12800,324620800.0,486931.0,88.3,GĐ4 • Biên dưới (Sideways),"[GĐ4 BIÊN DƯỚI SIDEWAYS] Đáy sâu 88/100 + phiên hồi KL 1.7x TB20 (SIDEWAYS VNI < MA20, R4: 28% NAV)",
+2026-03-16,SELL,NLG,27.47,28.0,6400,175814400.0,439536.0,22.6,GĐ4 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 27.47 >= 27.26; giữ 6,400 cp chạy Trailing Stop)",7.89
+2026-03-17,SELL,BSR,30.16,30.5,15400,464433200.0,1161083.0,36.0,GĐ3 • Phase D,CHỐT LEADER TRAILING (Chỉnh >15% từ đỉnh 37.43),23.99
+2026-03-24,BUY,DXG,12.02,13.7,26500,318477000.0,477716.0,87.2,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 87/100 + phiên tăng + KL 1.5x TB20 (chế độ DOWNTREND, R4: 28% NAV)",
+2026-04-06,SELL,NLG,27.18,27.7,6400,173926400.0,434816.0,44.0,GĐ1 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 29.29),6.73
+2026-04-06,SELL,DXG,12.15,13.85,26500,321948500.0,804871.0,44.0,GĐ1 • Phase C,CẮT LỖ KỶ LUẬT (Thủng 12.15 <= 12.20),0.69
+2026-04-08,BUY,VIC,153.4,153.4,2600,398840000.0,598260.0,53.9,Leader dẫn dắt,"[LEADER] Top 9 thanh khoản khớp lệnh, RS 120 phiên 97/100, giá > MA20 & MA50 > MA200 (cách MA20 +10.7%) [1 suất vốn] [R4: 36% NAV]",
+2026-04-08,BUY,GEX,27.04,39.2,10500,283878000.0,425817.0,80.0,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 80.0, cách KC +3.1%, R/R 2.72x, RS chịu thị trường +0.12% [1 suất vốn] [R4: 25% NAV]",
+2026-04-08,BUY,NAF,48.35,48.35,5800,280430000.0,420645.0,77.24,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 77.2, cách KC +2.8%, R/R 3.68x, RS chịu thị trường +2.27% [0.99 suất vốn] [R4: 25% NAV]",
+2026-04-08,BUY,BVH,82.31,83.5,2100,172859400.0,259289.0,75.17,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 75.2, cách KC +2.6%, R/R 2.25x, RS chịu thị trường +0.36% [0.61 suất vốn] [R4: 25% NAV]",
+2026-04-13,SELL,BVH,74.03,75.1,2100,155471400.0,388679.0,42.2,GĐ3 • Phase C,CẮT LỖ KỶ LUẬT (Thủng 74.03 <= 76.14),-10.42
+2026-04-13,BUY,MSB,9.88,12.8,15600,154050000.0,231075.0,84.24,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 84.2, cách KC +1.6%, R/R 1.80x, RS chịu thị trường +0.58% [0.53 suất vốn] [R4: 32% NAV]",
+2026-04-22,SELL,MSB,9.84,12.75,15600,153441600.0,383604.0,68.5,GĐ1 • Phase D,ĐẢO HÀNG NÂNG CẤP (Nhường slot cho LPB 85.8đ vs 68.5đ),-0.79
+2026-04-22,BUY,LPB,44.41,47.0,3400,151011000.0,226516.0,85.75,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 85.8, cách KC +5.1%, R/R 2.67x, RS chịu thị trường +1.55% [0.47 suất vốn] [R4: 32% NAV]",
+2026-04-29,SELL,GEX,26.97,39.1,10500,283153500.0,707884.0,44.0,GĐ1 • Phase D,ĐẢO HÀNG NÂNG CẤP (Nhường slot cho AAA 80.1đ vs 44.0đ),-0.65
+2026-04-29,BUY,AAA,7.0,7.31,40600,284362400.0,426544.0,80.08,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 80.1, cách KC +4.1%, R/R 2.53x, RS chịu thị trường +0.84% [0.89 suất vốn] [R4: 25% NAV]",
+2026-05-08,SELL,AAA,6.89,7.19,40600,279693400.0,699234.0,44.0,GĐ1 • Phase D,ĐẢO HÀNG NÂNG CẤP (Nhường slot cho GMD 86.6đ vs 44.0đ),-2.03
+2026-05-08,BUY,GMD,52.28,80.7,5300,277110500.0,415666.0,86.63,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.6, cách KC +3.3%, R/R 2.23x, RS chịu thị trường +0.17% [0.84 suất vốn] [R4: 32% NAV]",
+2026-05-14,SELL,LPB,52.1,52.1,1700,88570000.0,221425.0,82.3,GĐ2 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 52.10 >= 51.90; giữ 1,700 cp chạy Trailing Stop)",16.83
+2026-05-22,SELL,GMD,49.07,73.6,5300,260065700.0,650164.0,80.6,GĐ2 • Phase C,CƠ CẤU SỚM (Nắm 10p lỗ -6.1% dưới MA20),-6.53
+2026-05-28,SELL,VIC,210.8,210.8,2600,548080000.0,1370200.0,28.7,GĐ3 • Phase A,"CHỐT LEADER PHÂN PHỐI SIDEWAYS (GĐ3 phân phối 47/100, chỉnh -8.3% từ đỉnh 229.80 dưới MA20)",36.87
+2026-06-03,SELL,LPB,48.0,48.0,1700,81600000.0,204000.0,82.3,GĐ2 • Phase C,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 54.10),7.64
+2026-06-10,SELL,NAF,50.1,50.1,5800,290580000.0,726450.0,73.8,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.0% từ đỉnh 53.60),3.21
+2026-06-22,BUY,VHM,74.83,155.4,6000,448950000.0,673425.0,58.77,Leader dẫn dắt,"[LEADER] Top 3 thanh khoản khớp lệnh, RS 120 phiên 98/100, giá > MA20 & MA50 > MA200 (cách MA20 +5.6%) [1 suất vốn] [R4: 36% NAV]",
+2026-06-26,BUY,POW,14.8,14.8,27800,411440000.0,617160.0,86.38,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.4, cách KC +1.0%, R/R 1.88x, RS chịu thị trường +0.92% [1 suất vốn] [R4: 32% NAV]",
+2026-06-26,BUY,STB,73.7,73.7,5400,397980000.0,596970.0,86.35,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 86.3, cách KC +0.0%, R/R 1.97x, RS chịu thị trường +0.52% [1 suất vốn] [R4: 32% NAV]",
+2026-07-09,SELL,POW,14.2,14.2,27800,394760000.0,986900.0,82.9,GĐ2 • Phase C,"CẮT SỚM T+9 (Chưa từng xanh +1%, lỗ -4.1% dưới MA20)",-4.44
+2026-07-10,SELL,STB,70.1,70.1,5400,378540000.0,946350.0,82.9,GĐ2 • Phase C,VÔ HIỆU HÓA WYCKOFF (Gãy MA50 trong GĐ 2 (GĐ2 • Phase C)),-5.26
+2026-07-13,SELL,VHM,71.5,143.0,6000,429000000.0,1072500.0,42.0,GĐ2 • Phase C,THOÁT LEADER (Đóng cửa dưới MA50 2 phiên liên tiếp),-4.83
+2026-07-30,BUY,VIX,12.43,13.05,19400,241122600.0,361684.0,92.8,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 93/100 + phiên tăng + KL 1.7x TB20 (chế độ DOWNTREND, R4: 20% NAV)",
+2026-08-05,SELL,VIX,13.33,14.0,9700,129339800.0,323350.0,28.7,GĐ4 • Phase E,"CHỐT LỜI 50% TARGET (Đạt 13.33 >= 13.30; giữ 9,700 cp chạy Trailing Stop)",6.85
+2026-08-17,SELL,VIX,12.71,13.35,9700,123335500.0,308339.0,38.4,GĐ4 • Phase C,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 13.62),1.89
+2026-08-24,BUY,VHM,73.4,73.4,5900,433060000.0,649590.0,63.7,Leader dẫn dắt,"[LEADER] Top 2 thanh khoản khớp lệnh, RS 120 phiên 99/100, giá > MA20 & MA50 > MA200 (cách MA20 +2.0%) [1 suất vốn] [R4: 36% NAV]",
+2026-08-24,BUY,KDC,52.0,52.0,7400,384800000.0,577200.0,84.64,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 84.6, cách KC -0.8%, R/R 2.82x, RS chịu thị trường +0.99% [1 suất vốn] [R4: 32% NAV]",
+2026-08-24,BUY,PVP,17.46,18.4,22300,389313400.0,583970.0,82.98,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 83.0, cách KC +5.7%, R/R 5.04x, RS chịu thị trường +0.55% [1 suất vốn] [R4: 32% NAV]",
+2026-09-15,SELL,VHM,71.4,71.4,5900,421260000.0,1053150.0,46.8,GĐ3 • Phase B,THOÁT LEADER (Đóng cửa dưới MA50 2 phiên liên tiếp),-3.11
+2026-09-29,SELL,PVP,21.9,21.9,11100,243090000.0,607725.0,79.7,GĐ2 • Phase E,"CHỐT LỜI 50% TARGET (Đạt 21.90 >= 21.57; giữ 11,200 cp chạy Trailing Stop)",24.94
+2026-10-01,SELL,KDC,50.8,50.8,7400,375920000.0,939800.0,81.3,GĐ3 • Phase A,CƠ CẤU VỐN (Nắm 25 phiên chậm tiến triển -2.3%),-2.7
+2026-10-14,SELL,PVP,23.15,23.15,11200,259280000.0,648200.0,79.7,GĐ2 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 25.00),32.07
+2026-10-23,BUY,OCB,10.8,10.8,30100,325080000.0,487620.0,83.97,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 84.0, cách KC +5.1%, R/R 2.36x, RS chịu thị trường +0.73% [1 suất vốn] [R4: 25% NAV]",
+2026-10-23,BUY,VPL,86.0,86.0,3700,318200000.0,477300.0,72.2,GĐ1 • Phase D,"[GĐ 1 • Tích lũy] Phase D • Điểm 72.2, cách KC +4.7%, R/R 2.67x, RS chịu thị trường +0.57% [0.98 suất vốn] [R4: 25% NAV]",
+2026-11-10,BUY,PNJ,14.7,14.7,18100,266070000.0,399105.0,91.0,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 91/100 + phiên tăng + KL 1.6x TB20 (chế độ DOWNTREND, R4: 20% NAV)",
+2026-11-20,SELL,PNJ,13.5,13.5,18100,244350000.0,610875.0,12.9,GĐ4 • Phase C,CẮT LỖ KỶ LUẬT (Thủng 13.50 <= 13.60),-8.53
+2026-11-26,SELL,OCB,10.4,10.4,30100,313040000.0,782600.0,80.6,GĐ2 • Phase C,CƠ CẤU SỚM (Nắm 23p lỗ -3.7% dưới MA20),-4.09
+2026-12-09,SELL,VPL,101.9,101.9,1800,183420000.0,458550.0,69.3,GĐ2 • Phase C,"CHỐT LỜI 50% TARGET (Đạt 101.90 >= 100.40; giữ 1,900 cp chạy Trailing Stop)",18.02
+2026-12-11,BUY,PNJ,11.95,11.95,31000,370450000.0,555675.0,87.5,GĐ4 • Bắt đáy (Downtrend),"[GĐ4 BẮT ĐÁY] Đáy sâu 88/100 + phiên tăng + KL 2.3x TB20 (chế độ DOWNTREND, R4: 28% NAV)",
+2026-12-16,SELL,VPL,96.2,96.2,1900,182780000.0,456950.0,65.2,GĐ2 • Phase A,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 103.10),11.41
+2026-12-16,SELL,PNJ,14.55,14.55,15500,225525000.0,563812.0,37.5,GĐ4 • Phase B,"CHỐT LỜI 50% TARGET (Đạt 14.55 >= 12.79; giữ 15,500 cp chạy Trailing Stop)",21.27
+2026-12-21,SELL,PNJ,13.3,13.3,15500,206150000.0,515375.0,38.2,GĐ4 • Phase D,CHỐT LÃI TRAILING STOP (Chỉnh >6.5% từ đỉnh 14.80),10.85
+2026-12-28,BUY,HSL,3.63,3.63,64300,233409000.0,350114.0,85.6,GĐ4 • Bắt đáy (Downtrend),"[Tạm ATC 14:30] [GĐ4 BẮT ĐÁY] Đáy sâu 86/100 + phiên tăng + KL 1.8x TB20 (chế độ DOWNTREND, R4: 28% NAV)",

@@ -211,52 +211,52 @@ function isLightTheme() {
 function getChartThemeTokens() {
   return isLightTheme()
     ? {
-        bg: "#f3f5f8",
-        text: "#374659",
-        grid: "rgba(181, 192, 208, 0.50)",
-        border: "#cfd7e3",
-        up: "#0e8760",
-        down: "#c73553",
-        ma20: "#1852b2",
-        ma50: "#b46909",
-        ma200: "#a84410",
-        volMa: "#b46909",
-        rs: "#1852b2",
-        tagBg: "rgba(247, 248, 250, 0.94)",
-        target: "#1852b2",
-        resist: "#9c5708",
-        stop: "#ad2140",
-        support: "#0c6b4d",
-        btQual: "#0e8760",
-        btHigh: "#1852b2",
-        btCtrl: "#c73553",
-        paperAi: "#1852b2",
-        paperW1c: "#0e8760",
-        paperVni: "#b46909",
+        bg: "#ffffff",
+        text: "#636368",
+        grid: "rgba(0, 0, 0, 0.045)",
+        border: "rgba(0, 0, 0, 0.08)",
+        up: "#24b34b",
+        down: "#ff3b30",
+        ma20: "#0071e3",
+        ma50: "#ff9500",
+        ma200: "#af52de",
+        volMa: "#ff9500",
+        rs: "#0071e3",
+        tagBg: "rgba(255, 255, 255, 0.94)",
+        target: "#0071e3",
+        resist: "#c96a00",
+        stop: "#d70015",
+        support: "#15803d",
+        btQual: "#24b34b",
+        btHigh: "#0071e3",
+        btCtrl: "#ff3b30",
+        paperAi: "#0071e3",
+        paperW1c: "#24b34b",
+        paperVni: "#ff9500",
       }
     : {
-        bg: "#1c1c1c",
-        text: "#b8b8b8",
-        grid: "rgba(68, 68, 68, 0.48)",
-        border: "#383838",
-        up: "#5bb894",
-        down: "#d67888",
-        ma20: "#7aa8d6",
-        ma50: "#d1a354",
-        ma200: "#d69369",
-        volMa: "#d1a354",
-        rs: "#7aa8d6",
-        tagBg: "rgba(34, 34, 34, 0.92)",
-        target: "#8ab4dd",
-        resist: "#dbb265",
-        stop: "#e894a2",
-        support: "#6bc9a3",
-        btQual: "#5bb894",
-        btHigh: "#7aa8d6",
-        btCtrl: "#d67888",
-        paperAi: "#7aa8d6",
-        paperW1c: "#5bb894",
-        paperVni: "#d1a354",
+        bg: "#1c1c1e",
+        text: "#98989f",
+        grid: "rgba(255, 255, 255, 0.055)",
+        border: "rgba(255, 255, 255, 0.10)",
+        up: "#30d158",
+        down: "#ff453a",
+        ma20: "#0a84ff",
+        ma50: "#ff9f0a",
+        ma200: "#bf5af2",
+        volMa: "#ff9f0a",
+        rs: "#0a84ff",
+        tagBg: "rgba(28, 28, 30, 0.92)",
+        target: "#0a84ff",
+        resist: "#ff9f0a",
+        stop: "#ff453a",
+        support: "#30d158",
+        btQual: "#30d158",
+        btHigh: "#0a84ff",
+        btCtrl: "#ff453a",
+        paperAi: "#0a84ff",
+        paperW1c: "#30d158",
+        paperVni: "#ff9f0a",
       };
 }
 
@@ -325,7 +325,7 @@ function createStockCharts() {
   const commonLayout = {
     background: { type: "solid", color: tk.bg },
     textColor: tk.text,
-    fontFamily: '"IBM Plex Mono", Consolas, monospace',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif',
     fontSize: 12,
   };
   const commonGrid = {
@@ -2736,7 +2736,7 @@ function renderDualBenchmarkAndW1c(payload) {
           <th>Chỉ tiêu thống kê (${escHtml(refSum.start_date || "--")} → ${escHtml(refSum.last_processed_date || "--")})</th>
           <th>VN-Index (Mua &amp; Giữ 1 tỷ)</th>
           <th>${aiColTitle}</th>
-          <th>Bot W1c (${escHtml((w && w.strategy_version) || "W1C-3")} • Hybrid V3 + Leader)</th>
+          <th>Bot W1c (${escHtml((w && w.strategy_version) || (cand && cand.rules && cand.rules.strategy_version) || "W1C-V7")} • Điểm Wyckoff)</th>
           <th>Chênh lệch (W1c − AI)</th>
         </tr>
       </thead>
@@ -3108,13 +3108,13 @@ function renderPaperTrading(payload) {
       ? `<span class="neg">ĐANG KÍCH HOẠT (co ${rules.macro_m9_max_positions ?? 1} slot)</span>`
       : `<span class="pos">Bình thường</span>`;
 
-    const maxUpSlots = w1cRules.max_positions_normal ?? rules.max_positions_normal ?? 5;
+    const maxUpSlots = w1cRules.max_positions_normal ?? rules.max_positions_normal ?? 4;
     const maxSwSlots = w1cRules.max_positions_sideways ?? rules.max_positions_sideways ?? 2;
     const minScoreBuy = rules.min_score_normal ?? 66;
     const minScoreP2 = rules.part2_min_score ?? 72;
     const minVsaP2 = w1cRules.stage2_min_pullback_vsa_25 ?? rules.stage2_min_pullback_vsa_25 ?? 14;
     const maxSec = w1cRules.max_per_sector ?? 2;
-    const minNavOrd = w1cRules.min_order_nav_pct ?? 1.5;
+    const minNavOrd = w1cRules.min_order_nav_pct ?? 3.5;
     const effAdtv = w1cRules.effective_adtv_pct ?? 10;
     const adtvMin = w1cRules.adtv_participation_min_pct ?? 10;
     const adtvMax = w1cRules.adtv_participation_max_pct ?? 22;
@@ -3122,27 +3122,28 @@ function renderPaperTrading(payload) {
     const tpUp = rules.min_target_pct_uptrend ?? 10;
     const tsBars = rules.time_stop_bars ?? 25;
     const tPlusBars = rules.t_plus_min_hold_bars ?? 3;
-    const ldrTop = w1cRules.leader_top_liquidity ?? 30;
+    const ldrTop = w1cRules.leader_top_liquidity ?? 20;
     const ldrVal = w1cRules.leader_min_val20_bn ?? 20;
     const ldrRank = w1cRules.leader_min_rank_120d ?? 85;
-    const ldrExt = w1cRules.leader_max_ext_ma20_pct ?? 18.5;
+    const ldrExt = w1cRules.leader_max_ext_ma20_pct ?? 22;
     const ldrHold = w1cRules.leader_min_hold_score ?? 46;
     const ldrD3 = w1cRules.leader_max_d3_risk ?? 60;
     const ldrSl = w1cRules.leader_stop_loss_pct ?? 10;
-    const ldrTrail = w1cRules.leader_trailing_pct ?? 20;
+    const ldrTrail = w1cRules.leader_trailing_pct ?? 15;
     const ldrMa50Days = w1cRules.leader_exit_below_ma50_days ?? 2;
+    const gd4Vol = w1cRules.gd4_min_vol_ratio ?? rules.gd4_min_vol_ratio ?? 1.15;
 
     const aiRulePaneHtml = `
       <div class="flat-rule-pane">
         <h3>
           <span><span class="bot-dot dot-ai"></span> Bot AI (${escHtml(aiVerTag)})</span>
-          <span class="badge badge-info">Điểm AI Độc lập 0–100 &middot; 0% Biến Wyckoff</span>
+          <span class="badge badge-info">Balanced Champion V7 &middot; Điểm AI Độc lập</span>
         </h3>
         <ul>
-          <li><strong>Chấm điểm Độc lập 100%:</strong> Thay toàn bộ điểm Wyckoff (0–100) bằng Điểm AI Độc lập học từ 85 biến định lượng (OHLCV, Dòng tiền, BCTC E/P &middot; ROAE trễ +45 ngày, Free-Float, Ngành&times;Vĩ mô) — không nạp bất kỳ biến hay điểm Wyckoff nào vào mô hình AI.</li>
-          <li><strong>Khung thực thi &amp; kiểm chứng công bằng:</strong> Giữ chung khung quản trị vốn R4, thanh khoản ADTV, T+${tPlusBars}, R/R, Sideways V5 và kỷ luật cắt lỗ/chốt lời với Bot W1c để đo chính xác năng lực chấm điểm độc lập của AI.</li>
-          <li><strong>Phân vị nhân quả ổn định:</strong> Hiệu chuẩn phân vị thực nghiệm theo từng kỳ walk-forward giúp thang điểm 0–100 ổn định qua mọi chu kỳ Uptrend, Sideways và Downtrend.</li>
-          <li><strong>Quản trị vốn &amp; T+${tPlusBars}:</strong> Uptrend ${maxUpSlots} slot, Sideways ${maxSwSlots} slot (tỷ trọng R4 14%–36% NAV, trần ${effAdtv}% ADTV20, tối đa ${maxSec} mã/ngành); SL tối đa -${slMax}%, TP50 +${tpUp}%.</li>
+          <li><strong>Khác biệt duy nhất — Nguồn Điểm AI (0–100):</strong> Lấy Điểm AI Độc lập học từ 85 biến định lượng nhân quả (OHLCV, Dòng tiền tổ chức, BCTC trễ +45 ngày, Free-Float, Ngành&times;Vĩ mô — 0% biến Wyckoff) thay cho Điểm Wyckoff.</li>
+          <li><strong>Chung 100% luật Balanced Champion V7:</strong> Dynamic Cash-Slots ${maxUpSlots}&times;25% NAV (tính suất theo vốn thực giải ngân, sàn lệnh &ge;${minNavOrd}% NAV), Sideways ${maxSwSlots} slot, trần ${effAdtv}% ADTV20, tối đa ${maxSec} mã/ngành.</li>
+          <li><strong>Super-Leader &amp; Bắt đáy GĐ4 V7:</strong> 1 suất Leader Top ${ldrTop} thanh khoản (RS120 &ge;${ldrRank}, cách MA20 &le;${ldrExt}%, khóa lãi Trailing -${ldrTrail}%) + Bắt đáy GĐ4 Climax KL &ge;${gd4Vol}x MA20 &amp; Fast-BE +4.8%.</li>
+          <li><strong>Kỷ luật thoát lệnh &amp; T+${tPlusBars}:</strong> SL tối đa -${slMax}%, chốt lời 50% tại +${tpUp}% &amp; dời SL về hòa vốn, Market Gate V2 &amp; phủ quyết bẫy lỗ BCTC.</li>
           <li><strong>Hàng rào hôm nay:</strong> Phân phối TT ${p3MktTxt} &middot; Vĩ mô M9 ${m9Txt}.</li>
         </ul>
       </div>`;
@@ -3151,14 +3152,14 @@ function renderPaperTrading(payload) {
       ${aiRulePaneHtml}
       <div class="flat-rule-pane">
         <h3>
-          <span><span class="bot-dot dot-w1c"></span> Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-3")})</span>
-          <span class="badge badge-pass">Thuần Cấu trúc V3 + V5</span>
+          <span><span class="bot-dot dot-w1c"></span> Bot W1c (${escHtml(w1cRules.strategy_version || "W1C-V7")})</span>
+          <span class="badge badge-pass">Balanced Champion V7 &middot; Điểm Wyckoff</span>
         </h3>
         <ul>
-          <li><strong>Chấm điểm Thuần Wyckoff:</strong> Dùng 100% thang 100đ cấu trúc nền, VPA, Spring/SOS/LPS và sóng ngành ICB làm chuẩn đối chứng trực tiếp với Bot AI.</li>
-          <li><strong>Bộ lọc MUA:</strong> Đồng bộ trọn vẹn khóa SC–AR–ST, lọc Bo cung 2 lớp, Leader Top ${ldrTop} (RS120 &ge;${ldrRank}) và bắt đáy GĐ 4 trong Downtrend.</li>
-          <li><strong>Sideways V5 (3 trụ cột):</strong> Áp dụng đồng nhất cổng Effort/LPS, thu hoạch Leader phân phối GĐ 3 trong Sideways và vị thế biên dưới <code>sw_gd4</code>.</li>
-          <li><strong>Đồng bộ Tab 5 Cá nhân:</strong> Dùng chung 100% luật Mua/Bán, chốt 50% mục tiêu, Trailing Stop và trần thanh khoản ADTV với bàn cố vấn cá nhân.</li>
+          <li><strong>Khác biệt duy nhất — Nguồn Điểm Wyckoff (0–100):</strong> Lấy Điểm Cấu trúc Wyckoff 100đ (Nền tích lũy, VPA, Spring/SOS/LPS, Sóng ngành ICB + Overlay BCTC) làm chuẩn đối chứng trực tiếp với Bot AI.</li>
+          <li><strong>Chung 100% luật Balanced Champion V7:</strong> Dynamic Cash-Slots ${maxUpSlots}&times;25% NAV (tính suất theo vốn thực giải ngân, sàn lệnh &ge;${minNavOrd}% NAV), Sideways ${maxSwSlots} slot, trần ${effAdtv}% ADTV20, tối đa ${maxSec} mã/ngành.</li>
+          <li><strong>Super-Leader &amp; Bắt đáy GĐ4 V7:</strong> 1 suất Leader Top ${ldrTop} thanh khoản (RS120 &ge;${ldrRank}, cách MA20 &le;${ldrExt}%, khóa lãi Trailing -${ldrTrail}%) + Bắt đáy GĐ4 Climax KL &ge;${gd4Vol}x MA20 &amp; Fast-BE +4.8%.</li>
+          <li><strong>Đồng bộ Tab 5 Cá nhân:</strong> Dùng chung 100% bộ luật Mua/Bán, Dynamic Cash-Slots, TP50 + Trailing và trần thanh khoản ADTV với bàn cố vấn cá nhân.</li>
           <li><strong>Hàng rào hôm nay:</strong> Phân phối TT ${p3MktTxt} &middot; Vĩ mô M9 ${m9Txt}.</li>
         </ul>
       </div>
