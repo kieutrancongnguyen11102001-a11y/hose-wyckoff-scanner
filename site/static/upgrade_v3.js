@@ -11,9 +11,9 @@
   "use strict";
 
   function regShortVi(reg) {
-    if (reg === "UPTREND") return "Xu hướng Tăng · Mở tối đa 5 mã";
+    if (reg === "UPTREND") return "Xu hướng Tăng · Tối đa 4 suất vốn (4×25%)";
     if (reg === "DOWNTREND") return "Phòng thủ Giảm · Ưu tiên giữ tiền";
-    return "Đi ngang Chọn lọc · Tối đa 2 mã";
+    return "Đi ngang Chọn lọc · Tối đa 2 suất vốn";
   }
 
   function regBadgeClass(reg) {
@@ -60,7 +60,7 @@
     const deriv = radar.derivatives_vn30f1m || {};
 
     const effReg = gate.effective_regime || ctx.vnindex_regime || "SIDEWAYS";
-    const maxSlots = gate.max_positions_allowed ?? (effReg === "UPTREND" ? 5 : (effReg === "SIDEWAYS" ? 2 : 0));
+    const maxSlots = gate.max_positions_allowed ?? (effReg === "UPTREND" ? 4 : (effReg === "SIDEWAYS" ? 2 : 0));
     const maxPct = Math.min(100, maxSlots * 25);
 
     const buyCnt = Number(atc.buy_ready_count ?? (atc.buy_ready || []).length);
@@ -430,6 +430,18 @@
              </tr>`;
            }).join("")}</tbody>`
         : `<tbody><tr><td class="cell-note" style="padding:16px;text-align:center;">Chưa có ứng viên MUA mới phiên hôm nay.</td></tr></tbody>`;
+    }
+
+    if (typeof window.ecRenderPersonalDeck === "function") {
+      const effReg = ov.atc_watchlist?.market_gate?.effective_regime || ov.market_context?.vnindex_regime || "SIDEWAYS";
+      const maxPos = ov.atc_watchlist?.market_gate?.max_positions_allowed ?? (effReg === "UPTREND" ? 4 : (effReg === "SIDEWAYS" ? 2 : 0));
+      const usedSlots = navVnd > 0 ? Math.min(maxPos, (mktVal / navVnd) / 0.25) : 0;
+      window.ecRenderPersonalDeck({
+        account: { nav_vnd: navVnd, cash_vnd: cashVnd },
+        market_gate: { max_pos_allowed: maxPos, used_slots: usedSlots, slots_free_after_sell: Math.max(0, maxPos - usedSlots) },
+        adtv_policy: { effective_pct: navVnd >= 10e9 ? 22 : (navVnd <= 2.5e9 ? 10 : 10 + ((navVnd - 2.5e9) / 7.5e9) * 12) },
+        positions_advice: posResults.map((p) => ({ market_value_vnd: p.sh * p.curPx * 1000, position_type: "wyckoff" })),
+      });
     }
   }
 

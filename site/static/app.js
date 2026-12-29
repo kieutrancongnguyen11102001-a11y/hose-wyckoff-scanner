@@ -1668,7 +1668,11 @@ function applyLiveQuotesToUI(data) {
         tds[2].textContent = fmtSign(q.chg, 1);
         tds[2].className = `mono ${q.chg >= 0 ? "pos" : "neg"}`;
         if (q.vr !== null && q.vr !== undefined) {
-          tds[8].textContent = `${fmtNum(q.vr, 2)}x`;
+          if (typeof window.ecRenderVrMicroCell === "function") {
+            window.ecRenderVrMicroCell(tds[8], Number(q.vr), `${fmtNum(q.vr, 2)}x`);
+          } else {
+            tds[8].textContent = `${fmtNum(q.vr, 2)}x`;
+          }
         }
       }
     });
@@ -3458,7 +3462,7 @@ function renderW1cPersonalBot(payload) {
       <div class="kpi-card">
         <div class="kpi-label">Cổ phiếu đang giữ</div>
         <div class="kpi-value mono">${fmtVndMillions(acct.holdings_value_vnd)}</div>
-        <div class="kpi-sub">${positions.length} mã (${gate.used_slots ?? 0}/${gate.max_pos_allowed ?? 5} slot × ${gate.pos_weight_pct ?? 25}%)</div>
+        <div class="kpi-sub">${positions.length} mã (${gate.used_slots ?? 0}/${gate.max_pos_allowed ?? 4} slot × ${gate.pos_weight_pct ?? 25}%)</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Lãi / Lỗ (Tạm + Đã chốt)</div>
@@ -3492,7 +3496,7 @@ function renderW1cPersonalBot(payload) {
     if (alerts.length) {
       alertBox.style.display = "block";
       alertBox.innerHTML = `<div class="w1c-slot-alert-box">
-        <div style="font-weight:700;color:var(--amber);">Cảnh báo Co slot / Đảo hàng nâng cấp (Bot W1C-3)</div>
+        <div style="font-weight:700;color:var(--amber);">Cảnh báo Co slot / Đảo hàng nâng cấp (Bot W1C-V7)</div>
         ${alerts.map((al) => `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <span>• <strong>${escHtml(al.code)}</strong> (${Number(al.shares).toLocaleString("vi-VN")} cp @ ${fmtNum(al.cur_price, 2)}): ${escHtml(al.reason)}</span>

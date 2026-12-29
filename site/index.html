@@ -19,11 +19,12 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./static/fonts/fonts.css?v=20261228083252" />
-  <link rel="stylesheet" href="./static/fonts/inter.css?v=20261228083252" />
-  <link rel="stylesheet" href="./static/styles.css?v=20261228083252" />
-  <link rel="stylesheet" href="./static/design_dev_theme.css?v=20261228083252" />
-  <script src="./static/lightweight-charts.js?v=20261228083252"></script>
+  <link rel="stylesheet" href="./static/fonts/fonts.css?v=20261229073802" />
+  <link rel="stylesheet" href="./static/fonts/inter.css?v=20261229073802" />
+  <link rel="stylesheet" href="./static/styles.css?v=20261229073802" />
+  <link rel="stylesheet" href="./static/design_dev_theme.css?v=20261229073802" />
+  <link rel="stylesheet" href="./static/evil_charts.css?v=20261229073802" />
+  <script src="./static/lightweight-charts.js?v=20261229073802"></script>
 </head>
 <body>
   <header class="topbar">
@@ -712,7 +713,7 @@
               <span id="w1c-gate-badge" class="badge">--</span>
               <span id="w1c-static-warn-badge" class="badge badge-warn" style="display:none;">Lưu trình duyệt</span>
             </div>
-            <div class="sr-only" id="w1c-session-sub">Đồng bộ quy tắc W1C-3 &amp; Sideways V5</div>
+            <div class="sr-only" id="w1c-session-sub">Đồng bộ quy tắc W1C-V7 Balanced Champion</div>
           </div>
           <div class="header-actions-group">
             <a class="btn btn-sm" id="btn-dl-personal-actions" href="/api/export/personal-w1c-actions" target="_blank">CSV Nhật ký</a>
@@ -762,25 +763,25 @@
       <!-- COLLAPSIBLE W1C RULES -->
       <div class="panel block-gap">
         <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header">
-          <h2 class="panel-title"> Tóm tắt Quy tắc Cố vấn W1c (W1C-3 &middot; Sideways V5)</h2>
+          <h2 class="panel-title">Tóm tắt Quy tắc Cố vấn W1c (W1C-V7 &middot; Balanced Champion)</h2>
           <button class="btn btn-sm" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem quy tắc</button>
         </div>
         <div id="w1c-rules-body" class="flat-rules-2col" style="display:none;">
           <div class="flat-rule-pane">
-            <h3>Chiều MUA &amp; Phân bổ Vốn</h3>
+            <h3>Chiều MUA &amp; Dynamic Cash-Slots V7</h3>
             <ul>
-              <li><strong>Số vị thế tối đa:</strong> Uptrend 5 mã &middot; Sideways 2 mã &middot; Downtrend khóa mua thuận xu hướng.</li>
-              <li><strong>Tỷ trọng R4_FULL_BASE25:</strong> Leader 30%–36% NAV; Wyckoff 14%–32% NAV theo điểm; Bắt kiệt sức GĐ 4 (Downtrend hoặc biên dưới Sideways V5) 20%–28% NAV.</li>
+              <li><strong>Dynamic Cash-Slots (4&times;25% NAV):</strong> Uptrend tối đa 4.00 suất vốn thực giải ngân (tự mở khóa vốn dư khi vướng trần ADTV; sàn lệnh &ge; 3.5% NAV) &middot; Sideways 2 suất &middot; Downtrend khóa mua thuận xu hướng.</li>
+              <li><strong>3 Động cơ V7:</strong> Super-Leader Top-20 thanh khoản (cách MA20 &le; 22%, 30%–36% NAV); Wyckoff GĐ1/2 (14%–32% NAV); Bắt đáy GĐ 4 Climax KL &ge; 1.15x MA20 (20%–28% NAV).</li>
               <li><strong>Sideways V5:</strong> Bắt buộc qua cổng Effort/LPS (SOS KL &ge; 1.15x, Top-6 ngành dẫn sóng, hoặc LPS cạn cung điểm &ge; 78).</li>
-              <li><strong>Trần thanh khoản:</strong> 10% ADTV20 (NAV &le; 2.5 tỷ) tăng dần đến 22% ADTV20 (&ge; 10 tỷ); tối đa 2 mã/ngành.</li>
+              <li><strong>Vùng vốn tối ưu &amp; ADTV:</strong> Vùng vàng đặt 1 lệnh 14:30 ATC từ 200 triệu – 2 tỷ VNĐ (2 – 15 tỷ nên chia LO + ATC); trần 10% &rarr; 22% ADTV20; tối đa 2 mã/ngành.</li>
             </ul>
           </div>
           <div class="flat-rule-pane">
             <h3>Chiều BÁN &amp; Quản trị T+2.5</h3>
             <ul>
               <li><strong>Chu kỳ T+2.5:</strong> Chỉ báo bán khi cổ phiếu đã về tài khoản (từ T+3).</li>
-              <li><strong>Wyckoff &amp; GĐ 4:</strong> Cắt lỗ tối đa -7.5%; chốt 50% tại +10% (Uptrend) / +7%–7.5% (Sideways) và dời SL hòa vốn; phần còn lại bám Trailing Stop.</li>
-              <li><strong>Leader dẫn sóng:</strong> Cắt lỗ -10%, Trailing -20% từ đỉnh hoặc 2 phiên dưới MA50; trong Sideways V5 chốt sớm nếu sang GĐ 3 Phân phối và thủng MA20.</li>
+              <li><strong>Wyckoff &amp; GĐ 4:</strong> Cắt lỗ tối đa -7.5%; chốt 50% tại +10% (Uptrend) / +7%–7.5% (Sideways) và dời SL hòa vốn (GĐ 4 kích hoạt Fast-BE sớm từ +4.8%).</li>
+              <li><strong>Super-Leader V7:</strong> Cắt lỗ -10%, khóa lãi Trailing -15% từ đỉnh (chặt hơn bản cũ -20%) hoặc 2 phiên dưới MA50; Sideways chốt sớm nếu sang GĐ 3 Phân phối và thủng MA20.</li>
             </ul>
           </div>
         </div>
@@ -920,9 +921,10 @@
 
   <div id="stock-action-tooltip" class="stock-action-tooltip" role="tooltip" aria-hidden="true"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261228083252";</script>
-  <script src="./static/app.js?v=20261228083252"></script>
-  <script src="./static/upgrade_v3.js?v=20261228083252"></script>
-  <script src="./static/design_dev_ux.js?v=20261228083252"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261229073802";</script>
+  <script src="./static/app.js?v=20261229073802"></script>
+  <script src="./static/upgrade_v3.js?v=20261229073802"></script>
+  <script src="./static/design_dev_ux.js?v=20261229073802"></script>
+  <script src="./static/evil_charts.js?v=20261229073802"></script>
 </body>
 </html>

@@ -196,10 +196,17 @@
     ctx.strokeStyle = colors.dotRing;
     ctx.stroke();
 
+    const deltaEl = document.getElementById("dd-vni-canvas-delta");
     if (lblEl && valEl && pt) {
       const shortDate = String(pt.time || "").slice(5);
-      lblEl.textContent = vniChartState.lockedIdx >= 0 ? `VN-Index · ${shortDate} •` : `VN-Index · ${shortDate}`;
+      lblEl.textContent = vniChartState.lockedIdx >= 0 ? `VNI · ${shortDate} •` : `VNI · ${shortDate}`;
       valEl.textContent = Number(pt.close).toFixed(1);
+      if (deltaEl) {
+        const refClose = activeIdx > 0 ? Number(pts[activeIdx - 1].close) : Number(pts[0].close);
+        const pct = refClose > 0 ? ((Number(pt.close) / refClose) - 1) * 100 : 0;
+        deltaEl.textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+        deltaEl.className = `ec-delta-pill ec-delta-pill-xs ${pct >= 0 ? "is-pos" : "is-neg"}`;
+      }
     }
   }
 
@@ -263,12 +270,15 @@
 
       const canvasBox = document.createElement("div");
       canvasBox.id = "dd-vni-canvas-box";
-      canvasBox.className = "dd-canvas-box";
+      canvasBox.className = "dd-canvas-box ec-plot-surface";
       canvasBox.title = "Rê chuột để xem từng phiên VN-Index & MA20";
       canvasBox.innerHTML = `
         <div class="dd-canvas-meta">
-          <span id="dd-vni-canvas-lbl">VN-Index 60p</span>
-          <strong id="dd-vni-canvas-val">--</strong>
+          <span id="dd-vni-canvas-lbl">VNI 60p</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;">
+            <strong id="dd-vni-canvas-val">--</strong>
+            <span id="dd-vni-canvas-delta" class="ec-delta-pill ec-delta-pill-xs is-neutral">--</span>
+          </span>
         </div>
         <canvas id="dd-vni-canvas" width="182" height="52" aria-label="Biểu đồ VN-Index 60 phiên"></canvas>
       `;
@@ -707,7 +717,7 @@
     const atc = ov.atc_watchlist || {};
     const gate = atc.market_gate || {};
     const effReg = gate.effective_regime || ctx.vnindex_regime || "SIDEWAYS";
-    const maxSlots = gate.max_positions_allowed ?? (effReg === "UPTREND" ? 5 : effReg === "SIDEWAYS" ? 2 : 0);
+    const maxSlots = gate.max_positions_allowed ?? (effReg === "UPTREND" ? 4 : effReg === "SIDEWAYS" ? 2 : 0);
     const maxPct = Math.min(100, maxSlots * 25);
 
     const regCls = effReg === "UPTREND" ? "badge-pass" : effReg === "DOWNTREND" ? "badge-fail" : "badge-warn";

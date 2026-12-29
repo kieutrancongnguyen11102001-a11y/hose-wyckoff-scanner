@@ -1,0 +1,830 @@
+/* ==========================================================================
+   EVILCHARTS VANILLA MICRO-ENGINE STYLES (`web/static/evil_charts.css`)
+   Zero-Build Design-First SVG & Canvas Visualizations for HOSE Quant Terminal
+   Integrates 100% with Cupertino Light & Sequoia Dark CSS Custom Properties
+   ========================================================================== */
+
+:root,
+html[data-theme="light"] {
+  --ec-dot-color: rgba(29, 29, 31, 0.085);
+  --ec-grid-line: rgba(29, 29, 31, 0.075);
+  --ec-zero-line: rgba(29, 29, 31, 0.22);
+  --ec-hatch-neutral: rgba(99, 99, 104, 0.36);
+  --ec-hatch-bg: rgba(118, 118, 128, 0.07);
+  --ec-tooltip-bg: rgba(255, 255, 255, 0.94);
+  --ec-tooltip-border: rgba(0, 0, 0, 0.10);
+  --ec-tooltip-shadow: 0 14px 34px rgba(0, 0, 0, 0.13), 0 3px 10px rgba(0, 0, 0, 0.06);
+  --ec-track-bg: rgba(118, 118, 128, 0.11);
+  --ec-glow-opacity: 0.18;
+  --ec-heat-pos-1: rgba(21, 128, 61, 0.10);
+  --ec-heat-pos-2: rgba(21, 128, 61, 0.20);
+  --ec-heat-pos-3: rgba(21, 128, 61, 0.32);
+  --ec-heat-neg-1: rgba(201, 29, 46, 0.10);
+  --ec-heat-neg-2: rgba(201, 29, 46, 0.22);
+}
+
+html[data-theme="dark"] {
+  --ec-dot-color: rgba(255, 255, 255, 0.10);
+  --ec-grid-line: rgba(255, 255, 255, 0.08);
+  --ec-zero-line: rgba(255, 255, 255, 0.26);
+  --ec-hatch-neutral: rgba(199, 199, 204, 0.38);
+  --ec-hatch-bg: rgba(255, 255, 255, 0.05);
+  --ec-tooltip-bg: rgba(32, 32, 35, 0.94);
+  --ec-tooltip-border: rgba(255, 255, 255, 0.14);
+  --ec-tooltip-shadow: 0 18px 42px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.35);
+  --ec-track-bg: rgba(255, 255, 255, 0.09);
+  --ec-glow-opacity: 0.42;
+  --ec-heat-pos-1: rgba(48, 209, 88, 0.13);
+  --ec-heat-pos-2: rgba(48, 209, 88, 0.25);
+  --ec-heat-pos-3: rgba(48, 209, 88, 0.38);
+  --ec-heat-neg-1: rgba(255, 69, 58, 0.14);
+  --ec-heat-neg-2: rgba(255, 69, 58, 0.28);
+}
+
+/* Signature EvilCharts Dotted Matrix Plot Surface */
+.ec-plot-surface {
+  position: relative;
+  background-image: radial-gradient(var(--ec-dot-color) 1px, transparent 1px);
+  background-size: 14px 14px;
+  background-position: 4px 4px;
+  border-radius: var(--radius-md, 14px);
+}
+
+/* Portal Floating Callout (Escapes all overflow:hidden/auto containers) */
+.ec-floating-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  min-width: 196px;
+  max-width: 300px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ec-tooltip-bg);
+  border: 1px solid var(--ec-tooltip-border);
+  box-shadow: var(--ec-tooltip-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+  transition: opacity 150ms cubic-bezier(0.32, 0.72, 0, 1), transform 150ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-floating-tooltip.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.ec-tip-title {
+  font-weight: 650;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ec-tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.ec-tip-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.ec-tip-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2.5px;
+  flex-shrink: 0;
+}
+
+.ec-tip-swatch.is-hatched {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--amber),
+    var(--amber) 1.5px,
+    transparent 1.5px,
+    transparent 3.5px
+  );
+  border: 1px solid var(--amber);
+}
+
+/* Segmented Mini View Switcher (Biểu đồ | Bảng số) */
+.ec-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-inset-fill);
+  border: 1px solid var(--border);
+}
+
+.ec-view-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.32, 0.72, 0, 1), color 160ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-view-btn:hover {
+  color: var(--text-primary);
+}
+
+.ec-view-btn.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--apple-pill-shadow);
+}
+
+/* Dynamic Delta Pill (EvilCharts Live Header Readout) */
+.ec-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.ec-delta-pill.is-pos {
+  background: var(--emerald-bg);
+  color: var(--emerald-ink);
+  border: 1px solid var(--emerald-border);
+}
+
+.ec-delta-pill.is-neg {
+  background: var(--rose-bg);
+  color: var(--rose-ink);
+  border: 1px solid var(--rose-border);
+}
+
+.ec-delta-pill.is-neutral {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent-border);
+}
+
+.ec-delta-pill-xs {
+  padding: 1px 6px;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.regime-chart-legend .swatch-vni {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--amber),
+    var(--amber) 1.5px,
+    transparent 1.5px,
+    transparent 3.5px
+  ) !important;
+  border: 1px solid var(--amber);
+}
+
+/* ==================== TAB 4: DYNAMIC SCRUBBING HEADER & UNDERWATER DRAWDOWN ==================== */
+.ec-paper-scrub-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.ec-scrub-date-badge {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ec-scrub-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 22px;
+}
+
+.ec-scrub-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+}
+
+.ec-scrub-lbl {
+  color: var(--text-secondary);
+  font-weight: 550;
+}
+
+.ec-underwater-block {
+  border-top: 1px solid var(--border);
+  padding: 10px 16px 12px;
+}
+
+.ec-underwater-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.ec-underwater-title {
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+
+.ec-underwater-readout {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ec-underwater-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 92px;
+}
+
+.ec-underwater-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* ==================== TAB 4: EVILCHARTS 3-REGIME GROUPED HATCHED BAR SVG ==================== */
+.ec-regime-svg-wrap {
+  padding: 10px 12px 6px;
+}
+
+.ec-regime-svg {
+  display: block;
+  width: 100%;
+  height: 228px;
+  overflow: visible;
+}
+
+.ec-regime-group {
+  cursor: pointer;
+  transition: opacity 180ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-regime-svg.has-hover .ec-regime-group:not(.is-hovered) {
+  opacity: 0.28;
+}
+
+.ec-regime-bar-rect {
+  transition: filter 180ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-regime-group.is-hovered .ec-regime-bar-rect {
+  filter: brightness(1.06);
+}
+
+.ec-val-line {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-val-line.is-visible {
+  opacity: 1;
+}
+
+/* ==================== TAB 4: MONTHLY ALPHA HEATMAP & COMPOSED BARS ==================== */
+.ec-monthly-visual-wrap {
+  padding: 12px 14px 14px;
+}
+
+.ec-monthly-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ec-monthly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.ec-month-cell {
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  cursor: default;
+  transition: transform 160ms cubic-bezier(0.32, 0.72, 0, 1), border-color 160ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-month-cell:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+
+.ec-month-cell.heat-p3 { background: var(--ec-heat-pos-3); border-color: var(--emerald-border); }
+.ec-month-cell.heat-p2 { background: var(--ec-heat-pos-2); border-color: var(--emerald-border); }
+.ec-month-cell.heat-p1 { background: var(--ec-heat-pos-1); }
+.ec-month-cell.heat-n1 { background: var(--ec-heat-neg-1); }
+.ec-month-cell.heat-n2 { background: var(--ec-heat-neg-2); border-color: var(--rose-border); }
+
+.ec-month-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+
+.ec-month-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ec-mbar-row {
+  display: grid;
+  grid-template-columns: 28px 1fr 44px;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ec-mbar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ec-track-bg);
+  overflow: hidden;
+  position: relative;
+}
+
+.ec-mbar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* ==================== TAB 1: GLOWING 7-AXIS WYCKOFF POLYGON RADAR ==================== */
+.ec-rubric-radar-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ec-radar-svg {
+  width: 100%;
+  max-width: 286px;
+  height: 222px;
+  overflow: visible;
+}
+
+.ec-radar-vertex {
+  cursor: pointer;
+  transition: r 150ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.score-bar-row.ec-bar-highlight {
+  background: var(--accent-bg);
+  border-radius: 7px;
+}
+
+/* Screener Micro-Indicators (Subtle, high-scanability, zero clutter) */
+.ec-cell-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 48px;
+}
+
+.ec-micro-track {
+  width: 44px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--ec-track-bg);
+  overflow: hidden;
+}
+
+.ec-micro-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* ==================== TAB 2: GAPPED ROUNDED CYCLE DONUT & 19-SECTOR HATCHED BARS ==================== */
+.ec-cycle-donut-layout {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  align-items: center;
+  gap: 22px;
+}
+
+.ec-donut-box {
+  position: relative;
+  width: 196px;
+  height: 196px;
+  margin: 0 auto;
+}
+
+.ec-donut-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ec-donut-arc {
+  cursor: pointer;
+  transition: opacity 170ms cubic-bezier(0.32, 0.72, 0, 1), stroke-width 170ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-donut-svg.has-hover .ec-donut-arc:not(.is-hovered) {
+  opacity: 0.30;
+}
+
+.ec-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  padding: 20px;
+}
+
+.ec-donut-center-val {
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.ec-donut-center-lbl {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+  font-weight: 550;
+}
+
+.ec-cycle-legend-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 10px;
+}
+
+.ec-cycle-stage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.32, 0.72, 0, 1), border-color 160ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-cycle-stage-row:hover,
+.ec-cycle-stage-row.is-hovered {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+/* Radar Market Gate V2 Polarity Meters */
+.ec-gate-meter {
+  margin-top: 7px;
+}
+
+.ec-gate-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ec-track-bg);
+  overflow: visible;
+}
+
+.ec-gate-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.ec-gate-thresh {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--amber);
+  border-radius: 1px;
+}
+
+.ec-gate-caption {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 19-Sector Horizontal Duotone + Hatched Chart */
+.ec-sector-chart-wrap {
+  padding: 10px 14px 14px;
+  max-height: 510px;
+  overflow-y: auto;
+}
+
+.ec-sector-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ec-sector-row {
+  display: grid;
+  grid-template-columns: 28px minmax(118px, 165px) 1fr 62px 52px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.32, 0.72, 0, 1), opacity 150ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-sector-list.has-hover .ec-sector-row:not(:hover) {
+  opacity: 0.42;
+}
+
+.ec-sector-row:hover {
+  background: var(--bg-subtle);
+}
+
+.ec-sec-bars-dual {
+  position: relative;
+  height: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.ec-sec-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ec-zero-line);
+  pointer-events: none;
+}
+
+.ec-sec-bar-line {
+  position: relative;
+  height: 6px;
+  width: 100%;
+}
+
+.ec-sec-bar-seg {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.ec-sec-bar-seg.is-hatched-60d {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ec-hatch-neutral),
+    var(--ec-hatch-neutral) 2px,
+    var(--ec-hatch-bg) 2px,
+    var(--ec-hatch-bg) 4.5px
+  );
+  border: 1px solid var(--border-strong);
+}
+
+/* ==================== TAB 5: PERSONAL DYNAMIC CASH-SLOTS & ALLOCATION DECK ==================== */
+.ec-personal-deck {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 16px;
+}
+
+.ec-slot-chambers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 12px 0 10px;
+}
+
+.ec-chamber {
+  height: 30px;
+  border-radius: 9px;
+  background: var(--ec-track-bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+}
+
+.ec-chamber-fill {
+  height: 100%;
+  background: var(--emerald);
+  transition: width 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-chamber-fill.is-releasing {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--amber),
+    var(--amber) 3px,
+    var(--amber-bg) 3px,
+    var(--amber-bg) 6px
+  );
+}
+
+.ec-chamber-lbl {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-primary);
+  mix-blend-mode: normal;
+  text-shadow: 0 1px 2px var(--bg-surface);
+  pointer-events: none;
+}
+
+.ec-capacity-zone-bar {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ec-zone-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--amber-bg) 0%,
+    var(--emerald-bg) 16%,
+    var(--emerald) 48%,
+    var(--accent) 76%,
+    var(--rose-bg) 100%
+  );
+  border: 1px solid var(--border);
+  margin: 7px 0 5px;
+}
+
+.ec-zone-marker {
+  position: absolute;
+  top: -4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  border: 3px solid var(--emerald);
+  box-shadow: var(--apple-pill-shadow);
+  transform: translateX(-50%);
+}
+
+.ec-alloc-flex {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  align-items: center;
+  gap: 14px;
+}
+
+.ec-alloc-donut-mini {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  margin: 0 auto;
+}
+
+/* ==================== TAB 3: OOS VISUAL SUMMARY DECK & SENSITIVITY HEATMAP ==================== */
+.ec-bt-visual-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 16px;
+}
+
+.ec-sens-heatmap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.ec-sens-cell {
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  transition: transform 150ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ec-sens-cell:hover {
+  transform: translateY(-1px);
+}
+
+.ec-sens-cell.is-best {
+  outline: 2px solid var(--emerald);
+  outline-offset: -2px;
+}
+
+/* Responsive Mobile Ergonomics (<= 768px) */
+@media (max-width: 768px) {
+  .ec-cycle-donut-layout,
+  .ec-personal-deck,
+  .ec-bt-visual-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ec-alloc-flex {
+    grid-template-columns: 116px 1fr;
+  }
+
+  .ec-sector-row {
+    grid-template-columns: 24px 108px 1fr 54px;
+  }
+
+  .ec-sector-row .ec-sec-ma50-col {
+    display: none;
+  }
+
+  .ec-paper-scrub-strip {
+    padding: 8px 12px;
+    gap: 6px 12px;
+  }
+
+  .ec-regime-svg {
+    height: 204px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ec-floating-tooltip,
+  .ec-regime-group,
+  .ec-donut-arc,
+  .ec-month-cell,
+  .ec-chamber-fill,
+  .ec-view-btn {
+    transition: none !important;
+  }
+}
