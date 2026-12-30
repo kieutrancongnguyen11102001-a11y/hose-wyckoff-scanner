@@ -29,19 +29,19 @@
     const dark = isDarkTheme();
     return {
       dark,
-      emerald: dark ? "#30d158" : "#15803d",
-      emeraldSoft: dark ? "rgba(48, 209, 88, 0.24)" : "rgba(21, 128, 61, 0.18)",
-      blue: dark ? "#0a84ff" : "#0066cc",
-      blueSoft: dark ? "rgba(10, 132, 255, 0.24)" : "rgba(0, 102, 204, 0.17)",
-      amber: dark ? "#ff9f0a" : "#c76a00",
-      amberSoft: dark ? "rgba(255, 159, 10, 0.24)" : "rgba(199, 106, 0, 0.16)",
-      rose: dark ? "#ff453a" : "#c91d2e",
-      roseSoft: dark ? "rgba(255, 69, 58, 0.24)" : "rgba(201, 29, 46, 0.16)",
+      emerald: dark ? "#44d96b" : "#116b32",
+      emeraldSoft: dark ? "rgba(68, 217, 107, 0.24)" : "rgba(17, 107, 50, 0.18)",
+      blue: dark ? "#57abff" : "#0066cc",
+      blueSoft: dark ? "rgba(87, 171, 255, 0.24)" : "rgba(0, 102, 204, 0.17)",
+      amber: dark ? "#ffd426" : "#945200",
+      amberSoft: dark ? "rgba(255, 212, 38, 0.22)" : "rgba(148, 82, 0, 0.16)",
+      rose: dark ? "#ff6961" : "#b81828",
+      roseSoft: dark ? "rgba(255, 105, 97, 0.24)" : "rgba(184, 24, 40, 0.16)",
       purple: dark ? "#bf5af2" : "#5856d6",
-      neutral: dark ? "#98989f" : "#636368",
+      neutral: dark ? "#a4a4ab" : "#636368",
       text: dark ? "#f5f5f7" : "#1d1d1f",
-      textSub: dark ? "#c7c7cc" : "#424245",
-      textMuted: dark ? "#98989f" : "#636368",
+      textSub: dark ? "#d1d1d6" : "#424245",
+      textMuted: dark ? "#a4a4ab" : "#636368",
       grid: dark ? "rgba(255, 255, 255, 0.085)" : "rgba(29, 29, 31, 0.08)",
       zero: dark ? "rgba(255, 255, 255, 0.28)" : "rgba(29, 29, 31, 0.24)",
       surface: dark ? "#1c1c1e" : "#ffffff",
@@ -68,7 +68,7 @@
     const abs = Math.abs(n);
     if (abs >= 1e9) return `${(n / 1e9).toFixed(2)} tỷ`;
     if (abs >= 1e6) return `${(n / 1e6).toFixed(1)} tr`;
-    return `${Math.round(n).toLocaleString("vi-VN")} đ`;
+    return `${Math.round(n).toLocaleString("en-US")} đ`;
   }
 
   /* ==================== 1. SHARED SVG <DEFS> & FLOATING PORTAL CALLOUT ==================== */
@@ -205,6 +205,12 @@
         <strong>${esc(dStr)}</strong>
       </div>
       <div class="ec-scrub-metrics">
+        <div class="ec-scrub-item">
+          <span class="bot-dot dot-ai"></span>
+          <span class="ec-scrub-lbl">Bot AI:</span>
+          <strong class="mono ${aiRet >= 0 ? "pos" : "neg"}">${fmtPct(aiRet)}</strong>
+          <span class="ec-delta-pill ${aiAlpha >= 0 ? "is-pos" : "is-neg"}">α ${fmtPct(aiAlpha, 1)}</span>
+        </div>
         ${wRet !== null ? `
           <div class="ec-scrub-item">
             <span class="bot-dot dot-w1c"></span>
@@ -213,12 +219,6 @@
             <span class="ec-delta-pill ${wAlpha >= 0 ? "is-pos" : "is-neg"}">α ${fmtPct(wAlpha, 1)}</span>
           </div>
         ` : ""}
-        <div class="ec-scrub-item">
-          <span class="bot-dot dot-ai"></span>
-          <span class="ec-scrub-lbl">Bot AI:</span>
-          <strong class="mono ${aiRet >= 0 ? "pos" : "neg"}">${fmtPct(aiRet)}</strong>
-          <span class="ec-delta-pill ${aiAlpha >= 0 ? "is-pos" : "is-neg"}">α ${fmtPct(aiAlpha, 1)}</span>
-        </div>
         <div class="ec-scrub-item">
           <span class="ec-scrub-lbl">VN-Index:</span>
           <strong class="mono ${vRet >= 0 ? "pos" : "neg"}">${fmtPct(vRet)}</strong>
@@ -487,13 +487,13 @@
     });
     const maxPos = Math.max(8, ...vals.filter((v) => v > 0));
     const maxNeg = Math.max(8, ...vals.filter((v) => v < 0).map((v) => Math.abs(v)));
-    const topMax = Math.ceil((maxPos * 1.26) / 5) * 5;
-    const botMax = Math.ceil((maxNeg * 1.28) / 5) * 5;
+    const topMax = Math.ceil((maxPos * 1.16) / 5) * 5;
+    const botMax = Math.ceil((maxNeg * 1.24) / 5) * 5;
     const span = topMax + botMax;
 
-    const W = 484;
-    const H = 218;
-    const pad = { l: 42, r: 14, t: 20, b: 30 };
+    const W = 740;
+    const H = 320;
+    const pad = { l: 50, r: 18, t: 34, b: 36 };
     const plotW = W - pad.l - pad.r;
     const plotH = H - pad.t - pad.b;
     const yAt = (v) => pad.t + ((topMax - v) / span) * plotH;
@@ -506,18 +506,44 @@
     if (!ticks.includes(0)) ticks.push(0);
 
     const colW = plotW / groups.length;
-    const barW = w ? 18 : 22;
-    const gap = 5;
+    const barW = w ? 34 : 42;
+    const gap = 10;
 
-    const renderRect = (x, val, fillAttr, strokeCol, glowId) => {
-      const yVal = yAt(val);
-      const top = Math.min(yZero, yVal);
-      const h = Math.max(2.5, Math.abs(yVal - yZero));
-      const lblY = val >= 0 ? top - 5 : top + h + 12;
-      return `
-        <rect class="ec-regime-bar-rect" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="5" fill="${fillAttr}" stroke="${strokeCol}" stroke-width="1" ${glowId ? `filter="url(#${glowId})"` : ""}></rect>
-        <text x="${(x + barW / 2).toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="${strokeCol}" font-size="11" font-weight="650" class="mono">${val >= 0 ? "+" : ""}${val.toFixed(1)}%</text>
-      `;
+    const renderGroupBars = (startX, seriesItems) => {
+      const placed = seriesItems.map((it, idx) => {
+        const x = startX + idx * (barW + gap);
+        const yVal = yAt(it.val);
+        const top = Math.min(yZero, yVal);
+        const h = Math.max(3, Math.abs(yVal - yZero));
+        const baseLblY = it.val >= 0 ? top - 7 : top + h + 15;
+        return { ...it, x, top, h, lblY: baseLblY, baseLblY };
+      });
+      // Stagger adjacent bar labels vertically if both share sign and sit within 16px height
+      for (let i = 1; i < placed.length; i += 1) {
+        const prev = placed[i - 1];
+        const cur = placed[i];
+        if ((prev.val >= 0) === (cur.val >= 0) && Math.abs(cur.lblY - prev.lblY) < 16) {
+          if (cur.val >= 0) {
+            if (cur.val >= prev.val) cur.lblY = prev.lblY - 17;
+            else prev.lblY = cur.lblY - 17;
+          } else {
+            if (cur.val <= prev.val) cur.lblY = prev.lblY + 17;
+            else prev.lblY = cur.lblY + 17;
+          }
+        }
+      }
+      return placed.map((p) => {
+        const hasLeader = Math.abs(p.lblY - p.baseLblY) >= 8;
+        const cxBar = (p.x + barW / 2).toFixed(1);
+        const leaderSvg = hasLeader
+          ? `<line x1="${cxBar}" y1="${(p.val >= 0 ? p.top - 1 : p.top + p.h + 1).toFixed(1)}" x2="${cxBar}" y2="${(p.val >= 0 ? p.lblY + 3 : p.lblY - 10).toFixed(1)}" stroke="${p.strokeCol}" stroke-width="1" stroke-opacity="0.7"></line>`
+          : "";
+        return `
+          <rect class="ec-regime-bar-rect" x="${p.x.toFixed(1)}" y="${p.top.toFixed(1)}" width="${barW}" height="${p.h.toFixed(1)}" rx="6" fill="${p.fillAttr}" stroke="${p.strokeCol}" stroke-width="1.15" ${p.glowId ? `filter="url(#${p.glowId})"` : ""}></rect>
+          ${leaderSvg}
+          <text x="${cxBar}" y="${p.lblY.toFixed(1)}" text-anchor="middle" fill="${p.strokeCol}" font-size="12.5" font-weight="700" class="mono">${p.val >= 0 ? "+" : ""}${p.val.toFixed(1)}%</text>
+        `;
+      }).join("");
     };
 
     const badgeMap = {
@@ -534,30 +560,35 @@
             const y = yAt(tk).toFixed(1);
             const isZ = tk === 0;
             return `
-              <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="${isZ ? pal.zero : pal.grid}" stroke-width="${isZ ? 1.3 : 1}" ${isZ ? "" : 'stroke-dasharray="3 3"'}></line>
-              <text x="${pad.l - 6}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" fill="${pal.textMuted}" font-size="10.5" class="mono">${tk > 0 ? `+${tk}%` : `${tk}%`}</text>
+              <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="${isZ ? pal.zero : pal.grid}" stroke-width="${isZ ? 1.4 : 1}" ${isZ ? "" : 'stroke-dasharray="3 3"'}></line>
+              <text x="${pad.l - 7}" y="${(Number(y) + 4).toFixed(1)}" text-anchor="end" fill="${pal.textMuted}" font-size="12" class="mono">${tk > 0 ? `+${tk}%` : `${tk}%`}</text>
             `;
           }).join("")}
 
           <g class="ec-val-line" id="ec-regime-val-line">
-            <line id="ec-regime-vline-stroke" x1="${pad.l}" y1="${yZero}" x2="${W - pad.r}" y2="${yZero}" stroke="${pal.emerald}" stroke-width="1.2" stroke-dasharray="4 3"></line>
-            <rect id="ec-regime-vline-pill" x="${W - pad.r - 52}" y="${yZero - 9}" width="52" height="17" rx="5" fill="${pal.emerald}"></rect>
-            <text id="ec-regime-vline-txt" x="${W - pad.r - 26}" y="${yZero + 3}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700" class="mono">0.0%</text>
+            <line id="ec-regime-vline-stroke" x1="${pad.l}" y1="${yZero}" x2="${W - pad.r}" y2="${yZero}" stroke="${pal.emerald}" stroke-width="1.3" stroke-dasharray="4 3"></line>
+            <rect id="ec-regime-vline-pill" x="${W - pad.r - 58}" y="${yZero - 10}" width="58" height="20" rx="5" fill="${pal.emerald}"></rect>
+            <text id="ec-regime-vline-txt" x="${W - pad.r - 29}" y="${yZero + 4}" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700" class="mono">0.0%</text>
           </g>
 
           ${groups.map((g, gi) => {
             const cx = pad.l + gi * colW + colW / 2;
-            const nBars = g.w1c !== null ? 3 : 2;
+            const barList = [
+              { val: g.vni, fillAttr: "url(#ec-pat-hatch-amber)", strokeCol: pal.amber, glowId: "" },
+              { val: g.ai, fillAttr: "url(#ec-grad-blue)", strokeCol: pal.blue, glowId: "ec-glow-blue" },
+            ];
+            if (g.w1c !== null) {
+              barList.push({ val: g.w1c, fillAttr: "url(#ec-grad-emerald)", strokeCol: pal.emerald, glowId: "ec-glow-emerald" });
+            }
+            const nBars = barList.length;
             const totalBw = nBars * barW + (nBars - 1) * gap;
             const startX = cx - totalBw / 2;
             const leadVal = g.w1c !== null ? Math.max(g.w1c, g.ai) : g.ai;
             return `
               <g class="ec-regime-group" data-gidx="${gi}" data-lead="${leadVal.toFixed(2)}" data-y="${yAt(leadVal).toFixed(1)}">
-                <rect x="${(pad.l + gi * colW + 3).toFixed(1)}" y="${pad.t}" width="${(colW - 6).toFixed(1)}" height="${plotH}" rx="8" fill="transparent"></rect>
-                ${renderRect(startX, g.vni, "url(#ec-pat-hatch-amber)", pal.amber, "")}
-                ${renderRect(startX + barW + gap, g.ai, "url(#ec-grad-blue)", pal.blue, "ec-glow-blue")}
-                ${g.w1c !== null ? renderRect(startX + 2 * (barW + gap), g.w1c, "url(#ec-grad-emerald)", pal.emerald, "ec-glow-emerald") : ""}
-                <text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="${pal.textSub}" font-size="11.5" font-weight="650">${g.label}</text>
+                <rect x="${(pad.l + gi * colW + 4).toFixed(1)}" y="${pad.t}" width="${(colW - 8).toFixed(1)}" height="${plotH}" rx="8" fill="transparent"></rect>
+                ${renderGroupBars(startX, barList)}
+                <text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="${pal.textSub}" font-size="12.5" font-weight="700">${g.label}</text>
               </g>
             `;
           }).join("")}
@@ -815,7 +846,7 @@
     if (!radarBox) {
       radarBox = document.createElement("div");
       radarBox.id = "ec-rubric-radar-wrap";
-      radarBox.className = "ec-rubric-radar-wrap ec-plot-surface";
+      radarBox.className = "ec-rubric-radar-wrap";
       barsEl.insertAdjacentElement("beforebegin", radarBox);
     }
 
@@ -854,7 +885,7 @@
           const anchor = Math.abs(lx - cx) < 10 ? "middle" : (lx > cx ? "start" : "end");
           return `
             <circle class="ec-radar-vertex" data-axidx="${i}" cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="3.8" fill="${strokeCol}" stroke="${pal.surface}" stroke-width="1.6"></circle>
-            <text x="${lx.toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" text-anchor="${anchor}" fill="${pal.textSub}" font-size="10.5" font-weight="600">${esc(ax.short)}</text>
+            <text x="${lx.toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" text-anchor="${anchor}" fill="${pal.textSub}" font-size="11.5" font-weight="600">${esc(ax.short)}</text>
           `;
         }).join("")}
       </svg>
@@ -1012,25 +1043,25 @@
           </div>
           <div class="ec-cycle-legend-grid">
             ${segs.map((s, idx) => `
-              <div class="ec-cycle-stage-row" data-didx="${idx}" data-stage="${s.key}">
+              <div class="ec-cycle-stage-row" role="button" tabindex="0" data-didx="${idx}" data-stage="${s.key}">
                 <div>
                   <div style="font-weight:650;" class="${s.cls}">${esc(s.label)}</div>
-                  <div style="font-size:11.5px;color:var(--text-muted);">Bấm để mở danh sách lọc mã</div>
+                  <div style="font-size:12px;color:var(--text-muted);">Bấm để mở danh sách lọc mã</div>
                 </div>
                 <div style="text-align:right;" class="mono">
                   <strong style="font-size:14px;">${s.count} mã</strong>
-                  <div style="font-size:11.5px;color:var(--text-secondary);">${s.pct}%</div>
+                  <div style="font-size:12px;color:var(--text-secondary);">${s.pct}%</div>
                 </div>
               </div>
             `).join("")}
-            <div class="ec-cycle-stage-row" data-stage="STAGE_4_MARKDOWN" data-phase="Phase E">
+            <div class="ec-cycle-stage-row" role="button" tabindex="0" data-stage="STAGE_4_MARKDOWN" data-phase="Phase E">
               <div>
-                <div style="font-weight:650;" class="gdex-text">Watchlist Kiệt sức bán</div>
-                <div style="font-size:11.5px;color:var(--text-muted);">GĐ 4 cuối chu kỳ · Chờ tạo đáy</div>
+                <div style="font-weight:650;" class="gdex-text">Danh sách theo dõi Kiệt sức bán</div>
+                <div style="font-size:12px;color:var(--text-muted);">GĐ 4 cuối chu kỳ · Chờ tạo đáy</div>
               </div>
               <div style="text-align:right;" class="mono">
                 <strong style="font-size:14px;">${cb.late_watchlist_count || 0} mã</strong>
-                <div style="font-size:11.5px;color:var(--text-secondary);">Exhaustion &ge; 70</div>
+                <div style="font-size:12px;color:var(--text-secondary);">Điểm &ge; 70</div>
               </div>
             </div>
           </div>
@@ -1080,6 +1111,12 @@
           row.addEventListener("mouseleave", () => setHoverStage(-1));
         }
         row.addEventListener("click", () => jumpStage(row.dataset.stage, row.dataset.phase || ""));
+        row.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            jumpStage(row.dataset.stage, row.dataset.phase || "");
+          }
+        });
       });
     }
 
@@ -1171,15 +1208,22 @@
             <span>Thanh đặc = <strong>TB 20 phiên</strong> · Thanh vân gạch chéo = <strong>TB 60 phiên</strong></span>
             <span>Bấm vào ngành để lọc cổ phiếu</span>
           </div>
+          <div class="ec-sector-col-head" aria-hidden="true">
+            <span>#</span>
+            <span>Nhóm ngành ICB</span>
+            <span style="text-align:center;">Biên độ 20p / 60p</span>
+            <span style="text-align:right;">TB 20p</span>
+            <span class="ec-sec-ma50-col" style="text-align:right;" title="Tỷ lệ cổ phiếu nằm trên đường MA50">&gt;MA50</span>
+          </div>
           <div class="ec-sector-list">
             ${ov.sectors.map((s) => {
               const r20 = Number(s.avg_ret_20d || 0);
               const r60 = Number(s.avg_ret_60d || 0);
               const ma50 = Number(s.pct_above_ma50 || 0);
               return `
-                <div class="ec-sector-row" data-sector="${esc(s.sector)}" data-cnt="${s.stock_count}" data-r20="${r20}" data-r60="${r60}" data-ma50="${ma50}">
-                  <span class="mono" style="font-size:11.5px;color:var(--text-muted);">#${s.rank}</span>
-                  <strong style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.sector)}</strong>
+                <div class="ec-sector-row" role="button" tabindex="0" title="${esc(s.sector)} (${s.stock_count} mã)" data-sector="${esc(s.sector)}" data-cnt="${s.stock_count}" data-r20="${r20}" data-r60="${r60}" data-ma50="${ma50}">
+                  <span class="mono" style="font-size:12px;color:var(--text-muted);">#${s.rank}</span>
+                  <strong style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(s.sector)}">${esc(s.sector)}</strong>
                   <div class="ec-sec-bars-dual">
                     <span class="ec-sec-zero" style="left:50%;"></span>
                     <div class="ec-sec-bar-line">
@@ -1190,7 +1234,7 @@
                     </div>
                   </div>
                   <strong class="mono ${r20 >= 0 ? "pos" : "neg"}" style="font-size:12px;text-align:right;">${fmtPct(r20, 1)}</strong>
-                  <span class="mono ec-sec-ma50-col" style="font-size:11.5px;text-align:right;color:${ma50 >= 50 ? pal.emerald : pal.textMuted};">${ma50.toFixed(0)}%</span>
+                  <span class="mono ec-sec-ma50-col" style="font-size:12px;text-align:right;color:${ma50 >= 50 ? pal.emerald : pal.textMuted};">${ma50.toFixed(0)}%</span>
                 </div>
               `;
             }).join("")}
@@ -1223,6 +1267,12 @@
             if (sel) {
               sel.value = sec;
               sel.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+          });
+          row.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              row.click();
             }
           });
         });
@@ -1308,16 +1358,16 @@
     deck.innerHTML = `
       <div class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">Suất Vốn Thực Dynamic Cash-Slots (W1C-V7)</h2>
+          <h2 class="panel-title">Quản Trị 4 Slot Tĩnh Chống Nhiễu (W1C-OMEGA-V8+)</h2>
           <span class="badge ${isDowntrendDef ? "badge-warn" : "badge-pass"} mono">${isDowntrendDef ? `Phòng thủ · ${usedSlots.toFixed(2)}/1.00 suất GĐ4` : `${usedSlots.toFixed(2)} / ${maxPos}.00 suất`}</span>
         </div>
         <div class="panel-body">
           <div style="font-size:12px;color:var(--text-secondary);">Tính theo tỷ lệ vốn giải ngân thực tế (mỗi khoang = <strong>25% NAV</strong>), tự mở khóa phần vốn dư khi lệnh bị cắt trần ADTV.</div>
           <div class="ec-slot-chambers">
             ${chambers.map((c) => `
-              <div class="ec-chamber" style="${c.active ? "" : "opacity:0.42;"}" title="${c.active ? `Khoang ${c.idx} (25% NAV): Đã dùng ${c.curFill.toFixed(0)}%` : "Khoang tạm khóa do chế độ thị trường"}">
+              <div class="ec-chamber" style="${c.active ? "" : "opacity:0.48;"}" title="${c.active ? `Khoang ${c.idx} (25% NAV): Đã dùng ${c.curFill.toFixed(0)}%` : "Khoang tạm khóa do chế độ thị trường"}">
                 <div class="ec-chamber-fill ${c.isReleasing ? "is-releasing" : ""}" style="width:${c.curFill.toFixed(1)}%;"></div>
-                <span class="ec-chamber-lbl mono">${esc(c.lbl)}</span>
+                <span class="ec-chamber-lbl mono"><span class="ec-chamber-lbl-pill">${esc(c.lbl)}</span></span>
               </div>
             `).join("")}
           </div>
@@ -1348,7 +1398,7 @@
               </svg>
               <div class="ec-donut-center" style="padding:12px;">
                 <div class="ec-donut-center-val mono" style="font-size:15px;">${nav > 0 ? `${(100 - (cash / totalBase) * 100).toFixed(0)}%` : "0%"}</div>
-                <div class="ec-donut-center-lbl" style="font-size:10.5px;">Tỷ trọng CP</div>
+                <div class="ec-donut-center-lbl" style="font-size:11.5px;">Tỷ trọng CP</div>
               </div>
             </div>
             <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;">
@@ -1498,7 +1548,7 @@
               const wPct = Math.min(100, (wr / maxWr) * 100);
               const barStyle = isCtrl
                 ? `width:${wPct.toFixed(1)}%;background:repeating-linear-gradient(-45deg,${pal.neutral},${pal.neutral} 2px,transparent 2px,transparent 4.5px);border:1px solid ${pal.neutral};`
-                : `width:${wPct.toFixed(1)}%;background:${isHigh ? pal.emerald : pal.blue};`;
+                : `width:${wPct.toFixed(1)}%;background:${isHigh ? pal.blue : pal.emerald};`;
               return `
                 <div>
                   <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:4px;">
@@ -1520,15 +1570,16 @@
             ${hRows.map((r) => {
               const g = String(r.group || "");
               const isCtrl = g.includes("CONTROL") || g.includes("50");
+              const isHigh = g.includes("80");
               const hit = Number(r.breakout_success_pct || 0);
               const barStyle = isCtrl
                 ? `width:${Math.min(100, hit).toFixed(1)}%;background:repeating-linear-gradient(-45deg,${pal.neutral},${pal.neutral} 2px,transparent 2px,transparent 4.5px);border:1px solid ${pal.neutral};`
-                : `width:${Math.min(100, hit).toFixed(1)}%;background:${pal.emerald};`;
+                : `width:${Math.min(100, hit).toFixed(1)}%;background:${isHigh ? pal.blue : pal.emerald};`;
               return `
                 <div>
                   <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
                     <strong>${esc(g.replace("ALL_QUALIFIED_65+", "Đạt chuẩn (≥ 65đ)").replace("HIGH_80+", "Điểm cao (≥ 80đ)").replace("CONTROL_<50", "Đối chứng (< 50đ)"))}</strong>
-                    <strong class="mono ${isCtrl ? "" : "pos"}">${hit.toFixed(1)}% chạm Target</strong>
+                    <strong class="mono ${isCtrl ? "" : (isHigh ? "accent-text" : "pos")}">${hit.toFixed(1)}% chạm Target</strong>
                   </div>
                   <div class="bar-track" style="height:9px;"><div class="bar-fill" style="${barStyle}"></div></div>
                 </div>

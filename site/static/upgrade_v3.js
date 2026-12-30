@@ -71,13 +71,14 @@
     let radarSub = `Ngành dẫn đầu: ${(ov.sectors && ov.sectors[0]) ? ov.sectors[0].sector + " (" + fmtSign(ov.sectors[0].avg_ret_20d) + ")" : "--"}`;
     if (radar.available && deriv.close) {
       const bSign = deriv.basis_pts >= 0 ? "+" : "";
-      radarMain = `${deriv.contract}: ${deriv.close} (Basis ${bSign}${deriv.basis_pts}đ) · OI ${Number(deriv.open_interest || 0).toLocaleString("vi-VN")}`;
+      radarMain = `${deriv.contract}: ${deriv.close} (Basis ${bSign}${deriv.basis_pts}đ) · OI ${Number(deriv.open_interest || 0).toLocaleString("en-US")}`;
       radarSub = `McClellan ${fmtSign(radar.mcclellan_osc, 1, "")} · Mid vs VN30 ${fmtSign(radar.vnmid_vs_vn30_20d_pct)} · PS/CS ${deriv.deriv_to_spot_ratio}x`;
     }
 
+    const regimeViTag = effReg === "UPTREND" ? "Thuận xu hướng" : (effReg === "DOWNTREND" ? "Phòng thủ vốn" : "Chọn lọc chặt");
     box.innerHTML = `
       <div class="tb-cell">
-        <div class="tb-head"><span>Tỷ trọng Khuyến nghị</span><span class="badge ${regBadgeClass(effReg)}">${effReg}</span></div>
+        <div class="tb-head"><span>Tỷ trọng Khuyến nghị</span><span class="badge ${regBadgeClass(effReg)}">${regimeViTag}</span></div>
         <div class="tb-main">${regShortVi(effReg)}</div>
         <div class="tb-sub">Trần giải ngân: <strong>${maxPct}% NAV (${maxSlots} vị thế)</strong>${gate.gate_summary_vi ? " · " + escHtml(gate.gate_summary_vi) : ""}</div>
       </div>
@@ -140,11 +141,14 @@
     const fmtIdxCell = (code, title) => {
       const it = idx[code];
       if (!it) return "";
+      const gtgdHtml = Number(it.nm_value_bn || 0) > 0
+        ? `GTGD ${Number(it.nm_value_bn).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} tỷ`
+        : `<span style="color:var(--text-muted);" title="Nguồn dữ liệu không trả thanh khoản khớp lệnh riêng cho chỉ số này">GTGD: Chưa có dữ liệu</span>`;
       return `
         <div class="radar-cell">
           <div class="radar-tile-lbl">${title} (${code})</div>
-          <div class="radar-tile-val mono">${fmtNum(it.close, 2)} <span class="${it.ret_1d_pct >= 0 ? "pos" : "neg"}">${fmtSign(it.ret_1d_pct)}</span></div>
-          <div class="radar-tile-sub mono">20p: <span class="${it.ret_20d_pct >= 0 ? "pos" : "neg"}">${fmtSign(it.ret_20d_pct)}</span> · GTGD ${it.nm_value_bn} tỷ</div>
+          <div class="radar-tile-val mono">${Number(it.close || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span class="${it.ret_1d_pct >= 0 ? "pos" : "neg"}">${fmtSign(it.ret_1d_pct)}</span></div>
+          <div class="radar-tile-sub mono">20p: <span class="${it.ret_20d_pct >= 0 ? "pos" : "neg"}">${fmtSign(it.ret_20d_pct)}</span> · ${gtgdHtml}</div>
         </div>
       `;
     };
@@ -153,13 +157,13 @@
       <div class="radar-matrix">
         <div class="radar-cell">
           <div class="radar-tile-lbl">Phái sinh (${d.contract || "VN30F1M"})</div>
-          <div class="radar-tile-val mono">${d.close ?? "--"} <span class="${(d.basis_pts || 0) >= 0 ? "pos" : "gold-text"}">Basis ${fmtSign(d.basis_pts, 1, "đ")}</span></div>
-          <div class="radar-tile-sub mono">OI ${Number(d.open_interest || 0).toLocaleString("vi-VN")} (Z=${d.oi_z20}) · PS/CS ${d.deriv_to_spot_ratio}x</div>
+          <div class="radar-tile-val mono">${d.close != null ? Number(d.close).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "--"} <span class="${(d.basis_pts || 0) >= 0 ? "pos" : "gold-text"}"><abbr class="q-term" tabindex="0" title="Chênh lệch VN30F1M trừ VN30 cơ sở">Basis</abbr> ${fmtSign(d.basis_pts, 1, "đ")}</span></div>
+          <div class="radar-tile-sub mono"><abbr class="q-term" tabindex="0" title="Hợp đồng mở qua đêm (Open Interest) và điểm chuẩn hóa Z-score 20 phiên">OI</abbr> ${Number(d.open_interest || 0).toLocaleString("en-US")} (Z=${d.oi_z20}) · <abbr class="q-term" tabindex="0" title="Tỷ lệ thanh khoản Phái sinh / Cơ sở VN30">PS/CS</abbr> ${d.deriv_to_spot_ratio}x</div>
         </div>
         <div class="radar-cell">
-          <div class="radar-tile-lbl">Dao động McClellan (HOSE+HNX)</div>
+          <div class="radar-tile-lbl">Dao động <abbr class="q-term" tabindex="0" title="Chỉ báo xung lượng độ rộng thị trường dựa trên chênh lệch mã tăng/giảm">McClellan</abbr> (HOSE+HNX)</div>
           <div class="radar-tile-val mono ${r.mcclellan_osc >= 0 ? "pos" : "neg"}">${fmtSign(r.mcclellan_osc, 2, "")}</div>
-          <div class="radar-tile-sub">EMA10 A/D: <strong>${r.broad_ad_ema10_pct}%</strong> · Ngành &gt;MA20: <strong>${r.icb2_pct_above_ma20}%</strong></div>
+          <div class="radar-tile-sub"><abbr class="q-term" tabindex="0" title="Trung bình động 10 phiên tỷ lệ mã tăng ròng">EMA10 A/D</abbr>: <strong>${r.broad_ad_ema10_pct}%</strong> · Ngành &gt;MA20: <strong>${r.icb2_pct_above_ma20}%</strong></div>
         </div>
         <div class="radar-cell">
           <div class="radar-tile-lbl">Xoay trục Vốn hóa &amp; Thỏa thuận</div>
@@ -191,7 +195,7 @@
     const row = (k, v, cls = "mono") => `<div class="kv-row"><span class="k">${k}</span><span class="v ${cls}">${v}</span></div>`;
     const capTier = f.market_cap_bn >= 25000 ? "LargeCap" : (f.market_cap_bn >= 5000 ? "MidCap" : "SmallCap");
     kv.innerHTML = [
-      row("Vốn hóa thị trường", f.market_cap_bn ? `${Number(f.market_cap_bn).toLocaleString("vi-VN")} tỷ (${capTier})` : "--"),
+      row("Vốn hóa thị trường", f.market_cap_bn ? `${Number(f.market_cap_bn).toLocaleString("en-US", { maximumFractionDigits: 1 })} tỷ (${capTier})` : "--"),
       row("Tỷ lệ Free-Float", f.free_float_pct !== null && f.free_float_pct !== undefined ? `${f.free_float_pct}%` : "--"),
       row("Vòng quay Free-Float (20p)", f.ff_turnover_20d_pct !== null && f.ff_turnover_20d_pct !== undefined ? `${f.ff_turnover_20d_pct}% ${f.ff_turnover_20d_pct > 35 ? "(Nóng)" : "(Cung chặt)"}` : "--", `mono ${f.ff_turnover_20d_pct > 35 ? "warn" : "pos"}`),
       row("P/E · P/B", `${f.pe ?? "Âm"}x · ${f.pb ?? "--"}x`),
@@ -305,9 +309,14 @@
           searchInp.select();
         }
       } else if (ev.key === "Escape") {
+        const confirmModal = document.getElementById("confirm-modal-backdrop");
+        if (confirmModal && confirmModal.style.display !== "none") {
+          document.getElementById("btn-confirm-cancel")?.click();
+          return;
+        }
         const modal = document.getElementById("guide-modal-backdrop");
         if (modal && modal.style.display !== "none") {
-          modal.style.display = "none";
+          closeGuideModal();
           return;
         }
         const opsMenu = document.getElementById("ops-menu");
@@ -396,13 +405,13 @@
         ? `<thead><tr><th>Mã</th><th>SL</th><th>Giá vốn</th><th>Hiện tại</th><th>Lãi/Lỗ</th><th>Khuyến nghị</th><th>Chi tiết</th></tr></thead>
            <tbody>${posResults.map((p) => `
              <tr>
-               <td class="mono"><strong>${p.sym}</strong></td>
+               <td class="mono"><strong>${escHtml(p.sym)}</strong></td>
                <td class="mono">${p.sh.toLocaleString("vi-VN")}</td>
-               <td class="mono">${p.buyPx.toFixed(2)}</td>
-               <td class="mono">${p.curPx.toFixed(2)}</td>
+               <td class="mono">${fmtNum(p.buyPx, 2)}</td>
+               <td class="mono">${fmtNum(p.curPx, 2)}</td>
                <td class="mono ${p.pnlPct >= 0 ? "pos" : "neg"}">${fmtSign(p.pnlPct, 2)}</td>
-               <td><span class="badge ${p.actCls}">${p.act}</span></td>
-               <td class="cell-note">${p.note}</td>
+               <td><span class="badge ${p.actCls}">${escHtml(p.act)}</span></td>
+               <td class="cell-note">${escHtml(p.note)}</td>
              </tr>`).join("")}</tbody>`
         : `<tbody><tr><td class="cell-note" style="padding:16px;text-align:center;">Nhập mã cổ phiếu bên trái và bấm "Lưu &amp; Chạy ATC".</td></tr></tbody>`;
     }
@@ -421,12 +430,12 @@
              const sl = Number(b.stop_loss) > 0 ? fmtNum(b.stop_loss, 2) : (px * 0.925).toFixed(2);
              const tp = Number(b.target) > 0 ? fmtNum(b.target, 2) : (b.entry_kind === "leader" || b.target === 0 ? "MA50/Trail" : (px * 1.10).toFixed(2));
              return `<tr>
-               <td class="mono"><strong class="pos">${b.code}</strong></td>
-               <td>${b.sector || ""}</td>
+               <td class="mono"><strong class="pos">${escHtml(b.code)}</strong></td>
+               <td>${escHtml(b.sector || "")}</td>
                <td class="mono">${fmtNum(px, 2)}</td>
                <td class="mono"><span class="score-pill score-high">${fmtNum(b.score ?? b.score_total, 1)}</span></td>
                <td class="mono">${sh.toLocaleString("vi-VN")} cp (~${((sh * px * 1000) / 1e6).toFixed(1)} tr)</td>
-               <td class="mono"><span class="neg">${sl}</span> / <span class="pos">${tp}</span></td>
+               <td class="mono"><span class="neg">${escHtml(sl)}</span> / <span class="pos">${escHtml(tp)}</span></td>
              </tr>`;
            }).join("")}</tbody>`
         : `<tbody><tr><td class="cell-note" style="padding:16px;text-align:center;">Chưa có ứng viên MUA mới phiên hôm nay.</td></tr></tbody>`;
@@ -497,14 +506,41 @@
     }
 
     const modal = document.getElementById("guide-modal-backdrop");
-    document.getElementById("btn-open-guide")?.addEventListener("click", () => {
-      if (modal) modal.style.display = "flex";
-    });
-    document.getElementById("btn-close-guide")?.addEventListener("click", () => {
-      if (modal) modal.style.display = "none";
-    });
+    let guideReturnFocus = null;
+    const openGuideModal = () => {
+      if (!modal) return;
+      guideReturnFocus = document.activeElement;
+      modal.style.display = "flex";
+      setTimeout(() => document.getElementById("btn-close-guide")?.focus(), 15);
+    };
+    const closeGuideModal = () => {
+      if (!modal) return;
+      modal.style.display = "none";
+      if (guideReturnFocus && typeof guideReturnFocus.focus === "function") {
+        try { guideReturnFocus.focus(); } catch (_) {}
+        guideReturnFocus = null;
+      }
+    };
+    window.closeGuideModal = closeGuideModal;
+    document.getElementById("btn-open-guide")?.addEventListener("click", openGuideModal);
+    document.getElementById("btn-close-guide")?.addEventListener("click", closeGuideModal);
     modal?.addEventListener("click", (ev) => {
-      if (ev.target === modal) modal.style.display = "none";
+      if (ev.target === modal) closeGuideModal();
+    });
+    modal?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Tab") {
+        const focusables = Array.from(modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
+      }
     });
 
     document.getElementById("btn-add-to-personal")?.addEventListener("click", async () => {
@@ -561,17 +597,35 @@
         if (ev.target.closest(".w1c-del-row")) setTimeout(() => runStaticModePersonalW1c(), 0);
       });
       ["btn-w1c-deposit", "btn-w1c-withdraw", "btn-w1c-set-cash"].forEach((id) => {
-        document.getElementById(id)?.addEventListener("click", (ev) => {
+        document.getElementById(id)?.addEventListener("click", async (ev) => {
           ev.stopImmediatePropagation();
           const tr = parseFloat(document.getElementById("w1c-cf-amount-tr")?.value || "0") || 0;
+          if (tr <= 0 && id !== "btn-w1c-set-cash") {
+            showToast("Vui lòng nhập số tiền hợp lệ (> 0 triệu VND).", { type: "error" });
+            return;
+          }
           const cashKey = "wq_personal_static_cash_vnd";
           let cur = Number(localStorage.getItem(cashKey) || "100000000");
-          if (id === "btn-w1c-deposit") cur += Math.round(tr * 1e6);
-          else if (id === "btn-w1c-withdraw") cur = Math.max(0, cur - Math.round(tr * 1e6));
-          else cur = Math.max(0, Math.round(tr * 1e6));
+          const amountVnd = Math.max(0, Math.round(tr * 1e6));
+          if (typeof askConfirmModal === "function" && (id === "btn-w1c-set-cash" || id === "btn-w1c-withdraw")) {
+            const curFmt = cur.toLocaleString("en-US");
+            const amtFmt = amountVnd.toLocaleString("en-US");
+            const ok = await askConfirmModal({
+              title: id === "btn-w1c-set-cash" ? "Xác nhận ghi đè số dư tiền mặt" : "Xác nhận rút tiền mặt",
+              html: id === "btn-w1c-set-cash"
+                ? `Thao tác này sẽ ghi đè số dư tiền mặt hiện tại (<strong>${curFmt} đ</strong>) thành <strong>${amtFmt} đ</strong>.`
+                : `Rút <strong>${amtFmt} đ</strong> khỏi số dư tiền mặt hiện tại (<strong>${curFmt} đ</strong>)?`,
+              confirmText: id === "btn-w1c-set-cash" ? "Đặt lại số dư" : "Xác nhận rút",
+              danger: id === "btn-w1c-set-cash",
+            });
+            if (!ok) return;
+          }
+          if (id === "btn-w1c-deposit") cur += amountVnd;
+          else if (id === "btn-w1c-withdraw") cur = Math.max(0, cur - amountVnd);
+          else cur = amountVnd;
           localStorage.setItem(cashKey, String(cur));
           runStaticModePersonalW1c();
-          showToast(`Số dư tiền mặt trình duyệt: ${(cur / 1e6).toFixed(1)} triệu đ`);
+          showToast(`Số dư tiền mặt trình duyệt: ${(cur / 1e6).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} triệu đ`);
         }, true);
       });
     }

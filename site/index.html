@@ -3,28 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta http-equiv="Pragma" content="no-cache" />
-  <meta http-equiv="Expires" content="0" />
+  <meta name="theme-color" content="#0066cc" />
   <title>HOSE Stocks &middot; HOSE Wyckoff Quant Terminal</title>
+  <link rel="manifest" href="./static/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230066cc'/%3E%3Cpolyline points='5 21 12 14 17.5 18.5 27 9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolyline points='21 9 27 9 27 15' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <script>
     (function () {
       try {
         var qsT = new URLSearchParams(window.location.search).get("theme");
         var saved = localStorage.getItem("wq_apple_theme");
-        var t = (qsT === "light" || qsT === "dark") ? qsT : (saved === "light" || saved === "dark" ? saved : "light");
+        var osDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var t = (qsT === "light" || qsT === "dark")
+          ? qsT
+          : (saved === "light" || saved === "dark" ? saved : (osDark ? "dark" : "light"));
         document.documentElement.setAttribute("data-theme", t);
       } catch (_) {
         document.documentElement.setAttribute("data-theme", "light");
       }
     })();
   </script>
-  <link rel="stylesheet" href="./static/fonts/fonts.css?v=20261229083253" />
-  <link rel="stylesheet" href="./static/fonts/inter.css?v=20261229083253" />
-  <link rel="stylesheet" href="./static/styles.css?v=20261229083253" />
-  <link rel="stylesheet" href="./static/design_dev_theme.css?v=20261229083253" />
-  <link rel="stylesheet" href="./static/evil_charts.css?v=20261229083253" />
-  <script src="./static/lightweight-charts.js?v=20261229083253"></script>
+  <link rel="stylesheet" href="./static/fonts/fonts.css?v=20261230065112" />
+  <link rel="stylesheet" href="./static/fonts/inter.css?v=20261230065112" />
+  <link rel="stylesheet" href="./static/styles.css?v=20261230065112" />
+  <link rel="stylesheet" href="./static/design_dev_theme.css?v=20261230065112" />
+  <link rel="stylesheet" href="./static/evil_charts.css?v=20261230065112" />
 </head>
 <body>
   <header class="topbar">
@@ -39,38 +41,38 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">HOSE Stocks</h1>
-            <span class="dd-proto-tag" title="Hệ thống Phân tích Định lượng Chu kỳ Wyckoff Sàn HOSE">Wyckoff</span>
+            <span class="dd-proto-tag" title="Kiến trúc 2 Tầng: OMEGA_PHASE_V2.1 &amp; OMEGA_SCORE_V2.1_ULTIMATE + Lõi Bot OMEGA-V8+ / AI V8.5">OMEGA V2.1</span>
           </div>
           <div class="brand-sub sr-only" id="data-source-sub">HOSE Quant Terminal</div>
         </div>
       </div>
 
-      <nav class="nav-tabs apple-seg-nav" id="apple-main-nav" aria-label="Điều hướng chính">
+      <nav class="nav-tabs apple-seg-nav" id="apple-main-nav" role="tablist" aria-label="Điều hướng chính">
         <span class="apple-nav-glider" id="apple-nav-glider" aria-hidden="true"></span>
-        <button class="tab-btn active" data-tab="screener" type="button">
+        <button class="tab-btn active" data-tab="screener" id="nav-tab-screener" role="tab" aria-selected="true" aria-controls="tab-screener" type="button">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
           <span class="tab-label-desktop">Sàng lọc</span>
           <span class="tab-label-mobile">Sàng lọc</span>
         </button>
-        <button class="tab-btn" data-tab="market" type="button">
+        <button class="tab-btn" data-tab="market" id="nav-tab-market" role="tab" aria-selected="false" aria-controls="tab-market" type="button">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="10" width="4" height="10"/><rect x="10" y="6" width="4" height="14"/><rect x="17" y="3" width="4" height="17"/></svg>
           <span class="tab-label-desktop">Thị trường</span>
           <span class="tab-label-mobile">Thị trường</span>
         </button>
-        <button class="tab-btn" data-tab="backtest" type="button">
+        <button class="tab-btn" data-tab="backtest" id="nav-tab-backtest" role="tab" aria-selected="false" aria-controls="tab-backtest" type="button">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
           <span class="tab-label-desktop">Kiểm định OOS</span>
           <span class="tab-label-mobile">Kiểm định</span>
         </button>
-        <button class="tab-btn" data-tab="paper" type="button">
+        <button class="tab-btn" data-tab="paper" id="nav-tab-paper" role="tab" aria-selected="false" aria-controls="tab-paper" type="button">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 14l3-3 3 2 4-5"/></svg>
           <span class="tab-label-desktop">2 Bot Thực chiến</span>
           <span class="tab-label-mobile">2 Bot</span>
         </button>
-        <button class="tab-btn" data-tab="w1c-advise" type="button">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg>
+        <button class="tab-btn" data-tab="w1c-advise" id="nav-tab-w1c-advise" role="tab" aria-selected="false" aria-controls="tab-w1c-advise" type="button">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           <span class="tab-label-desktop">Danh mục</span>
-          <span class="tab-label-mobile">Cá nhân</span>
+          <span class="tab-label-mobile">Danh mục</span>
         </button>
       </nav>
 
@@ -78,24 +80,24 @@
         <div class="search-box">
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input type="text" id="global-ticker-search" aria-label="Tìm mã cổ phiếu HOSE" placeholder="Tìm mã..." list="hose-tickers-datalist" />
-          <button type="button" class="dd-kbd-hint" id="dd-kbd-hint" title="Mở Spotlight tìm nhanh (Ctrl+K)">&#8984;K</button>
+          <button type="button" class="dd-kbd-hint" id="dd-kbd-hint" aria-label="Mở Spotlight tìm nhanh (Ctrl+K)" title="Mở Spotlight tìm nhanh (Ctrl+K)">&#8984;K</button>
           <datalist id="hose-tickers-datalist"></datalist>
         </div>
-        <button class="btn live-pill" id="live-hose-pill" type="button" title="Trạng thái bảng giá trực tiếp SSI iBoard">
-          <span class="live-dot"></span><span>LIVE</span>
+        <button class="btn live-pill" id="live-hose-pill" type="button" aria-label="Trạng thái phiên giao dịch HOSE" title="Trạng thái bảng giá trực tiếp SSI iBoard">
+          <span class="live-dot" aria-hidden="true"></span><span>LIVE</span>
         </button>
-        <button class="btn btn-subtle" id="btn-theme-toggle" type="button" title="Chuyển giao diện Sáng / Tối">
+        <button class="btn btn-subtle" id="btn-theme-toggle" type="button" aria-label="Chuyển giao diện Sáng hoặc Tối" title="Chuyển giao diện Sáng / Tối">
           <svg class="ui-icon" id="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/></svg>
           <svg class="ui-icon" id="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true" style="display:none;"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
           <span id="theme-toggle-label">Tối</span>
         </button>
-        <button class="btn btn-subtle" id="btn-open-guide" type="button" title="Cẩm nang chu kỳ Wyckoff &amp; quy tắc giao dịch">
+        <button class="btn btn-subtle" id="btn-open-guide" type="button" aria-label="Mở cẩm nang chu kỳ Wyckoff và phím tắt" title="Cẩm nang chu kỳ Wyckoff &amp; quy tắc giao dịch">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.9.4-1 1-1 1.7M12 17h.01"/></svg>
           <span>Cẩm nang</span>
         </button>
         <span id="static-mode-badge" class="badge badge-info" style="display:none;">Bản tĩnh</span>
         <div class="ops-dropdown" id="ops-dropdown">
-          <button class="btn btn-primary" id="btn-ops-toggle" type="button" aria-haspopup="true" aria-expanded="false">
+          <button class="btn btn-primary" id="btn-ops-toggle" type="button" aria-label="Dữ liệu, quét sàn và xuất CSV" title="Quét dữ liệu sàn HOSE &amp; Xuất CSV" aria-haspopup="true" aria-expanded="false">
             <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             <span>Dữ liệu &amp; CSV</span>
           </button>
@@ -127,7 +129,7 @@
 
   <main class="container">
     <!-- TAB 1: SCREENER & WYCKOFF WORKBENCH -->
-    <section class="tab-pane active" id="tab-screener">
+    <section class="tab-pane active" id="tab-screener" role="tabpanel" aria-labelledby="nav-tab-screener">
       <!-- APPLE BENTO OVERVIEW DECK (3 FLOATING WIDGETS + CYCLE HEALTH BAR) -->
       <div class="command-overview-panel apple-bento-deck">
         <div class="trader-briefing-bar" id="trader-briefing-bar"></div>
@@ -193,21 +195,22 @@
             <h2 class="panel-title">Bảng Sàng lọc HOSE (<span id="table-count" class="mono">0</span>)</h2>
             <div class="filter-toggles">
               <label class="chk-pill"><input type="checkbox" id="chk-top15-only" checked /> <span>Top 15</span></label>
-              <label class="chk-pill"><input type="checkbox" id="chk-include-disq" /> <span>Cả mã loại</span></label>
+              <label class="chk-pill chk-disq-desktop"><input type="checkbox" id="chk-include-disq" /> <span>Cả mã loại</span></label>
+              <button class="btn btn-sm btn-reset-filters" id="btn-reset-filters" type="button" style="display:none;" title="Đặt lại toàn bộ bộ lọc về mặc định">Đặt lại</button>
             </div>
           </div>
 
           <div class="filter-bar">
             <div class="chip-row" id="stage-chips">
               <button class="chip" type="button" data-stage="">Tất cả</button>
-              <button class="chip active" type="button" data-stage="STAGE_1_ACCUMULATION">GĐ 1 Tích lũy</button>
-              <button class="chip" type="button" data-stage="STAGE_2_MARKUP">GĐ 2 Đẩy giá</button>
-              <button class="chip" type="button" data-stage="STAGE_3_DISTRIBUTION">GĐ 3 Phân phối</button>
-              <button class="chip" type="button" data-stage="STAGE_4_MARKDOWN">GĐ 4 Đè giá</button>
+              <button class="chip active" type="button" data-stage="STAGE_1_ACCUMULATION"><span class="st-full">GĐ 1 Tích lũy</span><span class="st-short">GĐ 1 · TL</span></button>
+              <button class="chip" type="button" data-stage="STAGE_2_MARKUP"><span class="st-full">GĐ 2 Đẩy giá</span><span class="st-short">GĐ 2 · Đẩy</span></button>
+              <button class="chip" type="button" data-stage="STAGE_3_DISTRIBUTION"><span class="st-full">GĐ 3 Phân phối</span><span class="st-short">GĐ 3 · PP</span></button>
+              <button class="chip" type="button" data-stage="STAGE_4_MARKDOWN"><span class="st-full">GĐ 4 Đè giá</span><span class="st-short">GĐ 4 · Đè</span></button>
             </div>
             <div class="select-row">
               <select id="filter-phase" aria-label="Lọc theo Phase Wyckoff">
-                <option value="">Tất cả Phase (A–E)</option>
+                <option value="">Tất cả Phase</option>
                 <option value="Phase A">Phase A</option>
                 <option value="Phase B">Phase B</option>
                 <option value="Phase C">Phase C</option>
@@ -218,28 +221,37 @@
                 <option value="">Tất cả ngành</option>
               </select>
               <label class="inline-field"><span>Điểm &ge;</span>
-                <input type="number" id="filter-min-score" value="0" min="0" max="100" step="5" />
+                <input type="number" lang="en" id="filter-min-score" aria-label="Điểm tối thiểu" value="0" min="0" max="100" step="5" />
               </label>
               <input type="text" id="filter-search" aria-label="Lọc nhanh mã cổ phiếu" placeholder="Lọc mã..." />
+              <label class="chk-pill chk-disq-mobile"><input type="checkbox" id="chk-include-disq-mobile" /> <span>Cả mã bị loại</span></label>
             </div>
           </div>
 
           <div class="table-wrap">
-            <table>
+            <table id="screener-main-table">
               <thead>
                 <tr>
-                  <th>Mã</th>
-                  <th>Giá</th>
-                  <th>1D%</th>
-                  <th>GĐ</th>
-                  <th>Phase</th>
-                  <th>Điểm</th>
-                  <th>Nền</th>
-                  <th>Cách KC</th>
-                  <th>KL/TB20</th>
+                  <th data-sort-col="code" aria-sort="none"><button type="button" class="th-sort-btn">Mã <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="price" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">Giá <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="chg1d" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">1D% <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="stage" aria-sort="none" class="col-gd"><button type="button" class="th-sort-btn">GĐ <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="phase" aria-sort="none"><button type="button" class="th-sort-btn">Phase <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="score" aria-sort="none" class="num-col" title="Điểm Xếp hạng Cấu trúc OMEGA V2.1 × AI Đồng thuận (Tầng 1)"><button type="button" class="th-sort-btn">Điểm V2.1 <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="bot_score" aria-sort="none" class="num-col" title="Điểm Kích Nổ Nhanh Lõi Bot W1c OMEGA-V8+ (Tầng 2)"><button type="button" class="th-sort-btn">Bot V8+ <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="box" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">Nền <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="dist" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">Cách KC <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="vol" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">KL/TB20 <span class="sort-ind" aria-hidden="true"></span></button></th>
                 </tr>
               </thead>
-              <tbody id="screener-tbody"></tbody>
+              <tbody id="screener-tbody">
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
+              </tbody>
             </table>
           </div>
           <div id="mobile-stock-cards" class="mobile-cards-list"></div>
@@ -256,6 +268,7 @@
                 <span id="det-cycle-badge" class="badge">--</span>
                 <span id="det-phase-badge" class="badge">--</span>
                 <span id="det-prebo-badge" class="badge badge-pass" style="display:none;">PRE-BREAKOUT</span>
+                <span id="det-weekly-badge" class="badge" style="display:none;"></span>
                 <span id="det-admin-badge" class="badge badge-fail" style="display:none;"></span>
               </div>
               <div class="stock-hero-sub" id="det-name-sector">--</div>
@@ -270,6 +283,7 @@
               <div class="stock-hero-score">
                 <div class="hero-score-lbl" id="det-score-label">Điểm GĐ</div>
                 <div class="hero-score-val mono" id="det-score">--</div>
+                <div class="hero-price-sub mono" id="det-score-sub" style="font-size:11px;line-height:1.45;margin-top:2px;"></div>
               </div>
             </div>
           </div>
@@ -298,7 +312,10 @@
           </div>
 
           <div class="chart-stack">
-            <div class="main-chart-wrap" id="main-chart-wrap">
+            <div class="main-chart-wrap is-chart-loading" id="main-chart-wrap">
+              <div class="chart-skeleton-overlay" id="chart-skeleton-overlay" aria-hidden="true">
+                <div class="skel-chart-title">Đang nạp biểu đồ Wyckoff 5 Phase…</div>
+              </div>
               <div id="main-chart"></div>
               <canvas id="phase-overlay-canvas" class="overlay-canvas"></canvas>
             </div>
@@ -394,7 +411,7 @@
     </section>
 
     <!-- TAB 2: MARKET CONTEXT, DERIVATIVES RADAR & SECTORS -->
-    <section class="tab-pane" id="tab-market">
+    <section class="tab-pane" id="tab-market" role="tabpanel" aria-labelledby="nav-tab-market">
       <div class="kpi-grid" id="mkt-kpis"></div>
 
       <div class="panel block-gap" id="mkt-radar-panel" style="display:none;">
@@ -444,7 +461,7 @@
     </section>
 
     <!-- TAB 3: OUT-OF-SAMPLE BACKTEST -->
-    <section class="tab-pane" id="tab-backtest">
+    <section class="tab-pane" id="tab-backtest" role="tabpanel" aria-labelledby="nav-tab-backtest">
       <div class="panel block-gap">
         <div class="panel-header">
           <div class="header-title-group">
@@ -453,13 +470,13 @@
           </div>
           <div class="select-row" id="bt-controls-row">
             <label class="inline-field"><span>Mục tiêu %</span>
-              <input type="number" id="bt-target" value="7" min="3" max="25" step="1" />
+              <input type="number" lang="en" id="bt-target" value="7" min="3" max="25" step="1" />
             </label>
             <label class="inline-field"><span>Cắt lỗ %</span>
-              <input type="number" id="bt-stop" value="5" min="2" max="15" step="1" />
+              <input type="number" lang="en" id="bt-stop" value="5" min="2" max="15" step="1" />
             </label>
             <label class="inline-field"><span>Tối đa (phiên)</span>
-              <input type="number" id="bt-horizon" value="20" min="5" max="40" step="5" />
+              <input type="number" lang="en" id="bt-horizon" value="20" min="5" max="40" step="5" />
             </label>
             <button class="btn btn-accent" id="btn-run-backtest" type="button">Chạy lại OOS</button>
           </div>
@@ -469,7 +486,7 @@
           <div class="bt-chart-box" id="bt-equity-chart"></div>
           <div class="phase-legend bare-legend">
             <span class="legend-item"><span class="legend-dot dot-pd"></span>Đạt chuẩn (&ge;65đ Pre-Breakout)</span>
-            <span class="legend-item"><span class="legend-dot dot-pe"></span>Điểm cao (&ge;80đ)</span>
+            <span class="legend-item"><span class="legend-dot dot-pb"></span>Điểm cao (&ge;80đ)</span>
             <span class="legend-item"><span class="legend-dot dot-pa"></span>Đối chứng (&lt;50đ)</span>
           </div>
         </div>
@@ -522,23 +539,28 @@
     </section>
 
     <!-- TAB 4: DUAL AUTOMATED BOTS (BOT AI & BOT W1C) -->
-    <section class="tab-pane" id="tab-paper">
+    <section class="tab-pane" id="tab-paper" role="tabpanel" aria-labelledby="nav-tab-paper">
       <div class="panel paper-banner block-gap">
         <div class="paper-banner-top">
           <div>
             <div class="header-title-group">
               <h2 class="panel-title">Hệ thống 2 Bot Thực chiến Song song</h2>
-              <span class="badge badge-info" id="paper-ai-banner-badge">Bot AI &middot; W1C-AI-V7 &middot; Điểm AI Độc lập</span>
-              <span class="badge badge-pass">Bot W1c &middot; W1C-V7 &middot; Balanced Champion</span>
+              <span class="badge badge-info" id="paper-ai-banner-badge">Bot AI &middot; W1C-AI-OMEGA-V8.5 &middot; Leader-VCP</span>
+              <span class="badge badge-pass">Bot W1c &middot; W1C-OMEGA-V8+ &middot; VSA-VCP &amp; TP70</span>
             </div>
             <div class="panel-subtitle" id="paper-mode-subtitle">Vốn gốc 1.00 tỷ VNĐ/bot &middot; Khớp ATC 14:30 &middot; T+2.5</div>
           </div>
           <div class="paper-controls">
-            <div class="paper-export-group">
-              <a class="btn btn-sm" id="btn-dl-ai-actions" href="/api/export/ai-actions" target="_blank">CSV AI Nhật ký</a>
-              <a class="btn btn-sm" id="btn-dl-ai-trades" href="/api/export/ai-trades" target="_blank">CSV AI Lệnh chốt</a>
-              <a class="btn btn-sm" id="btn-dl-w1c-actions" href="/api/export/w1c-actions" target="_blank">CSV W1c Nhật ký</a>
-              <a class="btn btn-sm" id="btn-dl-w1c-trades" href="/api/export/w1c-trades" target="_blank">CSV W1c Lệnh chốt</a>
+            <div class="ops-dropdown paper-csv-dropdown" id="paper-csv-dropdown">
+              <button class="btn btn-sm" id="btn-paper-csv-toggle" type="button" aria-haspopup="true" aria-expanded="false">Xuất CSV &#9662;</button>
+              <div class="ops-menu paper-export-group" id="paper-csv-menu" role="menu">
+                <div class="ops-section-lbl">Bot AI (Điểm AI Độc lập)</div>
+                <a class="btn btn-sm" id="btn-dl-ai-actions" href="/api/export/ai-actions" target="_blank">CSV AI Nhật ký giao dịch</a>
+                <a class="btn btn-sm" id="btn-dl-ai-trades" href="/api/export/ai-trades" target="_blank">CSV AI Lệnh đã đóng</a>
+                <div class="ops-section-lbl">Bot W1c (Điểm Wyckoff)</div>
+                <a class="btn btn-sm" id="btn-dl-w1c-actions" href="/api/export/w1c-actions" target="_blank">CSV W1c Nhật ký giao dịch</a>
+                <a class="btn btn-sm" id="btn-dl-w1c-trades" href="/api/export/w1c-trades" target="_blank">CSV W1c Lệnh đã đóng</a>
+              </div>
             </div>
           </div>
         </div>
@@ -570,7 +592,7 @@
           </div>
           <div class="chart-legend-inline">
             <span class="legend-item"><span class="legend-line line-ai"></span><span id="paper-legend-ai-txt">Bot AI (Điểm AI Độc lập)</span></span>
-            <span class="legend-item" id="paper-legend-w1c"><span class="legend-line line-w1c"></span>Bot W1c (W1C-V7)</span>
+            <span class="legend-item" id="paper-legend-w1c"><span class="legend-line line-w1c"></span>Bot W1c (W1C-OMEGA-V8+)</span>
             <span class="legend-item"><span class="legend-line dashed line-vni"></span>VN-Index</span>
           </div>
         </div>
@@ -702,23 +724,23 @@
     </section>
 
     <!-- TAB 5: PERSONAL PORTFOLIO & ATC ADVISOR -->
-    <section class="tab-pane" id="tab-w1c-advise">
+    <section class="tab-pane" id="tab-w1c-advise" role="tabpanel" aria-labelledby="nav-tab-w1c-advise">
       <div class="panel paper-banner block-gap">
         <div class="paper-banner-top">
           <div>
             <div class="header-title-group">
               <h2 class="panel-title">Danh mục Cá nhân &amp; Cố vấn ATC</h2>
-              <span class="badge badge-pass">Chuẩn W1C-V7 &middot; Balanced Champion</span>
+              <span class="badge badge-pass">Chuẩn W1C-OMEGA-V8+ &middot; VSA-VCP &amp; TP70</span>
               <span id="w1c-session-badge" class="badge badge-info">--</span>
               <span id="w1c-gate-badge" class="badge">--</span>
               <span id="w1c-static-warn-badge" class="badge badge-warn" style="display:none;">Lưu trình duyệt</span>
             </div>
-            <div class="sr-only" id="w1c-session-sub">Đồng bộ quy tắc W1C-V7 Balanced Champion</div>
+            <div class="sr-only" id="w1c-session-sub">Đồng bộ quy tắc W1C-OMEGA-V8+</div>
           </div>
           <div class="header-actions-group">
             <a class="btn btn-sm" id="btn-dl-personal-actions" href="/api/export/personal-w1c-actions" target="_blank">CSV Nhật ký</a>
             <a class="btn btn-sm" id="btn-dl-personal-trades" href="/api/export/personal-w1c-trades" target="_blank">CSV Lệnh chốt</a>
-            <button class="btn btn-sm" id="btn-w1c-reset" type="button">Đặt lại sổ</button>
+            <button class="btn btn-sm btn-danger" id="btn-w1c-reset" type="button">Đặt lại sổ</button>
             <button class="btn btn-accent" id="btn-w1c-advise" type="button">Chạy khuyến nghị ATC</button>
           </div>
         </div>
@@ -745,9 +767,9 @@
         <div class="w1c-cashflow-bar">
           <label class="w1c-cf-field">
             <span>Số tiền (Triệu VNĐ)</span>
-            <input id="w1c-cf-amount-tr" type="number" min="0" step="1" placeholder="500" />
+            <input id="w1c-cf-amount-tr" lang="en" type="number" min="0" step="1" placeholder="500" />
           </label>
-          <div class="w1c-cf-preview mono" id="w1c-cf-preview">= 0 đ</div>
+          <div class="w1c-cf-preview mono" id="w1c-cf-preview" style="display:none;"></div>
           <label class="w1c-cf-field w1c-cf-note-field">
             <span>Ghi chú</span>
             <input id="w1c-cf-note" type="text" placeholder="Nạp vốn / Rút lãi..." />
@@ -755,7 +777,7 @@
           <div class="w1c-cf-actions">
             <button class="btn btn-accent" id="btn-w1c-deposit" type="button">+ Nạp tiền</button>
             <button class="btn btn-amber" id="btn-w1c-withdraw" type="button">&minus; Rút tiền</button>
-            <button class="btn" id="btn-w1c-set-cash" type="button">Đặt số dư</button>
+            <button class="btn btn-set-cash" id="btn-w1c-set-cash" type="button" title="Ghi đè tổng số dư tiền mặt (có bước xác nhận)">Đặt số dư</button>
           </div>
         </div>
       </div>
@@ -763,25 +785,25 @@
       <!-- COLLAPSIBLE W1C RULES -->
       <div class="panel block-gap">
         <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header">
-          <h2 class="panel-title">Tóm tắt Quy tắc Cố vấn W1c (W1C-V7 &middot; Balanced Champion)</h2>
+          <h2 class="panel-title">Tóm tắt Quy tắc Cố vấn W1c (W1C-OMEGA-V8+ &middot; Quán quân Toàn cục)</h2>
           <button class="btn btn-sm" id="btn-toggle-w1c-rules" type="button" aria-expanded="false">Xem quy tắc</button>
         </div>
         <div id="w1c-rules-body" class="flat-rules-2col" style="display:none;">
           <div class="flat-rule-pane">
-            <h3>Chiều MUA &amp; Dynamic Cash-Slots V7</h3>
+            <h3>Chiều MUA &amp; Quản trị 4 Slot Tĩnh V8+</h3>
             <ul>
-              <li><strong>Dynamic Cash-Slots (4&times;25% NAV):</strong> Uptrend tối đa 4.00 suất vốn thực giải ngân (tự mở khóa vốn dư khi vướng trần ADTV; sàn lệnh &ge; 3.5% NAV) &middot; Sideways 2 suất &middot; Downtrend khóa mua thuận xu hướng.</li>
-              <li><strong>3 Động cơ V7:</strong> Super-Leader Top-20 thanh khoản (cách MA20 &le; 22%, 30%–36% NAV); Wyckoff GĐ1/2 (14%–32% NAV); Bắt đáy GĐ 4 Climax KL &ge; 1.15x MA20 (20%–28% NAV).</li>
+              <li><strong>4 Slot Tĩnh &amp; Phòng vệ Đỉnh Sớm:</strong> Uptrend tối đa 4 slot (sàn lệnh &ge; 3.5% NAV); co về 2 slot + cộng +4.0đ chuẩn mua khi McClellan &lt; -2.5 &amp; ICB2 &lt; 50% hoặc Phái sinh VN30F1M Basis/Hedging Stress; Sideways 2 slot.</li>
+              <li><strong>4 Động cơ V8+:</strong> Super-Leader VCP Top-24 thanh khoản (RS120 &ge; 87 + độ nén VCP, cách MA20 &le; 20%, 30%–36% NAV); Wyckoff GĐ1/2 chấm điểm VSA Tightness (&ge; 67đ); Bắt đáy GĐ 4 xếp hạng bằng AI-Rebound + cấm bẫy lỗ BCTC + chặn bão sàn CF5D &ge; -15.</li>
               <li><strong>Sideways V5:</strong> Bắt buộc qua cổng Effort/LPS (SOS KL &ge; 1.15x, Top-6 ngành dẫn sóng, hoặc LPS cạn cung điểm &ge; 78).</li>
-              <li><strong>Vùng vốn tối ưu &amp; ADTV:</strong> Vùng vàng đặt 1 lệnh 14:30 ATC từ 200 triệu – 2 tỷ VNĐ (2 – 15 tỷ nên chia LO + ATC); trần 10% &rarr; 22% ADTV20; tối đa 2 mã/ngành.</li>
+              <li><strong>Vùng vốn tối ưu &amp; ADTV:</strong> Đạt đỉnh hiệu suất ở quy mô cá nhân 80 triệu – 2 tỷ VNĐ (+1,063% @ 150 triệu, +967% @ 1 tỷ); trần 10% &rarr; 22% ADTV20; tối đa 2 mã/ngành.</li>
             </ul>
           </div>
           <div class="flat-rule-pane">
-            <h3>Chiều BÁN &amp; Quản trị T+2.5</h3>
+            <h3>Chiều BÁN Hai Tốc độ &amp; Quản trị T+2.5</h3>
             <ul>
               <li><strong>Chu kỳ T+2.5:</strong> Chỉ báo bán khi cổ phiếu đã về tài khoản (từ T+3).</li>
-              <li><strong>Wyckoff &amp; GĐ 4:</strong> Cắt lỗ tối đa -7.5%; chốt 50% tại +10% (Uptrend) / +7%–7.5% (Sideways) và dời SL hòa vốn (GĐ 4 kích hoạt Fast-BE sớm từ +4.8%).</li>
-              <li><strong>Super-Leader V7:</strong> Cắt lỗ -10%, khóa lãi Trailing -15% từ đỉnh (chặt hơn bản cũ -20%) hoặc 2 phiên dưới MA50; Sideways chốt sớm nếu sang GĐ 3 Phân phối và thủng MA20.</li>
+              <li><strong>Thu hoạch TP70 &amp; GĐ 4 AI-Rebound:</strong> Wyckoff GĐ1/GĐ2 cắt lỗ -7.5%, chốt 70% vị thế tại +11.5% (Uptrend), giữ 30% chạy Trailing -7.5% &amp; chốt phân phối GĐ3 khi Risk &ge; 70; Bắt đáy GĐ 4 chốt tại +8.0% / SL -6.8% (Fast-BE +4.8%).</li>
+              <li><strong>Super-Leader VCP:</strong> Giữ 100% vị thế không chốt non, cắt lỗ -10%, khóa lãi Trailing -15% từ đỉnh hoặc 2 phiên dưới MA50; Sideways chốt sớm nếu sang GĐ 3 Phân phối và thủng MA20.</li>
             </ul>
           </div>
         </div>
@@ -801,7 +823,7 @@
             <div class="header-actions-group">
               <button class="btn btn-sm" id="btn-w1c-add-row" type="button">+ Thêm dòng</button>
               <button class="btn btn-sm btn-accent" id="btn-w1c-save" type="button">Lưu &amp; Chạy ATC</button>
-              <button class="btn btn-sm" id="btn-w1c-clear" type="button">Xóa hết</button>
+              <button class="btn btn-sm btn-danger" id="btn-w1c-clear" type="button">Xóa hết</button>
             </div>
           </div>
           <div class="w1c-paste-box">
@@ -812,14 +834,14 @@
             <table id="w1c-input-table">
               <thead>
                 <tr>
-                  <th style="width:16%;">Mã</th>
-                  <th style="width:16%;">SL (cp)</th>
-                  <th style="width:17%;">Giá vốn (k)</th>
-                  <th style="width:20%;">Ngày mua</th>
-                  <th style="width:13%;">T+</th>
-                  <th style="width:12%;">Loại</th>
-                  <th style="width:3%;" title="Đã chốt 50%">50%</th>
-                  <th style="width:3%;"></th>
+                  <th style="width:13%;">Mã</th>
+                  <th style="width:14%;">SL (cp)</th>
+                  <th style="width:14%;">Giá vốn (k)</th>
+                  <th style="width:19%;">Ngày mua</th>
+                  <th style="width:14%;">T+2.5</th>
+                  <th style="width:16%;">Nhóm chiến lược</th>
+                  <th style="width:5%;text-align:center;" title="Đánh dấu nếu đã chốt lời 50% vị thế">Chốt 50%</th>
+                  <th style="width:5%;text-align:center;"><span class="sr-only">Xóa</span></th>
                 </tr>
               </thead>
               <tbody id="w1c-input-tbody"></tbody>
@@ -891,40 +913,63 @@
           <p><strong>Phase A:</strong> Chặn đà cũ (SC/AR) &middot; <strong>Phase B:</strong> Xây nền hấp thụ &middot; <strong>Phase C:</strong> Rũ bỏ / kiểm cung (Spring) &middot; <strong>Phase D:</strong> Dòng tiền đẩy sát kháng cự (SOS/LPS, điểm mua chính) &middot; <strong>Phase E:</strong> Đã bứt thoát nền.</p>
         </div>
         <div class="guide-section">
-          <h3 class="guide-title gold-text">Quy tắc HOSE &amp; Phím tắt</h3>
+          <h3 class="guide-title gold-text">Quy tắc HOSE &amp; Phím tắt Nhanh</h3>
           <p><strong>T+2.5 &amp; R/R &ge; 1.75x:</strong> Mua phiên T0 thì chiều T+2 (phiên T+3 trên đồ thị EOD) mới được bán; chỉ giải ngân khi lợi nhuận kỳ vọng gấp &ge; 1.75 lần rủi ro cắt lỗ.<br/>
-          <strong>Phím tắt:</strong> Ấn <kbd>/</kbd> để tìm nhanh mã cổ phiếu &middot; Ấn <kbd>Esc</kbd> để đóng hộp thoại hoặc thoát chế độ biểu đồ toàn màn hình.</p>
+          <strong>Phím tắt:</strong> Ấn <kbd>Ctrl+K</kbd> (hoặc <kbd>&#8984;K</kbd>) mở Spotlight tìm nhanh mã/ngành/tab &middot; Ấn <kbd>/</kbd> trỏ vào ô tìm kiếm &middot; Ấn <kbd>Enter</kbd> / <kbd>&uarr;&darr;</kbd> trên dòng bảng sàng lọc để đổi cổ phiếu &middot; Ấn <kbd>Esc</kbd> để đóng hộp thoại hoặc thoát toàn màn hình.</p>
+        </div>
+        <div class="guide-section">
+          <h3 class="guide-title">Giải nghĩa Nhanh Chỉ số Định lượng</h3>
+          <p><strong>ADTV20:</strong> Giá trị giao dịch trung bình 20 phiên (tỷ đ/phiên) &middot; <strong>Basis &amp; PS/CS:</strong> Chênh lệch VN30F1M trừ VN30 và tỷ lệ thanh khoản Phái sinh / Cơ sở &middot; <strong>McClellan:</strong> Dao động độ rộng thị trường (dưới -6.0 là cảnh báo hẹp) &middot; <strong>CLV:</strong> Vị trí đóng cửa trong biên độ nến (0–100%) &middot; <strong>PF / Sharpe / Calmar:</strong> Hệ số Tổng Lãi / Tổng Lỗ, hiệu quả điều chỉnh biến động và Lợi nhuận / Max Drawdown &middot; <strong>Dynamic Cash-Slots (4&times;25%):</strong> Chia vốn thành 4 khoang 25% NAV, tự khóa bớt khi thị trường đi ngang hoặc giảm.</p>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- MACOS SPOTLIGHT SEARCH (CMD+K / CTRL+K) -->
+  <!-- CONFIRMATION DIALOG FOR HIGH-STAKES PORTFOLIO & CASH MUTATIONS -->
+  <div class="guide-modal-backdrop confirm-modal-backdrop" id="confirm-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" style="display:none;">
+    <div class="guide-modal confirm-modal">
+      <div class="guide-modal-head">
+        <h2 id="confirm-modal-title" class="guide-modal-heading">Xác nhận thao tác</h2>
+        <button class="btn btn-sm" id="btn-confirm-cancel-top" type="button" aria-label="Hủy và đóng">Đóng (Esc)</button>
+      </div>
+      <div class="guide-modal-body">
+        <div class="guide-section" id="confirm-modal-body"></div>
+        <div class="confirm-modal-actions">
+          <button class="btn" id="btn-confirm-cancel" type="button">Hủy bỏ</button>
+          <button class="btn btn-danger" id="btn-confirm-ok" type="button">Xác nhận thực hiện</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SPOTLIGHT SEARCH (CMD+K / CTRL+K) -->
   <div class="dd-cmd-backdrop" id="dd-cmd-backdrop" role="dialog" aria-modal="true" aria-label="Spotlight tìm kiếm HOSE" aria-hidden="true">
     <div class="dd-cmd-dialog">
       <div class="dd-cmd-input-row">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input type="text" id="dd-cmd-input" autocomplete="off" placeholder="Tìm kiếm cổ phiếu HOSE, ngành hoặc chế độ xem..." />
+        <input type="text" id="dd-cmd-input" role="combobox" aria-expanded="false" aria-controls="dd-cmd-results" aria-autocomplete="list" autocomplete="off" placeholder="Tìm kiếm cổ phiếu HOSE, ngành hoặc chế độ xem..." />
         <kbd>Esc</kbd>
       </div>
-      <div class="dd-cmd-results" id="dd-cmd-results"></div>
+      <div class="dd-cmd-results" id="dd-cmd-results" role="listbox" aria-label="Kết quả tìm kiếm nhanh"></div>
       <div class="dd-cmd-footer">
         <div class="dd-cmd-keys">
           <span><kbd>&uarr;&darr;</kbd> Di chuyển</span>
           <span><kbd>Enter</kbd> Mở</span>
-          <span><kbd>&#8984;K</kbd> Spotlight</span>
+          <span><kbd>Ctrl+K</kbd> Spotlight</span>
         </div>
-        <span>HOSE Stocks &middot; Apple HIG Edition</span>
+        <span>HOSE Stocks &middot; Wyckoff Quant Terminal</span>
       </div>
     </div>
   </div>
 
   <div id="stock-action-tooltip" class="stock-action-tooltip" role="tooltip" aria-hidden="true"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261229083253";</script>
-  <script src="./static/app.js?v=20261229083253"></script>
-  <script src="./static/upgrade_v3.js?v=20261229083253"></script>
-  <script src="./static/design_dev_ux.js?v=20261229083253"></script>
-  <script src="./static/evil_charts.js?v=20261229083253"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261230065112";</script>
+  <script src="./static/lightweight-charts.js?v=20261230065112"></script>
+  <script src="./static/app.js?v=20261230065112"></script>
+  <script src="./static/upgrade_v3.js?v=20261230065112"></script>
+  <script src="./static/design_dev_ux.js?v=20261230065112"></script>
+  <script src="./static/evil_charts.js?v=20261230065112"></script>
+  <script src="./static/terminal_v7.js?v=20261230065112"></script>
 </body>
 </html>

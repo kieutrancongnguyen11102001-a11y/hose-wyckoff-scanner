@@ -199,12 +199,15 @@
     const deltaEl = document.getElementById("dd-vni-canvas-delta");
     if (lblEl && valEl && pt) {
       const shortDate = String(pt.time || "").slice(5);
-      lblEl.textContent = vniChartState.lockedIdx >= 0 ? `VNI · ${shortDate} •` : `VNI · ${shortDate}`;
-      valEl.textContent = Number(pt.close).toFixed(1);
+      const isScrubbing = vniChartState.hoverIdx >= 0 || vniChartState.lockedIdx >= 0;
+      lblEl.textContent = vniChartState.lockedIdx >= 0 ? `VNI 60p · ${shortDate} •` : `VNI 60p · ${shortDate}`;
+      valEl.textContent = Number(pt.close).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
       if (deltaEl) {
         const refClose = activeIdx > 0 ? Number(pts[activeIdx - 1].close) : Number(pts[0].close);
         const pct = refClose > 0 ? ((Number(pt.close) / refClose) - 1) * 100 : 0;
-        deltaEl.textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+        const prefix = isScrubbing ? "1p " : "1D ";
+        deltaEl.textContent = `${prefix}${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+        deltaEl.title = "Biến động 1 phiên tại điểm đang chọn (đường biểu đồ thể hiện xu hướng 60 phiên)";
         deltaEl.className = `ec-delta-pill ec-delta-pill-xs ${pct >= 0 ? "is-pos" : "is-neg"}`;
       }
     }
@@ -293,13 +296,13 @@
       const main2 = cell2.querySelector(".tb-main");
       const sub2 = cell2.querySelector(".tb-sub");
       if (main2) {
-        main2.textContent = `${deriv.contract || "VN30F1M"} · ${Number(deriv.close).toLocaleString("vi-VN")} đ`;
+        main2.textContent = `${deriv.contract || "VN30F1M"} · ${Number(deriv.close).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} điểm`;
       }
       if (sub2) {
         const midDelta = radar.vnmid_vs_vn30_20d_pct !== undefined
           ? `${Number(radar.vnmid_vs_vn30_20d_pct) >= 0 ? "+" : ""}${Number(radar.vnmid_vs_vn30_20d_pct).toFixed(2)}%`
           : "--";
-        sub2.textContent = `Midcap so với VN30 (20p): ${midDelta} · Tỷ lệ PS/CS ${deriv.deriv_to_spot_ratio ?? "--"}x`;
+        sub2.innerHTML = `Midcap vs VN30 (20p): ${midDelta} · <abbr class="q-term" tabindex="0" title="Tỷ lệ giá trị giao dịch Phái sinh / Cơ sở VN30">Tỷ lệ PS/CS</abbr> ${deriv.deriv_to_spot_ratio ?? "--"}x`;
       }
 
       const bSign = (deriv.basis_pts || 0) >= 0 ? "+" : "";
@@ -310,16 +313,16 @@
       const grid = document.createElement("div");
       grid.className = "apple-deriv-grid";
       grid.innerHTML = `
-        <div class="apple-mini-tile">
-          <span class="apple-mini-lbl">Basis</span>
-          <span class="apple-mini-val ${basisCls}">${bSign}${deriv.basis_pts}đ</span>
+        <div class="apple-mini-tile" title="Chênh lệch điểm Hợp đồng tương lai VN30F1M trừ chỉ số cơ sở VN30">
+          <span class="apple-mini-lbl"><abbr class="q-term" tabindex="0" title="Chênh lệch VN30F1M trừ VN30 cơ sở (âm sâu dưới -8đ là tâm lý phòng thủ)">Basis</abbr></span>
+          <span class="apple-mini-val ${basisCls}">${bSign}${Number(deriv.basis_pts || 0).toFixed(2)}đ</span>
         </div>
-        <div class="apple-mini-tile">
+        <div class="apple-mini-tile" title="Khối lượng hợp đồng phái sinh đang mở qua đêm (Open Interest)">
           <span class="apple-mini-lbl">Hợp đồng mở</span>
-          <span class="apple-mini-val">${Number(deriv.open_interest || 0).toLocaleString("vi-VN")}</span>
+          <span class="apple-mini-val">${Number(deriv.open_interest || 0).toLocaleString("en-US")}</span>
         </div>
-        <div class="apple-mini-tile">
-          <span class="apple-mini-lbl">McClellan</span>
+        <div class="apple-mini-tile" title="Chỉ báo dao động độ rộng thị trường McClellan (dưới -6.0 là cảnh báo độ rộng suy yếu)">
+          <span class="apple-mini-lbl"><abbr class="q-term" tabindex="0" title="Dao động độ rộng thị trường HOSE+HNX (dưới -6.0 cảnh báo dòng tiền thu hẹp)">McClellan</abbr></span>
           <span class="apple-mini-val ${mcCls}">${mcVal}</span>
         </div>
       `;
@@ -415,44 +418,51 @@
     if (!scoreWrap || !scoreValEl) return;
 
     scoreValEl.classList.add("sr-only");
+    const R = 28;
+    const CIRC = Number((2 * Math.PI * R).toFixed(3)); // 175.929
 
-    let singleEl = document.getElementById("apple-score-single");
-    if (!singleEl) {
-      singleEl = document.createElement("div");
-      singleEl.id = "apple-score-single";
-      singleEl.className = "apple-score-single mono";
-      singleEl.textContent = "--";
-
-      const track = document.createElement("div");
-      track.className = "apple-score-bar-track";
-      track.setAttribute("aria-hidden", "true");
-      track.innerHTML = '<div class="apple-score-bar-fill" id="apple-score-bar-fill"></div>';
+    let ringBox = document.getElementById("apple-score-ring-box");
+    if (!ringBox) {
+      ringBox = document.createElement("div");
+      ringBox.id = "apple-score-ring-box";
+      ringBox.className = "apple-score-ring-box";
+      ringBox.innerHTML = `
+        <svg class="apple-score-ring-svg" viewBox="0 0 68 68" aria-hidden="true">
+          <circle class="apple-score-ring-disc" id="apple-score-ring-disc" cx="34" cy="34" r="24.5"></circle>
+          <circle class="apple-score-ring-track" cx="34" cy="34" r="${R}"></circle>
+          <circle class="apple-score-ring-arc" id="apple-score-ring-arc" cx="34" cy="34" r="${R}"
+            stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC}"></circle>
+        </svg>
+        <div class="apple-score-single mono" id="apple-score-single">--</div>
+      `;
 
       scoreWrap.innerHTML = "";
+      scoreWrap.appendChild(ringBox);
       if (lblEl) scoreWrap.appendChild(lblEl);
-      scoreWrap.appendChild(singleEl);
-      scoreWrap.appendChild(track);
       scoreWrap.appendChild(scoreValEl);
     }
 
     const updateScore = () => {
       const raw = (scoreValEl.textContent || "").trim();
       const match = raw.match(/(\d+(?:\.\d+)?)/);
-      const fill = document.getElementById("apple-score-bar-fill");
+      const arc = document.getElementById("apple-score-ring-arc");
+      const disc = document.getElementById("apple-score-ring-disc");
       const out = document.getElementById("apple-score-single");
-      if (!out || !fill) return;
+      if (!out || !arc) return;
       if (!match) {
         out.textContent = "--";
-        fill.style.width = "0%";
+        arc.style.strokeDashoffset = String(CIRC);
         return;
       }
       const val = Math.max(0, Math.min(100, parseFloat(match[1])));
-      out.textContent = val.toFixed(1);
-      fill.style.width = `${val}%`;
+      out.textContent = val >= 100 ? "100" : val.toFixed(1);
+      const offset = CIRC * (1 - val / 100);
+      arc.style.strokeDashoffset = offset.toFixed(2);
 
       const col = scoreValEl.style.color || (val >= 75 ? "var(--emerald)" : val >= 60 ? "var(--accent)" : "var(--amber)");
       out.style.color = col;
-      fill.style.background = col;
+      arc.style.stroke = col;
+      if (disc) disc.style.fill = col;
     };
 
     const obs = new MutationObserver(updateScore);
@@ -460,16 +470,19 @@
     updateScore();
   }
 
-  /* ==================== 5. MACOS SPOTLIGHT SEARCH (CMD+K / CTRL+K) ==================== */
+  /* ==================== 5. SPOTLIGHT QUICK SEARCH (CMD+K / CTRL+K) ==================== */
   let cmdActiveIdx = 0;
   let cmdItems = [];
+  let cmdReturnFocusEl = null;
 
   function openSpotlight(initialQuery = "") {
     const backdrop = document.getElementById("dd-cmd-backdrop");
     const input = document.getElementById("dd-cmd-input");
     if (!backdrop || !input) return;
+    cmdReturnFocusEl = document.activeElement;
     backdrop.classList.add("open");
     backdrop.setAttribute("aria-hidden", "false");
+    input.setAttribute("aria-expanded", "true");
     input.value = initialQuery;
     cmdActiveIdx = 0;
     renderSpotlightResults(initialQuery);
@@ -478,9 +491,18 @@
 
   function closeSpotlight() {
     const backdrop = document.getElementById("dd-cmd-backdrop");
+    const input = document.getElementById("dd-cmd-input");
     if (!backdrop) return;
     backdrop.classList.remove("open");
     backdrop.setAttribute("aria-hidden", "true");
+    if (input) {
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+    }
+    if (cmdReturnFocusEl && typeof cmdReturnFocusEl.focus === "function") {
+      try { cmdReturnFocusEl.focus(); } catch (_) {}
+      cmdReturnFocusEl = null;
+    }
   }
 
   function buildSpotlightActions() {
@@ -491,13 +513,18 @@
       { type: "action", key: "tab:paper", title: "2 Bot Thực chiến (Bot AI & Bot W1c)", sub: "Tăng trưởng NAV & danh mục tự động", badge: "2 Bot" },
       { type: "action", key: "tab:w1c-advise", title: "Danh mục Cá nhân & Cố vấn ATC", sub: "Quản trị T+2.5 & sức mua tiền mặt", badge: "Danh mục" },
       { type: "action", key: "filter:gd1d", title: "Lọc nhanh: GĐ 1 Tích lũy · Phase D", sub: "Các cổ phiếu sát điểm bứt phá", badge: "Bộ lọc" },
-      { type: "action", key: "theme:toggle", title: "Chuyển chế độ Sáng / Tối (Cupertino)", sub: "Đổi giao diện Apple Light / Dark", badge: "Giao diện" },
-      { type: "action", key: "modal:guide", title: "Cẩm nang Chu kỳ Wyckoff & Sàn HOSE", sub: "Tóm tắt quy tắc 4 giai đoạn & T+2.5", badge: "Cẩm nang" },
+      { type: "action", key: "theme:toggle", title: "Chuyển giao diện Sáng / Tối", sub: "Đổi màu nền hiển thị Sáng hoặc Tối", badge: "Giao diện" },
+      { type: "action", key: "modal:guide", title: "Cẩm nang Chu kỳ Wyckoff & Sàn HOSE", sub: "Tóm tắt quy tắc 4 giai đoạn, chỉ số & phím tắt", badge: "Cẩm nang" },
     ];
+  }
+
+  function getStockScore(s) {
+    return Number(s.cycle_score ?? s.score_total ?? s.score ?? 0);
   }
 
   function renderSpotlightResults(rawQuery) {
     const box = document.getElementById("dd-cmd-results");
+    const input = document.getElementById("dd-cmd-input");
     if (!box) return;
     const q = (rawQuery || "").trim().toLowerCase();
     const stocks = (typeof state !== "undefined" && state.overview && state.overview.all_stocks) || [];
@@ -505,10 +532,14 @@
     const matchedStocks = [];
     for (const s of stocks) {
       const code = String(s.code || "");
-      const name = String(s.name || "");
+      const name = String(s.company_name || s.name || "");
       const sec = String(s.sector || "");
+      const stKey = String(s.primary_cycle || s.stage || "");
+      const sc = getStockScore(s);
       if (!q) {
-        if (s.stage === "STAGE_1_ACCUMULATION" && (s.score || 0) >= 65) matchedStocks.push(s);
+        if ((stKey === "STAGE_1_ACCUMULATION" || Number(s.cycle_stage) === 1) && sc >= 65 && !s.disqualified) {
+          matchedStocks.push(s);
+        }
       } else if (
         code.toLowerCase().includes(q) ||
         name.toLowerCase().includes(q) ||
@@ -518,13 +549,20 @@
       }
     }
 
+    if (!q && !matchedStocks.length && stocks.length) {
+      matchedStocks.push(...stocks.slice(0, 12));
+    }
+
     matchedStocks.sort((a, b) => {
       if (q) {
+        const aExact = String(a.code || "").toLowerCase() === q ? 1 : 0;
+        const bExact = String(b.code || "").toLowerCase() === q ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
         const aStarts = String(a.code || "").toLowerCase().startsWith(q) ? 1 : 0;
         const bStarts = String(b.code || "").toLowerCase().startsWith(q) ? 1 : 0;
         if (aStarts !== bStarts) return bStarts - aStarts;
       }
-      return (Number(b.score) || 0) - (Number(a.score) || 0);
+      return getStockScore(b) - getStockScore(a);
     });
 
     const topStocks = matchedStocks.slice(0, q ? 12 : 6);
@@ -536,26 +574,33 @@
     let html = "";
 
     if (topStocks.length) {
-      html += `<div class="dd-cmd-group-lbl">${q ? `Cổ phiếu HOSE (${matchedStocks.length})` : "Cổ phiếu التích lũy nổi bật"}</div>`.replace("التích", "Tích");
+      html += `<div class="dd-cmd-group-lbl">${q ? `Cổ phiếu HOSE (${matchedStocks.length})` : "Cổ phiếu Tích lũy nổi bật"}</div>`;
       topStocks.forEach((s) => {
         const idx = cmdItems.length;
         cmdItems.push({ type: "stock", code: s.code });
-        const stInfo = typeof stageBadgeInfo === "function" ? stageBadgeInfo(s.stage) : { short: "GĐ", cls: "badge-neutral" };
-        const chg = Number(s.ret_1d_pct ?? s.change_1d_pct ?? 0);
+        const stInfo = typeof stageBadgeInfo === "function"
+          ? stageBadgeInfo(s.cycle_stage || s.primary_cycle || s.stage)
+          : { short: "GĐ 1", cls: "badge-neutral" };
+        const chg = Number(s.pct_change_1d ?? s.ret_1d_pct ?? s.change_1d_pct ?? 0);
         const chgCls = chg >= 0 ? "pos" : "neg";
         const chgTxt = `${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%`;
-        const priceTxt = s.close ? Number(s.close).toFixed(2) : "--";
+        const closeVal = Number(s.raw_close ?? s.close ?? 0);
+        const priceTxt = closeVal > 0 ? closeVal.toFixed(2) : "--";
+        const phTxt = s.cycle_phase || s.phase || "Phase A";
+        const descName = s.company_name || s.name || "";
+        const descTxt = [phTxt, s.sector, descName].filter(Boolean).join(" · ");
+        const scVal = getStockScore(s);
         html += `
-          <button type="button" class="dd-cmd-item ${idx === cmdActiveIdx ? "active" : ""}" data-cmd-idx="${idx}">
+          <button type="button" role="option" id="dd-cmd-opt-${idx}" aria-selected="${idx === cmdActiveIdx}" class="dd-cmd-item ${idx === cmdActiveIdx ? "active" : ""}" data-cmd-idx="${idx}">
             <span class="dd-cmd-item-left">
-              <span class="dd-cmd-ticker">${s.code}</span>
+              <span class="dd-cmd-ticker mono">${s.code}</span>
               <span class="badge ${stInfo.cls}">${stInfo.short}</span>
-              <span class="dd-cmd-desc">${s.phase || ""} · ${s.sector || s.name || ""}</span>
+              <span class="dd-cmd-desc">${descTxt}</span>
             </span>
-            <span class="dd-cmd-item-right">
+            <span class="dd-cmd-item-right mono">
               <span>${priceTxt}</span>
               <span class="${chgCls}">${chgTxt}</span>
-              <span class="badge badge-neutral">${Math.round(Number(s.score || 0))}đ</span>
+              <span class="badge badge-neutral">${scVal.toFixed(1)}đ</span>
             </span>
           </button>
         `;
@@ -568,7 +613,7 @@
         const idx = cmdItems.length;
         cmdItems.push(a);
         html += `
-          <button type="button" class="dd-cmd-item ${idx === cmdActiveIdx ? "active" : ""}" data-cmd-idx="${idx}">
+          <button type="button" role="option" id="dd-cmd-opt-${idx}" aria-selected="${idx === cmdActiveIdx}" class="dd-cmd-item ${idx === cmdActiveIdx ? "active" : ""}" data-cmd-idx="${idx}">
             <span class="dd-cmd-item-left">
               <span class="dd-cmd-ticker" style="min-width:auto;font-weight:600;">${a.title}</span>
               <span class="dd-cmd-desc">${a.sub}</span>
@@ -580,10 +625,14 @@
     }
 
     if (!cmdItems.length) {
-      html = `<div class="dd-cmd-group-lbl" style="padding:22px 12px;text-align:center;">Không tìm thấy kết quả phù hợp với "${rawQuery}"</div>`;
+      html = `<div class="dd-cmd-group-lbl" style="padding:22px 12px;text-align:center;">Không tìm thấy mã cổ phiếu hoặc lệnh phù hợp với "${rawQuery}"</div>`;
     }
 
     box.innerHTML = html;
+    if (input) {
+      if (cmdItems.length) input.setAttribute("aria-activedescendant", `dd-cmd-opt-${cmdActiveIdx}`);
+      else input.removeAttribute("aria-activedescendant");
+    }
     box.querySelectorAll(".dd-cmd-item").forEach((btn) => {
       btn.addEventListener("mouseenter", () => {
         cmdActiveIdx = Number(btn.dataset.cmdIdx);
@@ -595,10 +644,15 @@
 
   function updateSpotlightSelection() {
     const items = document.querySelectorAll("#dd-cmd-results .dd-cmd-item");
+    const input = document.getElementById("dd-cmd-input");
     items.forEach((el, i) => {
       const isAct = i === cmdActiveIdx;
       el.classList.toggle("active", isAct);
-      if (isAct) el.scrollIntoView({ block: "nearest" });
+      el.setAttribute("aria-selected", String(isAct));
+      if (isAct) {
+        el.scrollIntoView({ block: "nearest" });
+        if (input && el.id) input.setAttribute("aria-activedescendant", el.id);
+      }
     });
   }
 
@@ -667,6 +721,10 @@
       } else if (ev.key === "Escape") {
         ev.preventDefault();
         closeSpotlight();
+      } else if (ev.key === "Tab") {
+        // Focus trap inside Spotlight dialog
+        ev.preventDefault();
+        input.focus();
       }
     });
 
