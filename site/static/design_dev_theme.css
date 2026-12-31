@@ -2623,6 +2623,99 @@ html[data-theme="dark"] .dd-cmd-backdrop {
   }
 }
 
+@media (min-width: 769px) {
+  #stage-chips {
+    display: none !important;
+  }
+}
+
+@media (min-width: 901px) {
+  #mkt-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .w1c-account-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+#det-phase-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 18px;
+  font-size: 12px;
+}
+
+#det-phase-legend .legend-meta {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+#metrics-flow-kv .kv-row {
+  gap: 8px;
+}
+
+#metrics-flow-kv .v {
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+#bt-tables-grid table th,
+#bt-tables-grid table td {
+  padding: 7px 6px;
+  font-size: 12px;
+}
+
+#bt-tables-grid table td:first-child {
+  white-space: normal;
+  line-height: 1.35;
+}
+
+#paper-w1c-compare th,
+#paper-w1c-compare td {
+  padding: 9px 10px;
+  font-size: 12.5px;
+}
+
+#paper-open-table th,
+#paper-open-table td,
+#paper-w1c-open th,
+#paper-w1c-open td,
+#paper-closed-table th,
+#paper-closed-table td,
+#paper-w1c-closed th,
+#paper-w1c-closed td,
+#w1c-closed-table th,
+#w1c-closed-table td {
+  padding: 8px 8px;
+  font-size: 12px;
+  vertical-align: top;
+}
+
+.col-trade-reason {
+  white-space: normal !important;
+  min-width: 135px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.regime-meta-cell {
+  padding: 7px 7px;
+  min-width: 0;
+}
+
+.regime-meta-top {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.regime-meta-line {
+  white-space: normal;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .apple-nav-glider,
   .apple-score-ring-arc,

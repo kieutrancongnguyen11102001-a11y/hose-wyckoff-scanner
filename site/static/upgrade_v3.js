@@ -10,10 +10,16 @@
 (function () {
   "use strict";
 
+  function fmtDerivContractLabel(rawCode) {
+    const s = String(rawCode || "").trim();
+    if (!s || /^41I/i.test(s)) return "VN30F1M";
+    return s;
+  }
+
   function regShortVi(reg) {
-    if (reg === "UPTREND") return "Xu hướng Tăng · Tối đa 4 suất vốn (4×25%)";
+    if (reg === "UPTREND") return "Xu hướng Tăng · Ưu tiên mở vị thế";
     if (reg === "DOWNTREND") return "Phòng thủ Giảm · Ưu tiên giữ tiền";
-    return "Đi ngang Chọn lọc · Tối đa 2 suất vốn";
+    return "Đi ngang Chọn lọc · Kỷ luật nền chặt";
   }
 
   function regBadgeClass(reg) {
@@ -71,16 +77,20 @@
     let radarSub = `Ngành dẫn đầu: ${(ov.sectors && ov.sectors[0]) ? ov.sectors[0].sector + " (" + fmtSign(ov.sectors[0].avg_ret_20d) + ")" : "--"}`;
     if (radar.available && deriv.close) {
       const bSign = deriv.basis_pts >= 0 ? "+" : "";
-      radarMain = `${deriv.contract}: ${deriv.close} (Basis ${bSign}${deriv.basis_pts}đ) · OI ${Number(deriv.open_interest || 0).toLocaleString("en-US")}`;
+      const cName = fmtDerivContractLabel(deriv.contract);
+      radarMain = `${cName}: ${deriv.close} (Basis ${bSign}${deriv.basis_pts}đ) · OI ${Number(deriv.open_interest || 0).toLocaleString("en-US")}`;
       radarSub = `McClellan ${fmtSign(radar.mcclellan_osc, 1, "")} · Mid vs VN30 ${fmtSign(radar.vnmid_vs_vn30_20d_pct)} · PS/CS ${deriv.deriv_to_spot_ratio}x`;
     }
 
     const regimeViTag = effReg === "UPTREND" ? "Thuận xu hướng" : (effReg === "DOWNTREND" ? "Phòng thủ vốn" : "Chọn lọc chặt");
+    const allocSubHtml = (effReg === "DOWNTREND" || maxSlots <= 0)
+      ? `Khóa mua xu hướng · Tối đa <strong>1 suất Bắt đáy GĐ4 (15% NAV)</strong>`
+      : `Trần giải ngân: <strong>${maxPct}% NAV (${maxSlots} vị thế)</strong>${gate.fast_bear_active ? " · Phòng vệ hẹp" : ""}`;
     box.innerHTML = `
       <div class="tb-cell">
         <div class="tb-head"><span>Tỷ trọng Khuyến nghị</span><span class="badge ${regBadgeClass(effReg)}">${regimeViTag}</span></div>
         <div class="tb-main">${regShortVi(effReg)}</div>
-        <div class="tb-sub">Trần giải ngân: <strong>${maxPct}% NAV (${maxSlots} vị thế)</strong>${gate.gate_summary_vi ? " · " + escHtml(gate.gate_summary_vi) : ""}</div>
+        <div class="tb-sub">${allocSubHtml}</div>
       </div>
       <div class="tb-cell">
         <div class="tb-head"><span>Phái sinh &amp; Dòng tiền</span><button class="tb-pill-btn" type="button" data-goto-tab="market">Thị trường</button></div>
@@ -142,21 +152,23 @@
       const it = idx[code];
       if (!it) return "";
       const gtgdHtml = Number(it.nm_value_bn || 0) > 0
-        ? `GTGD ${Number(it.nm_value_bn).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} tỷ`
-        : `<span style="color:var(--text-muted);" title="Nguồn dữ liệu không trả thanh khoản khớp lệnh riêng cho chỉ số này">GTGD: Chưa có dữ liệu</span>`;
+        ? ` · GTGD ${Number(it.nm_value_bn).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} tỷ`
+        : "";
       return `
         <div class="radar-cell">
           <div class="radar-tile-lbl">${title} (${code})</div>
           <div class="radar-tile-val mono">${Number(it.close || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span class="${it.ret_1d_pct >= 0 ? "pos" : "neg"}">${fmtSign(it.ret_1d_pct)}</span></div>
-          <div class="radar-tile-sub mono">20p: <span class="${it.ret_20d_pct >= 0 ? "pos" : "neg"}">${fmtSign(it.ret_20d_pct)}</span> · ${gtgdHtml}</div>
+          <div class="radar-tile-sub mono">20p: <span class="${it.ret_20d_pct >= 0 ? "pos" : "neg"}">${fmtSign(it.ret_20d_pct)}</span>${gtgdHtml}</div>
         </div>
       `;
     };
 
+    const derivLbl = fmtDerivContractLabel(d.contract);
+    const derivRawTip = d.contract && d.contract !== derivLbl ? ` title="Mã hợp đồng KRX: ${escHtml(d.contract)}"` : "";
     box.innerHTML = `
       <div class="radar-matrix">
         <div class="radar-cell">
-          <div class="radar-tile-lbl">Phái sinh (${d.contract || "VN30F1M"})</div>
+          <div class="radar-tile-lbl"${derivRawTip}>Phái sinh (${escHtml(derivLbl)})</div>
           <div class="radar-tile-val mono">${d.close != null ? Number(d.close).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "--"} <span class="${(d.basis_pts || 0) >= 0 ? "pos" : "gold-text"}"><abbr class="q-term" tabindex="0" title="Chênh lệch VN30F1M trừ VN30 cơ sở">Basis</abbr> ${fmtSign(d.basis_pts, 1, "đ")}</span></div>
           <div class="radar-tile-sub mono"><abbr class="q-term" tabindex="0" title="Hợp đồng mở qua đêm (Open Interest) và điểm chuẩn hóa Z-score 20 phiên">OI</abbr> ${Number(d.open_interest || 0).toLocaleString("en-US")} (Z=${d.oi_z20}) · <abbr class="q-term" tabindex="0" title="Tỷ lệ thanh khoản Phái sinh / Cơ sở VN30">PS/CS</abbr> ${d.deriv_to_spot_ratio}x</div>
         </div>
@@ -413,7 +425,7 @@
                <td><span class="badge ${p.actCls}">${escHtml(p.act)}</span></td>
                <td class="cell-note">${escHtml(p.note)}</td>
              </tr>`).join("")}</tbody>`
-        : `<tbody><tr><td class="cell-note" style="padding:16px;text-align:center;">Nhập mã cổ phiếu bên trái và bấm "Lưu &amp; Chạy ATC".</td></tr></tbody>`;
+        : `<tbody><tr><td class="cell-note" style="padding:16px;text-align:center;">Nhập mã cổ phiếu bên trái và bấm "Lưu &amp; Tính lại".</td></tr></tbody>`;
     }
 
     const buyCands = (ov.atc_watchlist?.buy_ready || ov.top15 || []).slice(0, 8);

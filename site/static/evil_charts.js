@@ -602,7 +602,7 @@
               <span class="mono" style="font-size:11.5px;color:var(--text-muted);">${esc(g.sessions)}</span>
             </div>
             <div class="regime-meta-line">α AI <span class="${g.aiAlpha >= 0 ? "pos" : "neg"}">${fmtPct(g.aiAlpha, 1)}</span>${g.w1cAlpha !== null ? ` · W1c <span class="${g.w1cAlpha >= 0 ? "pos" : "neg"}">${fmtPct(g.w1cAlpha, 1)}</span>` : ""}</div>
-            <div class="regime-meta-line">Tỷ trọng CP: ${g.expAi.toFixed(0)}%${g.expW1c !== null ? ` / ${g.expW1c.toFixed(0)}%` : ""}</div>
+            <div class="regime-meta-line">CP TB: ${g.expAi.toFixed(0)}%${g.expW1c !== null ? ` / ${g.expW1c.toFixed(0)}%` : ""}</div>
           </div>
         `).join("")}
       </div>
@@ -811,122 +811,9 @@
   }
 
   function renderWyckoffRubricRadar(detail) {
-    const barsEl = document.getElementById("score-bars-container");
-    if (!barsEl || !detail) return;
-    ensureEvilDefs();
-    const pal = palette();
-    const cy = detail.cycle || {};
-    const stageNum = Number(cy.cycle_stage_num || 1);
-    const rubric = cy.stage_rubric || null;
-
-    const shortLabels = ["Cấu trúc nền", "Cạn cung", "Cung cầu KL", "Đáy cao & KC", "Sức mạnh RS", "SOS / LPS", "TK & R/R"];
-    const axes = rubric && Array.isArray(rubric.bars) && rubric.bars.length >= 3
-      ? rubric.bars.map((b, i) => ({
-          short: shortRadarAxisLabel(b.label, i),
-          full: `${i + 1}. ${b.label}`,
-          val: Number(b.val || 0),
-          max: Math.max(1, Number(b.max || 10)),
-        }))
-      : [
-          { short: shortLabels[0], full: "1. Cấu trúc nền & thời gian", val: Number(detail.scores?.base_structure || 0), max: 20 },
-          { short: shortLabels[1], full: "2. Suy yếu áp lực bán", val: Number(detail.scores?.selling_weakness || 0), max: 20 },
-          { short: shortLabels[2], full: "3. Hành vi KL & cung cầu", val: Number(detail.scores?.volume_supply_demand || 0), max: 15 },
-          { short: shortLabels[3], full: "4. Đáy cao dần & gần kháng cự", val: Number(detail.scores?.hl_and_proximity || 0), max: 15 },
-          { short: shortLabels[4], full: "5. Sức mạnh tương đối (RS)", val: Number(detail.scores?.relative_strength || 0), max: 10 },
-          { short: shortLabels[5], full: "6. Dấu hiệu SOS / LPS / Spring", val: Number(detail.scores?.sos_lps_breakout || 0), max: 10 },
-          { short: shortLabels[6], full: "7. Thanh khoản & R/R", val: Number(detail.scores?.liquidity_rr || 0), max: 10 },
-        ];
-
-    const isRisk = Boolean(rubric && rubric.is_risk_rubric);
-    const strokeCol = isRisk || stageNum >= 3 ? (stageNum === 4 ? pal.rose : pal.amber) : (stageNum === 2 ? pal.blue : pal.emerald);
-    const fillCol = isRisk || stageNum >= 3 ? (stageNum === 4 ? pal.roseSoft : pal.amberSoft) : (stageNum === 2 ? pal.blueSoft : pal.emeraldSoft);
-    const glowId = isRisk || stageNum >= 3 ? (stageNum === 4 ? "ec-glow-rose" : "ec-glow-amber") : (stageNum === 2 ? "ec-glow-blue" : "ec-glow-emerald");
-
-    let radarBox = document.getElementById("ec-rubric-radar-wrap");
-    if (!radarBox) {
-      radarBox = document.createElement("div");
-      radarBox.id = "ec-rubric-radar-wrap";
-      radarBox.className = "ec-rubric-radar-wrap";
-      barsEl.insertAdjacentElement("beforebegin", radarBox);
-    }
-
-    const W = 286;
-    const H = 220;
-    const cx = W / 2;
-    const cyMid = H / 2 + 4;
-    const R = 74;
-    const N = axes.length;
-    const angleAt = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / N;
-    const ptAt = (i, ratio) => {
-      const a = angleAt(i);
-      return [cx + R * ratio * Math.cos(a), cyMid + R * ratio * Math.sin(a)];
-    };
-
-    const polyStr = (ratioFn) =>
-      axes.map((ax, i) => {
-        const [x, y] = ptAt(i, ratioFn(ax, i));
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      }).join(" ");
-
-    radarBox.innerHTML = `
-      <svg class="ec-radar-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Đồ thị Radar đa trục thang điểm Wyckoff">
-        ${[0.33, 0.66, 1.0].map((lv) => `
-          <polygon points="${polyStr(() => lv)}" fill="none" stroke="${lv === 0.66 ? pal.amber : pal.grid}" stroke-width="${lv === 0.66 ? 1.15 : 1}" ${lv === 0.66 ? 'stroke-dasharray="3 3"' : ""}></polygon>
-        `).join("")}
-        ${axes.map((_, i) => {
-          const [x, y] = ptAt(i, 1.0);
-          return `<line x1="${cx}" y1="${cyMid}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${pal.grid}" stroke-width="1"></line>`;
-        }).join("")}
-        <polygon points="${polyStr((ax) => Math.max(0.06, Math.min(1, ax.val / ax.max)))}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="2" stroke-linejoin="round" filter="url(#${glowId})"></polygon>
-        ${axes.map((ax, i) => {
-          const ratio = Math.max(0.06, Math.min(1, ax.val / ax.max));
-          const [vx, vy] = ptAt(i, ratio);
-          const [lx, ly] = ptAt(i, 1.24);
-          const anchor = Math.abs(lx - cx) < 10 ? "middle" : (lx > cx ? "start" : "end");
-          return `
-            <circle class="ec-radar-vertex" data-axidx="${i}" cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="3.8" fill="${strokeCol}" stroke="${pal.surface}" stroke-width="1.6"></circle>
-            <text x="${lx.toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" text-anchor="${anchor}" fill="${pal.textSub}" font-size="11.5" font-weight="600">${esc(ax.short)}</text>
-          `;
-        }).join("")}
-      </svg>
-    `;
-
-    const barRows = barsEl.querySelectorAll(".score-bar-row");
-    const vertices = radarBox.querySelectorAll(".ec-radar-vertex");
-    vertices.forEach((vEl) => {
-      const idx = Number(vEl.dataset.axidx);
-      const ax = axes[idx];
-      vEl.addEventListener("mouseenter", (ev) => {
-        vEl.setAttribute("r", "5.5");
-        if (barRows[idx]) barRows[idx].classList.add("ec-bar-highlight");
-        const pct = Math.round((ax.val / ax.max) * 100);
-        showTooltip(ev, `
-          <div class="ec-tip-title"><span>${esc(ax.full)}</span><strong class="mono">${pct}%</strong></div>
-          <div class="ec-tip-row"><span class="ec-tip-lbl">Điểm thành phần</span><strong class="mono">${ax.val.toFixed(1)} / ${ax.max}</strong></div>
-        `);
-      });
-      vEl.addEventListener("mousemove", positionTooltip);
-      vEl.addEventListener("mouseleave", () => {
-        vEl.setAttribute("r", "3.8");
-        if (barRows[idx]) barRows[idx].classList.remove("ec-bar-highlight");
-        hideTooltip();
-      });
-    });
-
-    barRows.forEach((rowEl, idx) => {
-      if (rowEl.dataset.ecRadarWired === "1") return;
-      rowEl.dataset.ecRadarWired = "1";
-      rowEl.addEventListener("mouseenter", () => {
-        const vEl = radarBox.querySelector(`.ec-radar-vertex[data-axidx="${idx}"]`);
-        if (vEl) vEl.setAttribute("r", "5.8");
-        rowEl.classList.add("ec-bar-highlight");
-      });
-      rowEl.addEventListener("mouseleave", () => {
-        const vEl = radarBox.querySelector(`.ec-radar-vertex[data-axidx="${idx}"]`);
-        if (vEl) vEl.setAttribute("r", "3.8");
-        rowEl.classList.remove("ec-bar-highlight");
-      });
-    });
+    // Consolidated directly into the 7 horizontal score bars to eliminate 100% duplicate radar + bar rendering
+    document.getElementById("ec-rubric-radar-wrap")?.remove();
+    return;
   }
 
   function renderVrMicroCell(td, vrVal, vrTextOverride) {
@@ -1309,17 +1196,28 @@
     const maxPos = isDowntrendDef ? 1 : Math.max(1, rawMaxPos);
     const usedSlots = Math.max(0, Number(gate.used_slots || 0));
     const freeAfterSell = Math.max(0, Number(gate.slots_free_after_sell ?? gate.slots_free ?? 0));
-    const usedAfterSell = Math.max(0, maxPos - freeAfterSell);
+    const usedAfterSell = isDowntrendDef ? usedSlots : Math.max(0, maxPos - freeAfterSell);
+    const gd4Count = positions.filter((p) => p.position_type === "gd4c" || p.position_type === "sw_gd4").length;
+    const holdingsPct = nav > 0 ? Math.max(0, Math.min(100, ((nav - cash) / nav) * 100)) : 0;
 
     // 4 chambers (each 1.0 slot = 25% NAV)
     const chambers = [0, 1, 2, 3].map((i) => {
-      const active = i < maxPos;
       const curFill = Math.max(0, Math.min(1, usedSlots - i)) * 100;
       const afterFill = Math.max(0, Math.min(1, usedAfterSell - i)) * 100;
-      const isReleasing = curFill > afterFill + 2;
-      const lbl = active
-        ? (isDowntrendDef && i === 0 ? `S1 GĐ4 · ${curFill.toFixed(0)}%` : `S${i + 1} · ${curFill.toFixed(0)}%`)
-        : `S${i + 1} Khóa TT`;
+      const isReleasing = !isDowntrendDef && curFill > afterFill + 2;
+      const hasHolding = curFill >= 1;
+      const canOpenGd4 = isDowntrendDef && i === 0 && !hasHolding && gd4Count === 0;
+      const active = hasHolding || (!isDowntrendDef && i < maxPos) || canOpenGd4;
+      let lbl;
+      if (hasHolding) {
+        lbl = `S${i + 1} · Giữ ${curFill.toFixed(0)}%`;
+      } else if (canOpenGd4) {
+        lbl = "S1 · Mở GĐ4 (≤15%)";
+      } else if (isDowntrendDef || i >= maxPos) {
+        lbl = `S${i + 1} · Khóa mua`;
+      } else {
+        lbl = `S${i + 1} · Trống`;
+      }
       return { idx: i + 1, active, curFill, isReleasing, lbl };
     });
 
@@ -1328,7 +1226,7 @@
     const logPos = ((Math.log10(navClamped) - Math.log10(30e6)) / (Math.log10(30e9) - Math.log10(30e6))) * 100;
     let zoneLabel = "Chưa nạp vốn ( Chuẩn Vùng Vàng: 200 triệu – 2 tỷ VNĐ )";
     if (nav > 0) {
-      if (nav < 75e6) zoneLabel = "Vốn nhỏ (< 75 tr): Dễ vướng lô chẵn 100 cp khi tách TP50";
+      if (nav < 75e6) zoneLabel = "Vốn nhỏ (< 75 tr): Dễ vướng lô chẵn 100 cp khi chốt lời từng phần";
       else if (nav <= 2e9) zoneLabel = "Vùng Vàng Tối Ưu (200 tr – 2 tỷ): Đặt thẳng 1 lệnh 14:30 ATC";
       else if (nav <= 15e9) zoneLabel = "Vốn Lớn (2 – 15 tỷ): Nên chia nhỏ lệnh LO (14:00) + ATC cho Midcap";
       else zoneLabel = "Trên 15 tỷ: Chú ý trần thanh khoản ADTV nhóm Midcap";
@@ -1355,11 +1253,17 @@
         ]
       : [{ label: "Chưa nạp vốn", value: 1, pct: 100, color: pal.grid }];
 
+    const slotBadgeTxt = isDowntrendDef
+      ? (positions.length > 0
+          ? `Phòng thủ · Giữ ${positions.length} mã (${holdingsPct.toFixed(0)}% NAV)`
+          : "Phòng thủ · Tối đa 1 suất GĐ4 (15% NAV)")
+      : `${usedSlots.toFixed(2)} / ${maxPos}.00 suất`;
+
     deck.innerHTML = `
       <div class="panel">
         <div class="panel-header">
           <h2 class="panel-title">Quản Trị 4 Slot Tĩnh Chống Nhiễu (W1C-OMEGA-V8+)</h2>
-          <span class="badge ${isDowntrendDef ? "badge-warn" : "badge-pass"} mono">${isDowntrendDef ? `Phòng thủ · ${usedSlots.toFixed(2)}/1.00 suất GĐ4` : `${usedSlots.toFixed(2)} / ${maxPos}.00 suất`}</span>
+          <span class="badge ${isDowntrendDef ? "badge-warn" : "badge-pass"} mono">${esc(slotBadgeTxt)}</span>
         </div>
         <div class="panel-body">
           <div style="font-size:12px;color:var(--text-secondary);">Tính theo tỷ lệ vốn giải ngân thực tế (mỗi khoang = <strong>25% NAV</strong>), tự mở khóa phần vốn dư khi lệnh bị cắt trần ADTV.</div>
@@ -1424,171 +1328,9 @@
 
   /* ==================== 8. TAB 3: OOS VISUAL SUMMARY DECK & SENSITIVITY HEATMAP ==================== */
   function renderEvilBacktestDeck(bt) {
-    const grid = document.getElementById("bt-tables-grid");
-    if (!grid || !bt || !bt.available) return;
-    ensureEvilDefs();
-    const pal = palette();
-
-    let deck = document.getElementById("ec-bt-visual-deck");
-    if (!deck) {
-      deck = document.createElement("div");
-      deck.id = "ec-bt-visual-deck";
-      deck.className = "block-gap";
-      grid.insertAdjacentElement("beforebegin", deck);
-    }
-
-    if (EC.btGroup === "sens") {
-      const sens = (bt.sensitivity || []).filter((r) => String(r.group).includes("65") || String(r.group).includes("QUAL"));
-      const rowsUse = sens.length ? sens : (bt.sensitivity || []);
-      let bestPf = -Infinity;
-      rowsUse.forEach((r) => { if (Number(r.profit_factor || 0) > bestPf) bestPf = Number(r.profit_factor || 0); });
-
-      deck.innerHTML = `
-        <div class="panel">
-          <div class="panel-header">
-            <h2 class="panel-title">Ma Trận Nhiệt Độ Nhạy Chốt Lời / Cắt Lỗ (Profit Factor &amp; Lãi Ròng TB)</h2>
-            <span class="badge badge-pass">Viền xanh = Cao nguyên tối ưu</span>
-          </div>
-          <div class="panel-body">
-            <div class="ec-sens-heatmap">
-              ${rowsUse.map((r) => {
-                const pf = Number(r.profit_factor || 0);
-                const avgR = Number(r.avg_net_ret_pct || 0);
-                const isBest = Math.abs(pf - bestPf) < 0.03;
-                const cls = pf >= 1.8 ? "heat-p3" : (pf >= 1.45 ? "heat-p2" : (pf >= 1.15 ? "heat-p1" : "heat-n1"));
-                return `
-                  <div class="ec-sens-cell ${cls} ${isBest ? "is-best" : ""}">
-                    <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:650;margin-bottom:4px;">
-                      <span>TP +${r.target_pct}% / SL -${r.stop_pct}%</span>
-                      <strong class="mono pos">PF ${pf.toFixed(2)}</strong>
-                    </div>
-                    <div class="mono" style="font-size:11.5px;color:var(--text-secondary);">
-                      Thắng <strong>${r.win_rate_pct}%</strong> · TB <strong class="${avgR >= 0 ? "pos" : "neg"}">${fmtPct(avgR)}</strong> · ${r.trades} lệnh
-                    </div>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-        </div>
-      `;
-      return;
-    }
-
-    if (EC.btGroup === "stages") {
-      const trs = bt.stage2_trailing || [];
-      const s3 = bt.stage3_dist || [];
-      deck.innerHTML = `
-        <div class="ec-bt-visual-grid">
-          <div class="panel">
-            <div class="panel-header"><h2 class="panel-title">GĐ 2: Hiệu Quả 3 Quy Tắc Trailing Stop</h2></div>
-            <div class="panel-body" style="display:flex;flex-direction:column;gap:10px;">
-              ${trs.map((r) => {
-                const pf = Number(r.profit_factor || 0);
-                const wPct = Math.min(100, (pf / 3.2) * 100);
-                return `
-                  <div>
-                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-                      <strong>${esc(r.rule)}</strong>
-                      <span class="mono">PF <strong class="pos">${pf.toFixed(2)}</strong> · TB <strong>${fmtPct(r.avg_net_ret_pct)}</strong></span>
-                    </div>
-                    <div class="bar-track" style="height:8px;"><div class="bar-fill" style="width:${wPct.toFixed(1)}%;background:${pal.blue};"></div></div>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-          <div class="panel">
-            <div class="panel-header"><h2 class="panel-title">GĐ 3: Mức Sụt Giảm Tránh Được Nhờ Cảnh Báo Phân Phối</h2></div>
-            <div class="panel-body" style="display:flex;flex-direction:column;gap:10px;">
-              ${s3.map((r) => {
-                const av = Math.abs(Number(r.avg_avoided_dd_pct || 0));
-                const wPct = Math.min(100, (av / 18) * 100);
-                return `
-                  <div>
-                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-                      <strong>${esc(r.group)} (${r.signals} tín hiệu)</strong>
-                      <span class="mono pos">Tránh được <strong>+${av.toFixed(2)}% DD</strong></span>
-                    </div>
-                    <div class="bar-track" style="height:8px;"><div class="bar-fill" style="width:${wPct.toFixed(1)}%;background:${pal.emerald};"></div></div>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-        </div>
-      `;
-      return;
-    }
-
-    // Default "core": Cohort comparison (>=80 vs >=65 vs Control <50 Hatched)
-    const ovRows = bt.overall || [];
-    const hRows = (bt.horizons || []).filter((r) => String(r.horizon).includes("20"));
-    if (!ovRows.length) {
-      deck.innerHTML = "";
-      return;
-    }
-    const maxWr = Math.max(70, ...ovRows.map((r) => Number(r.win_rate_pct || 0)));
-
-    deck.innerHTML = `
-      <div class="ec-bt-visual-grid">
-        <div class="panel">
-          <div class="panel-header">
-            <h2 class="panel-title">Đối Chiếu Nhóm Điểm Cao vs Nhóm Đối Chứng (&lt;50đ Vân Chéo)</h2>
-          </div>
-          <div class="panel-body ec-plot-surface" style="display:flex;flex-direction:column;gap:11px;">
-            ${ovRows.map((r) => {
-              const g = String(r.group || "");
-              const isCtrl = g.includes("CONTROL") || g.includes("50");
-              const isHigh = g.includes("80");
-              const lbl = g.replace("ALL_QUALIFIED_65+", "Đạt chuẩn (≥ 65đ)").replace("HIGH_80+", "Điểm cao (≥ 80đ)").replace("PRE_BO_65_79", "Pre-Breakout (65–79đ)").replace("CONTROL_<50", "Đối chứng (< 50đ)");
-              const wr = Number(r.win_rate_pct || 0);
-              const pf = Number(r.profit_factor || 0);
-              const avgR = Number(r.avg_net_ret_pct || 0);
-              const wPct = Math.min(100, (wr / maxWr) * 100);
-              const barStyle = isCtrl
-                ? `width:${wPct.toFixed(1)}%;background:repeating-linear-gradient(-45deg,${pal.neutral},${pal.neutral} 2px,transparent 2px,transparent 4.5px);border:1px solid ${pal.neutral};`
-                : `width:${wPct.toFixed(1)}%;background:${isHigh ? pal.blue : pal.emerald};`;
-              return `
-                <div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:4px;">
-                    <strong>${esc(lbl)} <span style="font-weight:400;color:var(--text-muted);">(${r.trades} lệnh)</span></strong>
-                    <span class="mono">Thắng <strong>${wr.toFixed(1)}%</strong> · PF <strong class="${pf >= 1.3 ? "pos" : "neg"}">${pf.toFixed(2)}</strong> · TB <strong class="${avgR >= 0 ? "pos" : "neg"}">${fmtPct(avgR)}</strong></span>
-                  </div>
-                  <div class="bar-track" style="height:9px;"><div class="bar-fill" style="${barStyle}"></div></div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <h2 class="panel-title">Xác Suất Bứt Phá Chạm Mục Tiêu Sau 20 Phiên</h2>
-          </div>
-          <div class="panel-body ec-plot-surface" style="display:flex;flex-direction:column;gap:11px;">
-            ${hRows.map((r) => {
-              const g = String(r.group || "");
-              const isCtrl = g.includes("CONTROL") || g.includes("50");
-              const isHigh = g.includes("80");
-              const hit = Number(r.breakout_success_pct || 0);
-              const barStyle = isCtrl
-                ? `width:${Math.min(100, hit).toFixed(1)}%;background:repeating-linear-gradient(-45deg,${pal.neutral},${pal.neutral} 2px,transparent 2px,transparent 4.5px);border:1px solid ${pal.neutral};`
-                : `width:${Math.min(100, hit).toFixed(1)}%;background:${isHigh ? pal.blue : pal.emerald};`;
-              return `
-                <div>
-                  <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-                    <strong>${esc(g.replace("ALL_QUALIFIED_65+", "Đạt chuẩn (≥ 65đ)").replace("HIGH_80+", "Điểm cao (≥ 80đ)").replace("CONTROL_<50", "Đối chứng (< 50đ)"))}</strong>
-                    <strong class="mono ${isCtrl ? "" : (isHigh ? "accent-text" : "pos")}">${hit.toFixed(1)}% chạm Target</strong>
-                  </div>
-                  <div class="bar-track" style="height:9px;"><div class="bar-fill" style="${barStyle}"></div></div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        </div>
-      </div>
-    `;
+    // Removed duplicate summary cards above OOS statistical tables (#8 & #9)
+    document.getElementById("ec-bt-visual-deck")?.remove();
+    return;
   }
 
   /* ==================== 9. CLEAN FUNCTION WRAPPERS & THEME RE-RENDER HOOKS ==================== */

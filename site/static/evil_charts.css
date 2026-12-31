@@ -543,6 +543,11 @@ html[data-theme="dark"] {
   transition: background-color 160ms cubic-bezier(0.32, 0.72, 0, 1), border-color 160ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+.ec-cycle-stage-row > div:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .ec-cycle-stage-row:hover,
 .ec-cycle-stage-row.is-hovered {
   background: var(--bg-hover);
@@ -588,8 +593,8 @@ html[data-theme="dark"] {
 /* 19-Sector Horizontal Duotone + Hatched Chart */
 .ec-sector-chart-wrap {
   padding: 10px 14px 14px;
-  max-height: 510px;
-  overflow-y: auto;
+  max-height: none;
+  overflow-y: visible;
 }
 
 .ec-sector-legend {
@@ -607,7 +612,7 @@ html[data-theme="dark"] {
 
 .ec-sector-col-head {
   display: grid;
-  grid-template-columns: 28px minmax(140px, 195px) 1fr 64px 54px;
+  grid-template-columns: 26px minmax(165px, 235px) 1fr 60px 48px;
   align-items: center;
   gap: 8px;
   padding: 4px 8px 6px;
@@ -620,7 +625,7 @@ html[data-theme="dark"] {
 
 .ec-sector-row {
   display: grid;
-  grid-template-columns: 28px minmax(140px, 195px) 1fr 64px 54px;
+  grid-template-columns: 26px minmax(165px, 235px) 1fr 60px 48px;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;

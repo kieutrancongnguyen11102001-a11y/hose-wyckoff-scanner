@@ -22,11 +22,11 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="./static/fonts/fonts.css?v=20261230083342" />
-  <link rel="stylesheet" href="./static/fonts/inter.css?v=20261230083342" />
-  <link rel="stylesheet" href="./static/styles.css?v=20261230083342" />
-  <link rel="stylesheet" href="./static/design_dev_theme.css?v=20261230083342" />
-  <link rel="stylesheet" href="./static/evil_charts.css?v=20261230083342" />
+  <link rel="stylesheet" href="./static/fonts/fonts.css?v=20261231083334" />
+  <link rel="stylesheet" href="./static/fonts/inter.css?v=20261231083334" />
+  <link rel="stylesheet" href="./static/styles.css?v=20261231083334" />
+  <link rel="stylesheet" href="./static/design_dev_theme.css?v=20261231083334" />
+  <link rel="stylesheet" href="./static/evil_charts.css?v=20261231083334" />
 </head>
 <body>
   <header class="topbar">
@@ -41,7 +41,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">HOSE Stocks</h1>
-            <span class="dd-proto-tag" title="Kiến trúc 2 Tầng: OMEGA_PHASE_V2.1 &amp; OMEGA_SCORE_V2.1_ULTIMATE + Lõi Bot OMEGA-V8+ / AI V8.5">OMEGA V2.1</span>
+            <span class="dd-proto-tag" title="Đồng bộ 100% Chấm điểm &amp; Chu kỳ theo Lõi Bot W1c (W1C-OMEGA-V8+ · VSA-Tightness)">OMEGA-V8+</span>
           </div>
           <div class="brand-sub sr-only" id="data-source-sub">HOSE Quant Terminal</div>
         </div>
@@ -74,6 +74,11 @@
           <span class="tab-label-desktop">Danh mục</span>
           <span class="tab-label-mobile">Danh mục</span>
         </button>
+        <button class="tab-btn" data-tab="live-mdu" id="nav-tab-live-mdu" role="tab" aria-selected="false" aria-controls="tab-live-mdu" type="button">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+          <span class="tab-label-desktop">Bot Live</span>
+          <span class="tab-label-mobile">Live</span>
+        </button>
       </nav>
 
       <div class="controls-bar">
@@ -104,9 +109,10 @@
           <div class="ops-menu" id="ops-menu" role="menu">
             <div class="ops-section-lbl">Quét dữ liệu</div>
             <button class="btn" id="btn-rescan" type="button">Quét nhanh trên Cache</button>
+            <button class="btn btn-accent" id="btn-intraday-exit-check" type="button">Quét Chốt Lệnh Trong Phiên (Live)</button>
             <button class="btn btn-amber" id="btn-scan-atc" type="button">Quét lọc MUA ATC (14:30)</button>
             <button class="btn btn-accent" id="btn-scan-eod" type="button">Chốt số liệu EOD (15:30)</button>
-            <button class="btn scheduler-pill active" id="scheduler-pill" type="button">Tự động 14:30 / 15:30: BẬT</button>
+            <button class="btn scheduler-pill active" id="scheduler-pill" type="button">Tự động Canh Live + 14:30 / 15:30: BẬT</button>
             <div class="ops-section-lbl">Xuất CSV</div>
             <a class="btn" id="export-top15-link" href="/api/export/top15" download>Tải CSV Giai đoạn đang chọn</a>
             <a class="btn" id="export-full-link" href="/api/export/full" download>Tải CSV Toàn sàn HOSE</a>
@@ -165,14 +171,14 @@
       <div class="panel atc-panel" id="atc-screener-panel">
         <div class="panel-header">
           <div class="header-title-group">
-            <h2 class="panel-title">Tín hiệu Phiên ATC</h2>
+            <h2 class="panel-title">Tín hiệu Trong Phiên &amp; ATC</h2>
             <span id="atc-session-badge" class="badge badge-info">--</span>
-            <span id="atc-gate-badge" class="badge">--</span>
+            <span id="atc-gate-badge" class="badge" style="display:none;">--</span>
           </div>
           <div class="header-actions-group">
             <div class="chip-row" id="atc-subtabs">
               <button class="chip active" type="button" data-atc-tab="buy_ready">Đạt chuẩn MUA (<span id="atc-cnt-buy">0</span>)</button>
-              <button class="chip" type="button" data-atc-tab="near_watch">Theo dõi sát (<span id="atc-cnt-near">0</span>)</button>
+              <button class="chip" type="button" data-atc-tab="near_watch">Sát điểm nổ (<span id="atc-cnt-near">0</span>)</button>
               <button class="chip" type="button" data-atc-tab="sell_alerts">Cảnh báo BÁN (<span id="atc-cnt-sell">0</span>)</button>
             </div>
             <span id="atc-sched-note" class="mono meta-inline">--</span>
@@ -237,20 +243,19 @@
                   <th data-sort-col="chg1d" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">1D% <span class="sort-ind" aria-hidden="true"></span></button></th>
                   <th data-sort-col="stage" aria-sort="none" class="col-gd"><button type="button" class="th-sort-btn">GĐ <span class="sort-ind" aria-hidden="true"></span></button></th>
                   <th data-sort-col="phase" aria-sort="none"><button type="button" class="th-sort-btn">Phase <span class="sort-ind" aria-hidden="true"></span></button></th>
-                  <th data-sort-col="score" aria-sort="none" class="num-col" title="Điểm Xếp hạng Cấu trúc OMEGA V2.1 × AI Đồng thuận (Tầng 1)"><button type="button" class="th-sort-btn">Điểm V2.1 <span class="sort-ind" aria-hidden="true"></span></button></th>
-                  <th data-sort-col="bot_score" aria-sort="none" class="num-col" title="Điểm Kích Nổ Nhanh Lõi Bot W1c OMEGA-V8+ (Tầng 2)"><button type="button" class="th-sort-btn">Bot V8+ <span class="sort-ind" aria-hidden="true"></span></button></th>
+                  <th data-sort-col="score" aria-sort="none" class="num-col" title="Điểm chấm trực tiếp theo Lõi Bot W1c OMEGA-V8+ (VSA-Tightness cho GĐ 1; Điểm Đẩy giá GĐ 2; Điểm Rủi ro GĐ 3–4)"><button type="button" class="th-sort-btn">Điểm <span class="sort-ind" aria-hidden="true"></span></button></th>
                   <th data-sort-col="box" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">Nền <span class="sort-ind" aria-hidden="true"></span></button></th>
                   <th data-sort-col="dist" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">Cách KC <span class="sort-ind" aria-hidden="true"></span></button></th>
                   <th data-sort-col="vol" aria-sort="none" class="num-col"><button type="button" class="th-sort-btn">KL/TB20 <span class="sort-ind" aria-hidden="true"></span></button></th>
                 </tr>
               </thead>
               <tbody id="screener-tbody">
-                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
-                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
-                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
-                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
-                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
-                <tr class="skeleton-row" aria-hidden="true"><td colspan="10"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="9"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="9"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="9"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="9"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="9"><div class="skel-bar"></div></td></tr>
+                <tr class="skeleton-row" aria-hidden="true"><td colspan="9"><div class="skel-bar"></div></td></tr>
               </tbody>
             </table>
           </div>
@@ -281,7 +286,7 @@
                 <div class="hero-price-sub mono" id="det-chg-rs">--</div>
               </div>
               <div class="stock-hero-score">
-                <div class="hero-score-lbl" id="det-score-label">Điểm GĐ</div>
+                <div class="hero-score-lbl" id="det-score-label">Điểm</div>
                 <div class="hero-score-val mono" id="det-score">--</div>
                 <div class="hero-price-sub mono" id="det-score-sub" style="font-size:11px;line-height:1.45;margin-top:2px;"></div>
               </div>
@@ -482,7 +487,7 @@
           </div>
         </div>
         <div class="panel-body">
-          <div id="bt-summary-note" class="summary-meta-line"></div>
+          <div id="bt-summary-note" class="summary-meta-line" style="display:none;"></div>
           <div class="bt-chart-box" id="bt-equity-chart"></div>
           <div class="phase-legend bare-legend">
             <span class="legend-item"><span class="legend-dot dot-pd"></span>Đạt chuẩn (&ge;65đ Pre-Breakout)</span>
@@ -547,10 +552,12 @@
               <h2 class="panel-title">Hệ thống 2 Bot Thực chiến Song song</h2>
               <span class="badge badge-info" id="paper-ai-banner-badge">Bot AI &middot; W1C-AI-OMEGA-V8.5 &middot; Leader-VCP</span>
               <span class="badge badge-pass">Bot W1c &middot; W1C-OMEGA-V8+ &middot; VSA-VCP &amp; TP70</span>
+              <span class="badge badge-warn" id="paper-hybrid-exit-badge" title="Cơ chế Bán Lai 2 Tầng: Chốt lời TP/Trần &amp; Cắt lỗ khẩn cấp chống khóa Sàn khớp ngay trong phiên (mở khóa từ 13:00 chiều T+2); Cắt lỗ cấu trúc &amp; Trailing chờ sau 14:20/ATC">Bán Lai: Live + ATC</span>
             </div>
-            <div class="panel-subtitle" id="paper-mode-subtitle">Vốn gốc 1.00 tỷ VNĐ/bot &middot; Khớp ATC 14:30 &middot; T+2.5</div>
+            <div class="panel-subtitle" id="paper-mode-subtitle">Vốn gốc 1.00 tỷ VNĐ/bot &middot; Mua ATC 14:30 &middot; Bán Lai (TP/Thoát sàn Live + Cấu trúc 14:20/ATC) &middot; Mở bán chiều T+2 (13:00)</div>
           </div>
           <div class="paper-controls">
+            <button class="btn btn-sm btn-accent" id="btn-paper-intraday-check" type="button" title="Quét bảng giá SSI iBoard ngay lúc này để kiểm tra và khớp lệnh Chốt lời TP / Cắt lỗ khẩn cấp trong phiên cho 2 Bot">Quét Chốt Live</button>
             <div class="ops-dropdown paper-csv-dropdown" id="paper-csv-dropdown">
               <button class="btn btn-sm" id="btn-paper-csv-toggle" type="button" aria-haspopup="true" aria-expanded="false">Xuất CSV &#9662;</button>
               <div class="ops-menu paper-export-group" id="paper-csv-menu" role="menu">
@@ -588,7 +595,7 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Tăng trưởng NAV: Bot AI vs Bot W1c vs VN-Index (Mốc 100)</h2>
-            <div class="panel-subtitle" id="paper-chart-meta">--</div>
+            <div class="panel-subtitle" id="paper-chart-meta" style="display:none;">--</div>
           </div>
           <div class="chart-legend-inline">
             <span class="legend-item"><span class="legend-line line-ai"></span><span id="paper-legend-ai-txt">Bot AI (Điểm AI Độc lập)</span></span>
@@ -605,7 +612,7 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Đối chiếu Thống kê 2 Bot vs VN-Index</h2>
-            <div class="panel-subtitle" id="paper-benchmark-subtitle">--</div>
+            <div class="panel-subtitle" id="paper-benchmark-subtitle" style="display:none;">--</div>
           </div>
         </div>
         <div class="table-wrap"><table id="paper-w1c-compare"></table></div>
@@ -729,8 +736,8 @@
         <div class="paper-banner-top">
           <div>
             <div class="header-title-group">
-              <h2 class="panel-title">Danh mục Cá nhân &amp; Cố vấn ATC</h2>
-              <span class="badge badge-pass">Chuẩn W1C-OMEGA-V8+ &middot; VSA-VCP &amp; TP70</span>
+              <h2 class="panel-title">Danh mục Cá nhân &amp; Cố vấn Bán Lai (Live + ATC)</h2>
+              <span class="badge badge-pass">Chuẩn W1C-OMEGA-V8+</span>
               <span id="w1c-session-badge" class="badge badge-info">--</span>
               <span id="w1c-gate-badge" class="badge">--</span>
               <span id="w1c-static-warn-badge" class="badge badge-warn" style="display:none;">Lưu trình duyệt</span>
@@ -741,7 +748,7 @@
             <a class="btn btn-sm" id="btn-dl-personal-actions" href="/api/export/personal-w1c-actions" target="_blank">CSV Nhật ký</a>
             <a class="btn btn-sm" id="btn-dl-personal-trades" href="/api/export/personal-w1c-trades" target="_blank">CSV Lệnh chốt</a>
             <button class="btn btn-sm btn-danger" id="btn-w1c-reset" type="button">Đặt lại sổ</button>
-            <button class="btn btn-accent" id="btn-w1c-advise" type="button">Chạy khuyến nghị ATC</button>
+            <button class="btn btn-accent" id="btn-w1c-advise" type="button">Chạy khuyến nghị Live / ATC</button>
           </div>
         </div>
       </div>
@@ -754,7 +761,7 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Quản lý Tiền mặt</h2>
-            <div class="panel-subtitle" id="w1c-adtv-policy-note">Tự động tính sức mua &amp; trần thanh khoản ADTV theo NAV (10% &rarr; 22%).</div>
+            <div class="panel-subtitle" id="w1c-adtv-policy-note" style="display:none;"></div>
           </div>
           <div class="chip-row" id="w1c-cash-presets">
             <button class="chip" type="button" data-cash-tr="100">+100 tr</button>
@@ -782,6 +789,41 @@
         </div>
       </div>
 
+      <!-- TELEGRAM PORTFOLIO BOT ASSISTANT -->
+      <div class="panel block-gap" id="w1c-telegram-panel">
+        <div class="panel-header">
+          <div>
+            <div class="header-title-group">
+              <h2 class="panel-title">Trợ lý Bot Telegram Danh mục Cá nhân</h2>
+              <span id="tg-status-badge" class="badge badge-neutral">Đang kiểm tra...</span>
+              <a id="tg-bot-open-link" class="btn btn-sm" href="https://t.me/hose_v8_danhmuc_bot" target="_blank" rel="noopener noreferrer" style="display:none;">Mở Telegram &#8599;</a>
+            </div>
+            <div class="panel-subtitle" id="tg-status-note">Nhắn <code>/danhmuc</code>, <code>/bot</code>, <code>/tinhieu</code>, <code>/top15</code>, <code>/soi MÃ</code> trên Telegram hoặc nhận cảnh báo Bán Lai Live &amp; lệnh 14:30 ATC tự động cho cả Danh mục lẫn 2 Bot (W1c &amp; AI).</div>
+          </div>
+          <div class="filter-toggles">
+            <label class="chk-pill"><input type="checkbox" id="tg-chk-enabled" checked /> <span>Bật Bot</span></label>
+            <label class="chk-pill" title="Cảnh báo ngay khi cổ phiếu trong Danh mục Cá nhân chạm ngưỡng Bán Lai Live"><input type="checkbox" id="tg-chk-intraday" checked /> <span>Báo Chốt Live</span></label>
+            <label class="chk-pill" title="Tự động báo ngay khi Bot W1c hoặc Bot AI khớp lệnh Bán Live trong phiên &amp; Mua/Bán 14:30 ATC"><input type="checkbox" id="tg-chk-paper-bots" checked /> <span>Báo 2 Bot (W1c &amp; AI)</span></label>
+            <label class="chk-pill"><input type="checkbox" id="tg-chk-scheduled" checked /> <span>Bản tin 14:30 &amp; 15:30</span></label>
+          </div>
+        </div>
+        <div class="w1c-cashflow-bar">
+          <label class="w1c-cf-field" style="flex:1.4;min-width:210px;">
+            <span>Bot Token (@BotFather)</span>
+            <input id="tg-bot-token" type="password" autocomplete="off" placeholder="Nhập Token mới nếu muốn đổi..." />
+          </label>
+          <label class="w1c-cf-field" style="flex:0.9;min-width:160px;">
+            <span>Chat ID (Tự nhận khi bấm /start)</span>
+            <input id="tg-chat-id" type="text" autocomplete="off" placeholder="Tự động điền khi /start" />
+          </label>
+          <div class="w1c-cf-actions">
+            <button class="btn" id="btn-tg-save" type="button">Lưu &amp; Kết nối</button>
+            <button class="btn btn-cyan" id="btn-tg-send-bots" type="button" title="Gửi trạng thái &amp; lệnh khớp Live/ATC của 2 Bot (W1c &amp; AI) sang Telegram">Gửi 2 Bot (W1c + AI)</button>
+            <button class="btn btn-accent" id="btn-tg-send-now" type="button">Gửi Danh mục lên Telegram</button>
+          </div>
+        </div>
+      </div>
+
       <!-- COLLAPSIBLE W1C RULES -->
       <div class="panel block-gap">
         <div class="panel-header paper-rules-toggle-header" id="w1c-rules-toggle-header">
@@ -799,11 +841,11 @@
             </ul>
           </div>
           <div class="flat-rule-pane">
-            <h3>Chiều BÁN Hai Tốc độ &amp; Quản trị T+2.5</h3>
+            <h3>Chiều BÁN Lai 2 Tầng (Live + ATC) &amp; Mở khóa Chiều T+2</h3>
             <ul>
-              <li><strong>Chu kỳ T+2.5:</strong> Chỉ báo bán khi cổ phiếu đã về tài khoản (từ T+3).</li>
-              <li><strong>Thu hoạch TP70 &amp; GĐ 4 AI-Rebound:</strong> Wyckoff GĐ1/GĐ2 cắt lỗ -7.5%, chốt 70% vị thế tại +11.5% (Uptrend), giữ 30% chạy Trailing -7.5% &amp; chốt phân phối GĐ3 khi Risk &ge; 70; Bắt đáy GĐ 4 chốt tại +8.0% / SL -6.8% (Fast-BE +4.8%).</li>
-              <li><strong>Super-Leader VCP:</strong> Giữ 100% vị thế không chốt non, cắt lỗ -10%, khóa lãi Trailing -15% từ đỉnh hoặc 2 phiên dưới MA50; Sideways chốt sớm nếu sang GĐ 3 Phân phối và thủng MA20.</li>
+              <li><strong>Mở khóa hàng về chiều T+2 (13:00):</strong> Ngay từ 13:00 chiều ngày T+2 khi cổ phiếu vừa về tài khoản (và trọn ngày từ T+3+), hệ thống tự động mở khóa quyền bán ngay trong phiên.</li>
+              <li><strong>Tầng 1 — Chốt Ngay Trong Phiên (09:15–14:25):</strong> Khớp tức thì theo giá SSI Live cho: (1) Chốt lời chủ động TP70 tại +11.5% hoặc khi kéo chạm Giá Trần; (2) Thoát ngay lệnh tồn kẹt sàn khi có cầu; (3) Cắt lỗ khẩn cấp (-9.5%, Leader -11.5%) hoặc Chạy trước khi khóa Sàn (thủng SL &amp; cách giá Sàn &le; 1.2%).</li>
+              <li><strong>Tầng 2 — Chờ Cuối Phiên (&ge; 14:20 &amp; ATC):</strong> Cắt lỗ cấu trúc (-6.8%..-7.5%), Trailing Stop (-7.5% / Leader -15% / MA50) và Chốt đỉnh Phân phối GĐ 3 (Risk &ge; 70) chờ sau 14:20 / ATC xác nhận nến để miễn nhiễm các pha đạp rũ hàng giả giữa phiên.</li>
             </ul>
           </div>
         </div>
@@ -822,7 +864,7 @@
             </div>
             <div class="header-actions-group">
               <button class="btn btn-sm" id="btn-w1c-add-row" type="button">+ Thêm dòng</button>
-              <button class="btn btn-sm btn-accent" id="btn-w1c-save" type="button">Lưu &amp; Chạy ATC</button>
+              <button class="btn btn-sm btn-accent" id="btn-w1c-save" type="button">Lưu &amp; Tính lại</button>
               <button class="btn btn-sm btn-danger" id="btn-w1c-clear" type="button">Xóa hết</button>
             </div>
           </div>
@@ -839,8 +881,8 @@
                   <th style="width:14%;">Giá vốn (k)</th>
                   <th style="width:19%;">Ngày mua</th>
                   <th style="width:14%;">T+2.5</th>
-                  <th style="width:16%;">Nhóm chiến lược</th>
-                  <th style="width:5%;text-align:center;" title="Đánh dấu nếu đã chốt lời 50% vị thế">Chốt 50%</th>
+                  <th style="width:15%;">Nhóm chiến lược</th>
+                  <th style="width:7%;text-align:center;" title="Đánh dấu nếu đã chốt lời một phần vị thế (TP70)">Đã chốt TP</th>
                   <th style="width:5%;text-align:center;"><span class="sr-only">Xóa</span></th>
                 </tr>
               </thead>
@@ -891,6 +933,101 @@
         </div>
       </div>
     </section>
+
+    <!-- TAB 6: BOT LIVE (MARKET-DRIVEN UNIVERSE) -->
+    <section class="tab-pane" id="tab-live-mdu" role="tabpanel" aria-labelledby="nav-tab-live-mdu">
+      <div class="panel paper-banner block-gap">
+        <div class="paper-banner-top">
+          <div>
+            <div class="header-title-group">
+              <h2 class="panel-title">Bot Live + ATC — Phân tầng Cổ phiếu Thị trường &amp; Cổ phiếu Lái</h2>
+              <span class="badge badge-warn">SHADOW • theo dõi 2 tháng</span>
+              <span class="badge badge-info" id="lm-phase-badge">--</span>
+              <span class="badge" id="lm-status-badge">--</span>
+            </div>
+            <div class="panel-subtitle" id="lm-subtitle">W1C-LIVE-MDU-V1 • Mã Thị trường (MDU-A): đánh cả Live 09:30–14:25 &amp; ATC (100% vốn) • Mã Ngoài MDU (Lái): chỉ đánh ATC Thận trọng (50% vốn, đóng nến đặc ≥70%).</div>
+          </div>
+          <div class="header-actions-group">
+            <label class="chk-pill" title="Gửi lệnh khớp của Bot Live sang Telegram"><input type="checkbox" id="lm-chk-telegram" checked /> <span>Báo Telegram</span></label>
+            <label class="chk-pill" title="Bật / Tắt Bot Live"><input type="checkbox" id="lm-chk-enabled" checked /> <span>Bật Bot</span></label>
+            <button class="btn btn-sm" id="btn-lm-rebuild" type="button" title="Tính lại rổ MDU theo dữ liệu tới phiên trước">Tính lại rổ MDU</button>
+            <button class="btn btn-sm btn-accent" id="btn-lm-refresh" type="button">Làm mới</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid block-gap" id="lm-kpi-grid"></div>
+
+      <div class="panel block-gap" id="lm-gate-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Cổng thăng hạng (P1–P7) — sau ≥ 40 phiên</h2>
+            <div class="panel-subtitle" id="lm-gate-decision">--</div>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="lm-gate-table"></table></div>
+      </div>
+
+      <div class="panel block-gap">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Watchlist hôm nay — Phân tầng Live+ATC (Thị trường) &amp; ATC Thận trọng (Ngoài MDU)</h2>
+            <div class="panel-subtitle" id="lm-watch-note">--</div>
+          </div>
+          <div class="panel-subtitle mono" id="lm-market-note">--</div>
+        </div>
+        <div class="table-wrap"><table id="lm-watch-table"></table></div>
+      </div>
+
+      <div class="panel block-gap">
+        <div class="panel-header">
+          <h2 class="panel-title">Tín hiệu &amp; lệnh khớp hôm nay</h2>
+        </div>
+        <div class="table-wrap"><table id="lm-signals-table"></table></div>
+      </div>
+
+      <div class="panel block-gap">
+        <div class="panel-header">
+          <h2 class="panel-title">Cổ phiếu đang nắm giữ (2 nhánh)</h2>
+        </div>
+        <div class="table-wrap"><table id="lm-positions-table"></table></div>
+      </div>
+
+      <div class="panel block-gap">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Rổ Cổ phiếu Thị trường (MDU) tuần này</h2>
+            <div class="panel-subtitle" id="lm-universe-note">--</div>
+          </div>
+          <div class="chip-row" id="lm-universe-chips">
+            <button class="chip active" type="button" data-lm-uni="A">MDU-A</button>
+            <button class="chip" type="button" data-lm-uni="B">MDU-B</button>
+            <button class="chip" type="button" data-lm-uni="REST">Bị loại (top)</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="lm-universe-table"></table></div>
+      </div>
+
+      <div class="panel block-gap">
+        <div class="panel-header">
+          <h2 class="panel-title">Lịch sử lệnh đã đóng &amp; Nhật ký</h2>
+          <div class="chip-row" id="lm-history-chips">
+            <button class="chip active" type="button" data-lm-arm="A">Nhánh A</button>
+            <button class="chip" type="button" data-lm-arm="B">Nhánh B</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="lm-closed-table"></table></div>
+        <div class="table-wrap" style="margin-top:10px;"><table id="lm-log-table"></table></div>
+      </div>
+
+      <div class="panel block-gap">
+        <div class="panel-header paper-rules-toggle-header" id="lm-rules-header">
+          <h2 class="panel-title">Quy tắc Bot Live (đã khóa trước khi chạy)</h2>
+          <button class="btn btn-sm" id="btn-lm-rules" type="button" aria-expanded="false">Xem quy tắc</button>
+        </div>
+        <div id="lm-rules-body" class="flat-rules-2col" style="display:none;"></div>
+      </div>
+    </section>
   </main>
 
   <!-- CONCISE WYCKOFF & HOSE REFERENCE DIALOG (FLAT DIVIDED SECTIONS — ZERO NESTED CARDS) -->
@@ -914,12 +1051,12 @@
         </div>
         <div class="guide-section">
           <h3 class="guide-title gold-text">Quy tắc HOSE &amp; Phím tắt Nhanh</h3>
-          <p><strong>T+2.5 &amp; R/R &ge; 1.75x:</strong> Mua phiên T0 thì chiều T+2 (phiên T+3 trên đồ thị EOD) mới được bán; chỉ giải ngân khi lợi nhuận kỳ vọng gấp &ge; 1.75 lần rủi ro cắt lỗ.<br/>
+          <p><strong>Bán Lai T+2 (13:00) &amp; R/R &ge; 1.75x:</strong> Mua phiên T0 thì ngay từ 13:00 chiều T+2 đã mở khóa quyền bán Live trong phiên (chốt lời TP / cắt lỗ khẩn cấp); cắt lỗ cấu trúc &amp; Trailing chờ sau 14:20 / ATC để tránh rũ giả; chỉ giải ngân khi lợi nhuận kỳ vọng gấp &ge; 1.75 lần rủi ro.<br/>
           <strong>Phím tắt:</strong> Ấn <kbd>Ctrl+K</kbd> (hoặc <kbd>&#8984;K</kbd>) mở Spotlight tìm nhanh mã/ngành/tab &middot; Ấn <kbd>/</kbd> trỏ vào ô tìm kiếm &middot; Ấn <kbd>Enter</kbd> / <kbd>&uarr;&darr;</kbd> trên dòng bảng sàng lọc để đổi cổ phiếu &middot; Ấn <kbd>Esc</kbd> để đóng hộp thoại hoặc thoát toàn màn hình.</p>
         </div>
         <div class="guide-section">
           <h3 class="guide-title">Giải nghĩa Nhanh Chỉ số Định lượng</h3>
-          <p><strong>ADTV20:</strong> Giá trị giao dịch trung bình 20 phiên (tỷ đ/phiên) &middot; <strong>Basis &amp; PS/CS:</strong> Chênh lệch VN30F1M trừ VN30 và tỷ lệ thanh khoản Phái sinh / Cơ sở &middot; <strong>McClellan:</strong> Dao động độ rộng thị trường (dưới -6.0 là cảnh báo hẹp) &middot; <strong>CLV:</strong> Vị trí đóng cửa trong biên độ nến (0–100%) &middot; <strong>PF / Sharpe / Calmar:</strong> Hệ số Tổng Lãi / Tổng Lỗ, hiệu quả điều chỉnh biến động và Lợi nhuận / Max Drawdown &middot; <strong>Dynamic Cash-Slots (4&times;25%):</strong> Chia vốn thành 4 khoang 25% NAV, tự khóa bớt khi thị trường đi ngang hoặc giảm.</p>
+          <p><strong>ADTV20:</strong> Giá trị giao dịch trung bình 20 phiên (tỷ đ/phiên) &middot; <strong>Basis &amp; PS/CS:</strong> Chênh lệch VN30F1M trừ VN30 và tỷ lệ thanh khoản Phái sinh / Cơ sở &middot; <strong>McClellan:</strong> Dao động độ rộng thị trường (dưới -6.0 là cảnh báo hẹp) &middot; <strong>CLV:</strong> Vị trí đóng cửa trong biên độ nến (0–100%) &middot; <strong>PF / Sharpe / Calmar:</strong> Hệ số Tổng Lãi / Tổng Lỗ, hiệu quả điều chỉnh biến động và Lợi nhuận / Max Drawdown &middot; <strong>Quản trị 4 Slot Tĩnh V8+ (4&times;25% NAV):</strong> Chia vốn tối đa thành 4 khoang tĩnh (25% NAV/khoang), tự co về 2 slot khi thị trường đi ngang/cảnh báo độ rộng và khóa mua xu hướng khi thị trường giảm.</p>
         </div>
       </div>
     </div>
@@ -964,12 +1101,12 @@
 
   <div id="stock-action-tooltip" class="stock-action-tooltip" role="tooltip" aria-hidden="true"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261230083342";</script>
-  <script src="./static/lightweight-charts.js?v=20261230083342"></script>
-  <script src="./static/app.js?v=20261230083342"></script>
-  <script src="./static/upgrade_v3.js?v=20261230083342"></script>
-  <script src="./static/design_dev_ux.js?v=20261230083342"></script>
-  <script src="./static/evil_charts.js?v=20261230083342"></script>
-  <script src="./static/terminal_v7.js?v=20261230083342"></script>
+  <script>window.WQ_STATIC_MODE = true; window.WQ_BUILD_VERSION = "20261231083334";</script>
+  <script src="./static/lightweight-charts.js?v=20261231083334"></script>
+  <script src="./static/app.js?v=20261231083334"></script>
+  <script src="./static/upgrade_v3.js?v=20261231083334"></script>
+  <script src="./static/design_dev_ux.js?v=20261231083334"></script>
+  <script src="./static/evil_charts.js?v=20261231083334"></script>
+  <script src="./static/terminal_v7.js?v=20261231083334"></script>
 </body>
 </html>

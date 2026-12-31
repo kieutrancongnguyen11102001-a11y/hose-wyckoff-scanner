@@ -296,7 +296,12 @@
       const main2 = cell2.querySelector(".tb-main");
       const sub2 = cell2.querySelector(".tb-sub");
       if (main2) {
-        main2.textContent = `${deriv.contract || "VN30F1M"} · ${Number(deriv.close).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} điểm`;
+        const rawContract = String(deriv.contract || "").trim();
+        const dispContract = (!rawContract || /^41I/i.test(rawContract)) ? "VN30F1M" : rawContract;
+        main2.textContent = `${dispContract} · ${Number(deriv.close).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} điểm`;
+        if (rawContract && rawContract !== dispContract) {
+          main2.title = `Hợp đồng tương lai chỉ số VN30 kỳ hạn gần nhất (Mã KRX: ${rawContract})`;
+        }
       }
       if (sub2) {
         const midDelta = radar.vnmid_vs_vn30_20d_pct !== undefined
@@ -512,6 +517,7 @@
       { type: "action", key: "tab:backtest", title: "Kiểm định Out-of-Sample (OOS)", sub: "Hiệu quả thực nghiệm & độ nhạy tham số", badge: "Kiểm định" },
       { type: "action", key: "tab:paper", title: "2 Bot Thực chiến (Bot AI & Bot W1c)", sub: "Tăng trưởng NAV & danh mục tự động", badge: "2 Bot" },
       { type: "action", key: "tab:w1c-advise", title: "Danh mục Cá nhân & Cố vấn ATC", sub: "Quản trị T+2.5 & sức mua tiền mặt", badge: "Danh mục" },
+      { type: "action", key: "tab:live-mdu", title: "Bot Live — Cổ phiếu Thị trường (MDU)", sub: "Mua & Bán Live 09:30–14:25 (Shadow)", badge: "Live" },
       { type: "action", key: "filter:gd1d", title: "Lọc nhanh: GĐ 1 Tích lũy · Phase D", sub: "Các cổ phiếu sát điểm bứt phá", badge: "Bộ lọc" },
       { type: "action", key: "theme:toggle", title: "Chuyển giao diện Sáng / Tối", sub: "Đổi màu nền hiển thị Sáng hoặc Tối", badge: "Giao diện" },
       { type: "action", key: "modal:guide", title: "Cẩm nang Chu kỳ Wyckoff & Sàn HOSE", sub: "Tóm tắt quy tắc 4 giai đoạn, chỉ số & phím tắt", badge: "Cẩm nang" },

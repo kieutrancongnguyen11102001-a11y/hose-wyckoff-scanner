@@ -205,10 +205,10 @@
     });
   }
 
-  // 4. Personal Portfolio JSON Export & Import (protects static GitHub Pages localStorage users)
+  // 4. Personal Portfolio JSON Export & Import (placed cleanly in top portfolio banner actions)
   function injectPersonalPortfolioBackupButtons() {
-    const saveBtn = document.getElementById("btn-w1c-save");
-    if (!saveBtn || document.getElementById("btn-w1c-export-json")) return;
+    const anchorBtn = document.getElementById("btn-dl-personal-trades") || document.getElementById("btn-w1c-reset") || document.getElementById("btn-w1c-save");
+    if (!anchorBtn || document.getElementById("btn-w1c-export-json")) return;
 
     const expBtn = document.createElement("button");
     expBtn.type = "button";
@@ -317,75 +317,21 @@
       }
     });
 
-    saveBtn.parentNode.appendChild(expBtn);
-    saveBtn.parentNode.appendChild(impBtn);
-    saveBtn.parentNode.appendChild(impInput);
+    const resetBtn = document.getElementById("btn-w1c-reset");
+    if (resetBtn && resetBtn.parentNode === anchorBtn.parentNode) {
+      anchorBtn.parentNode.insertBefore(expBtn, resetBtn);
+      anchorBtn.parentNode.insertBefore(impBtn, resetBtn);
+      anchorBtn.parentNode.insertBefore(impInput, resetBtn);
+    } else {
+      anchorBtn.parentNode.appendChild(expBtn);
+      anchorBtn.parentNode.appendChild(impBtn);
+      anchorBtn.parentNode.appendChild(impInput);
+    }
   }
 
-  // 5. Interactive Clickable Sector Heatmap in Market Tab
-  function renderSectorHeatmap(ov) {
-    if (!ov || !Array.isArray(ov.sectors) || !ov.sectors.length) return;
-    const mktTab = document.getElementById("tab-market");
-    if (!mktTab) return;
-
-    let wrap = document.getElementById("wq-sector-heatmap-card");
-    if (!wrap) {
-      wrap = document.createElement("div");
-      wrap.id = "wq-sector-heatmap-card";
-      wrap.className = "card";
-      wrap.style.marginTop = "14px";
-      mktTab.appendChild(wrap);
-    }
-
-    const tilesHtml = ov.sectors
-      .map((s) => {
-        const r20 = Number(s.avg_ret_20d || 0);
-        const ab50 = Number(s.pct_above_ma50 || 0);
-        const bg =
-          r20 >= 5
-            ? "rgba(16, 185, 129, 0.22)"
-            : r20 >= 0
-            ? "rgba(16, 185, 129, 0.10)"
-            : r20 >= -4
-            ? "rgba(245, 158, 11, 0.12)"
-            : "rgba(239, 68, 68, 0.18)";
-        const border =
-          r20 >= 5 ? "#10b981" : r20 >= 0 ? "rgba(16,185,129,0.45)" : r20 >= -4 ? "#f59e0b" : "#ef4444";
-        const sign = r20 >= 0 ? "+" : "";
-        return `
-          <button type="button" class="wq-heatmap-tile" data-sector="${escHtml(s.sector)}"
-            style="text-align:left;padding:10px 12px;border-radius:10px;border:1px solid ${border};background:${bg};cursor:pointer;color:var(--text-primary);display:flex;flex-direction:column;gap:4px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong style="font-size:12.5px;">#${s.rank} ${escHtml(s.sector)}</strong>
-              <span class="mono" style="font-size:11px;opacity:0.8;">${s.stock_count} mã</span>
-            </div>
-            <div class="mono" style="font-size:14px;font-weight:700;" class="${r20 >= 0 ? "pos" : "neg"}">${sign}${fmtNum(r20, 2)}% <span style="font-size:11px;font-weight:400;opacity:0.8;">(20p)</span></div>
-            <div class="mono" style="font-size:11px;opacity:0.85;">&gt;MA50: ${fmtNum(ab50, 0)}%</div>
-          </button>
-        `;
-      })
-      .join("");
-
-    wrap.innerHTML = `
-      <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h3 style="margin:0;font-size:14px;">Bản đồ nhiệt Dòng tiền Ngành ICB (Bấm vào ngành để lọc cổ phiếu)</h3>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;">
-        ${tilesHtml}
-      </div>
-    `;
-
-    wrap.querySelectorAll(".wq-heatmap-tile[data-sector]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sec = btn.getAttribute("data-sector") || "";
-        const secSel = document.getElementById("filter-sector");
-        const chkTop = document.getElementById("chk-top15-only");
-        if (secSel) secSel.value = sec;
-        if (chkTop) chkTop.checked = false;
-        if (typeof window.applyTabLayout === "function") window.applyTabLayout("screener");
-        if (typeof window.renderScreenerTable === "function") window.renderScreenerTable();
-      });
-    });
+  // 5. Cleanup any legacy duplicate sector heatmap card (consolidated into #ec-sector-chart-wrap)
+  function removeDuplicateSectorHeatmap() {
+    document.getElementById("wq-sector-heatmap-card")?.remove();
   }
 
   // 6. Deep-link Hash Routing (#/stock/FPT, #/tab/market)
@@ -519,9 +465,7 @@
     if (typeof prevRenderMarket === "function") {
       window.renderMarketTab = function () {
         prevRenderMarket.apply(this, arguments);
-        if (window.state && window.state.overview) {
-          renderSectorHeatmap(window.state.overview);
-        }
+        removeDuplicateSectorHeatmap();
       };
     }
 
@@ -530,7 +474,7 @@
       window.renderOverview = function (ov) {
         prevRenderOverview.apply(this, arguments);
         updateFreshnessAndCountdown();
-        renderSectorHeatmap(ov);
+        removeDuplicateSectorHeatmap();
         applyHashRoute();
       };
     }
@@ -540,7 +484,7 @@
 
     if (window.state && window.state.overview) {
       updateFreshnessAndCountdown();
-      renderSectorHeatmap(window.state.overview);
+      removeDuplicateSectorHeatmap();
       applyHashRoute();
     }
 
